@@ -11,7 +11,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Use the newest Xcode on the runner
         run: |
@@ -26,6 +26,13 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD" || true
           grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Summary
+        run: |
+          FILES=$(grep -oE "SwiftCompile normal [^ ]+ [^ ]+\.swift" build.log | sort -u | wc -l | tr -d ' ')
+          WARN=$(grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sort -u | wc -l | tr -d ' ')
+          W=$(grep -E "\.swift:[0-9]+:[0-9]+: warning:" build.log | sed 's#.*/SeferScanner/##' | sort -u | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=Build summary::Swift files compiled: $FILES, warnings: $WARN%0A$W"
 
       - name: Report compile errors
         if: failure()
