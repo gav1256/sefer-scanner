@@ -8,6 +8,11 @@ to try changes on photos quickly before porting them:
 
 Keep test photos out of this repository (it is public).
 """
+import os
+import sys
+
+import cv2
+import numpy as np
 from PIL import Image
 
 def gray(a): return (0.299*a[...,0]+0.587*a[...,1]+0.114*a[...,2])
@@ -334,10 +339,6 @@ def fresh(x, fig):
     y = np.clip(y + 0.6*(y - blur)*(1-np.clip(fig,0,1))[...,None], 0, 1)
     return y
 
-if __name__ == '__main__':
-    import os
-    os.makedirs('out', exist_ok=True)
-    for p in sys.argv[1:]: run2(p)
 
 def page_region(rgb):
     """Bounding box of the bright, low-saturation paper area (stand-in for Vision's document segmentation)."""
@@ -363,3 +364,10 @@ def run2(path):
     n = path.split('/')[-1].split('.')[0]
     Image.fromarray(rgb).save('s2/crop_'+n+'.jpg', quality=92)
     run('s2/crop_'+n+'.jpg', rot=0, name='s2_'+n)
+
+
+if __name__ == '__main__':
+    import os
+    os.makedirs('out', exist_ok=True)
+    os.makedirs('s2', exist_ok=True)
+    for p in sys.argv[1:]: run2(p)
