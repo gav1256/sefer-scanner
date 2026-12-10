@@ -102,10 +102,9 @@ free Apple ID's limit), which Sideloadly makes a two-click job.
 
 **Once, on the Windows PC**
 
-1. Install **iTunes** and **iCloud** from Apple's website, not the Microsoft
-   Store versions: <https://www.apple.com/itunes/download/win64> and
-   <https://support.apple.com/en-us/103232>. Sideloadly needs these to talk
-   to the iPhone.
+1. Install **iTunes** and **iCloud** for Windows from Apple's website, not
+   the Microsoft Store versions (Sideloadly's site links the right ones).
+   Sideloadly needs them to talk to the iPhone.
 2. Install **Sideloadly** from <https://sideloadly.io>.
 
 **Each time you install or update**
