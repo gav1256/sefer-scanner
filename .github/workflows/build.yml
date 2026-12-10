@@ -1,0 +1,36 @@
+# Checks on every push that the app compiles (no signing needed).
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use the newest Xcode on the runner
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Build for the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project SeferScanner.xcodeproj -scheme SeferScanner \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Report compile errors
+        if: failure()
+        run: |
+          # one annotation holding the first compile errors, readable from the checks page
+          ERR=$(grep -E "error:" build.log | sed 's#.*/SeferScanner/##' | sort -u | head -60 | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Compile errors::${ERR:-no error lines found, see log}"
+          tail -40 build.log
