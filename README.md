@@ -41,20 +41,58 @@ Everything runs on the phone. There is no server and no account.
   Google Drive). Each book is copied there as a folder that Preserved-Translations
   can use as it is.
 
-## The export folder
+## The book package (what "Export" and "Send to translator" make)
+
+The app writes one folder per book and shares it as a `.zip` of that folder.
+The desktop translator in Preserved-Translations unpacks it.
 
 ```
-<book>/
-  <book>.pdf                one page per PDF page, 300 DPI
-  pages/<book>_001.png ...  every page, in reading order, flattened and split
-  book.json                 title, reading direction, page list
-  HOW-TO-TRANSLATE.txt      the command to run
+<slug>/
+  book.json                 manifest (below)
+  pages/<slug>_001.png ...  every page, in reading order, flattened and split, 300 DPI
+  <slug>.pdf                optional: the same pages as one PDF
+  HOW-TO-TRANSLATE.txt      the command-line way to run it
 ```
 
-The folder is a Preserved-Translations work folder. On the computer:
+`<slug>` is the title in lowercase ASCII letters, digits and `_` (or
+`book_YYYYMMDD_HHMM` for a Hebrew-only title). `book.json`:
+
+```json
+{
+  "format": "sefer-book",
+  "format_version": 1,
+  "title": "Ohr HaChaim",
+  "slug": "ohr_hachaim",
+  "language": "he",
+  "reading_direction": "rtl",
+  "page_count": 2,
+  "dpi": 300,
+  "pages_are_single": true,
+  "look": "natural",
+  "grayscale": false,
+  "made_by": "Sefer Scanner (iOS)",
+  "exported": "2026-12-10T15:00:00Z",
+  "pages": [
+    {"page": 1, "file": "pages/ohr_hachaim_001.png"},
+    {"page": 2, "file": "pages/ohr_hachaim_002.png"}
+  ]
+}
+```
+
+- `format_version` goes up only when a change would break a reader; new keys
+  may be added at any time, and readers should ignore keys they do not know.
+- `language` is the language of the book's text (`he`, `en`, or `unknown`).
+  `reading_direction` is `rtl` or `ltr`.
+- `pages` is the reading order. `file` is left out when PNG pages were not
+  exported (then use the PDF, one book page per PDF page).
+- `pages_are_single: true` means each image is one book page, already split
+  from its spread: the translator should not split it again.
+- `look` is `natural` or `freshPrint`.
+
+The folder is also a Preserved-Translations work folder, so on the command line:
 
 ```
-python -m preserved_translations run "<book>/pages/"*.png -o "<book>" --pdf "<book>-translated.pdf"
+python -m preserved_translations run "<slug>/pages/"*.png -o "<slug>" --pdf "<slug>-translated.pdf"
 ```
 
 ## Getting the app onto your iPhone with TestFlight

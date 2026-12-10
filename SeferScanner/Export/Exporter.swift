@@ -68,6 +68,9 @@ enum Exporter {
         }
 
         let info: [String: Any] = [
+            "format": "sefer-book",
+            "format_version": 1,
+            "language": book.direction == .rightToLeft ? "he" : "en",
             "title": book.title,
             "slug": slug,
             "reading_direction": book.direction == .rightToLeft ? "rtl" : "ltr",
