@@ -1,0 +1,12 @@
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcarchive
+*.ipa
+.DS_Store
+# signing secrets never go in the repo
+*.p8
+*.p12
+*.mobileprovision
