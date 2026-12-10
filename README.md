@@ -95,6 +95,51 @@ The folder is also a Preserved-Translations work folder, so on the command line:
 python -m preserved_translations run "<slug>/pages/"*.png -o "<slug>" --pdf "<slug>-translated.pdf"
 ```
 
+## Free install without a Mac (Windows PC + free Apple ID)
+
+No developer account needed. The app has to be re-installed every 7 days (a
+free Apple ID's limit), which Sideloadly makes a two-click job.
+
+**Once, on the Windows PC**
+
+1. Install **iTunes** and **iCloud** from Apple's website, not the Microsoft
+   Store versions: <https://www.apple.com/itunes/download/win64> and
+   <https://support.apple.com/en-us/103232>. Sideloadly needs these to talk
+   to the iPhone.
+2. Install **Sideloadly** from <https://sideloadly.io>.
+
+**Each time you install or update**
+
+1. Download `SeferScanner.ipa` from the
+   [latest-build release](https://github.com/gav1256/sefer-scanner/releases/tag/latest-build)
+   (GitHub builds it automatically after every change).
+2. Plug the iPhone into the PC with a cable, unlock it, and tap **Trust** if
+   it asks.
+3. Open Sideloadly. Drag `SeferScanner.ipa` onto the box at the top left.
+   Choose your iPhone, type your Apple ID email, and click **Start**. Enter
+   your Apple ID password (and the 6-digit code if asked). It is sent only to
+   Apple.
+4. **First time only, on the iPhone:**
+   - **Settings > General > VPN & Device Management**: tap your Apple ID
+     under *Developer App*, then **Trust**.
+   - **Settings > Privacy & Security > Developer Mode**: turn it on and let
+     the phone restart, then tap **Turn On** after the restart. (The option
+     appears only after an app has been sideloaded.)
+5. Open Sefer Scanner.
+
+**Every 7 days** the app stops opening. Your books stay on the phone: plug in,
+open Sideloadly, and click **Start** again with the same file (or a newer
+one). In Sideloadly's advanced options you can turn on automatic refresh over
+Wi-Fi while the PC is on.
+
+**AltStore** (<https://altstore.io>) also works: install AltServer on the PC,
+install AltStore on the iPhone through it, then in AltStore tap **+** and
+choose the downloaded `SeferScanner.ipa`. AltStore refreshes the app by itself
+over Wi-Fi when the PC is on.
+
+The app needs no special Apple permissions (only the camera, photos and its
+own files), so a free Apple ID can install everything in it.
+
 ## Getting the app onto your iPhone with TestFlight
 
 You need:
