@@ -59,6 +59,8 @@ PAGES = ["Berakhot 5a", "Berakhot 20b", "Berakhot 40a", "Shabbat 21b", "Shabbat 
          "Bava Batra 50a", "Sanhedrin 20a", "Sanhedrin 60a", "Avodah Zarah 20a", "Chullin 60b",
          "Chullin 100a", "Menachot 40a"]
 MAX_DIST = 0.3
+RASHBAM = {"Bava Batra"}
+SMALL = 0.75   # lines in type under this share of the commentary's are left out
 CHUNK = 4
 
 
@@ -87,6 +89,10 @@ def _flat(x) -> list[str]:
 def texts(tractate: str, daf: str, d: Path) -> dict[str, str]:
     out = {}
     for k, (ref, version) in STREAMS.items():
+        if k == "rashi" and tractate in RASHBAM:
+            # (from 29a of Bava Batra on, the commentary beside the Gemara
+            # is the Rashbam's, set where Rashi's would be)
+            ref = "Rashbam on {t}.{d}"
         r = ref.format(t=tractate, d=daf)
         f = d / (re.sub("[^A-Za-z0-9.]", "_", r) + ".json")
         if not f.exists():
@@ -140,6 +146,26 @@ def best_match(h: str, gt: dict[str, str]):
                 if best is None or dist < best[0]:
                     best = (dist, k, s0, e0)
     return best
+
+
+def body_lines(lines: list[dict], gt: dict[str, str]) -> list[dict]:
+    """The lines in the type of the Gemara, Rashi and Tosafot: lines whose
+    letters are under SMALL of the commentary's (Rabbeinu Chananel, Gilyon
+    haShas, Mesoret haShas, Hagahot haBach: not in the reference, but they
+    quote and paraphrase the Gemara, so some of their pieces match it by
+    chance and count as misreadings) are left out. The commentary's size
+    is the median of the lines that match Rashi or Tosafot closely."""
+    sizes = []
+    for ln in lines:
+        h = norm(ln.get("text") or "")
+        if len(h) >= 20 and ln.get("body"):
+            m = best_match(h, {k: v for k, v in gt.items() if k != "gemara"})
+            if m is not None and m[0] <= 0.1 * len(h):
+                sizes.append(ln["body"])
+    if len(sizes) < 5:
+        return lines
+    ref = sorted(sizes)[len(sizes) // 2]
+    return [ln for ln in lines if not ln.get("body") or ln["body"] >= SMALL * ref]
 
 
 def score_page(lines: list[dict], gt: dict[str, str], chunk: bool) -> tuple[dict, int, dict]:
@@ -223,6 +249,7 @@ def main(argv: list[str]) -> None:
         gts[name] = texts(tractate, mapping[name], d)
     check_hashes(d)
     report: dict = {}
+    body: dict = {}
     for mode in ("line", "chunk"):
         tot = {k: [0, 0, 0, 0] for k in STREAMS}
         models: dict = {}
@@ -230,7 +257,9 @@ def main(argv: list[str]) -> None:
         for name, gt in gts.items():
             lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
             lines = [ln for s in lay["segments"] for ln in s["lines"]]
-            res, unmatched, by = score_page(lines, gt, mode == "chunk")
+            if mode == "line":
+                body[name] = body_lines(lines, gt)
+            res, unmatched, by = score_page(body[name], gt, mode == "chunk")
             c = sum(v[2] for v in res.values()) / max(1, sum(v[3] for v in res.values()))
             if c < 0.5:
                 if mode == "line":

@@ -58,6 +58,7 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/layout.py` | low-level line and block geometry |
 | `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
 | `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
+| `sefer_ocr/combine.py` | on Talmud pages, merges DictaRashi's and the square model's readings of each line word by word |
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |

@@ -49,6 +49,8 @@ MODES = ("auto", "all", "off")
 MAIN_MARGIN = -5     # a main-text line votes Rashi when DictaRashi scores this much better
 _POINTS = re.compile(r"[\u05b0-\u05bc\u05c1\u05c2\u05c7]")
 MAIN_SHARE = 0.6    # share of a main stream's lines that must vote Rashi
+SQUARE_MIN_LINES = 40   # long lines a page needs before _square_share() judges it
+SQUARE_SHARE = 0.06
 TALMUD_MIN_LINES = 20   # commentary lines a page needs to count as a Talmud page
 TALMUD_MARGIN = 5       # on such a page DictaRashi's reading wins unless the square one scores this much more
 
@@ -121,7 +123,8 @@ def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
 
 
 def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None, workers: int | None = None,
-               lexicon_fix: bool = True, model: str = MODEL) -> list[tuple[str, float]]:
+               lexicon_fix: bool = True, model: str = MODEL,
+               words_out: list | None = None) -> list[tuple[str, float]]:
     """(text, mean word confidence) for each line dict (bbox, body) of the
     page image, read with MODEL (DictaRashi) one line at a time; words not in the
     Hebrew word list are corrected from the model's second choices
@@ -162,6 +165,9 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None,
     words = [res[i] for i in range(len(lines))]
     if lexicon_fix:
         lexicon.fix_markers(words)
+    if words_out is not None:   # each line's words, for combine.merge()
+        from . import combine
+        words_out += [combine.words_of(w, lex, lexicon.fix_word) for w in words]
     return [lexicon.line_text(w, lex) for w in words]
 
 
@@ -209,6 +215,20 @@ def fix_mirrored_brackets(text: str) -> str:
     return swapped if bad(swapped) < bad(text) else text
 
 
+def _square_share(lines: list[dict], got: list) -> bool:
+    """Is some of the page square type, whatever stream it was filed under?
+    When the stream finder files Rashi and Tosafot under the main stream,
+    the main stream votes Rashi script and the Gemara column with it. The
+    share of long lines whose page-wide square reading scores clearly
+    better than DictaRashi's: 6-26% on the 30 Vilna pages, 0-3% on Dicta's
+    14 pages printed wholly in Rashi script (pages of 40+ long lines)."""
+    long = [(ln, g) for ln, g in zip(lines, got) if len(ln.get("text", "")) >= 20]
+    if len(long) < SQUARE_MIN_LINES:
+        return False
+    k = sum(score(ln.get("text", ""), ln.get("conf", 0)) >= score(*g) + 10 for ln, g in long)
+    return k >= SQUARE_SHARE * len(long)
+
+
 def _talmud_page(lines: list[dict], got: list, side: dict) -> bool:
     """A page of the classic layout: commentary streams, most of whose lines
     DictaRashi reads at least as well as the page's square-type reading
@@ -237,7 +257,8 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     side = {id(ln): level.get(sg.get("stream"), 0) >= 1 for sg in todo for ln in sg["lines"]}
     if not lines:
         return 0
-    got = read_lines(im, lines, ensure_model(tessdata))
+    dwords: list = []
+    got = read_lines(im, lines, ensure_model(tessdata), words_out=dwords)
     # The main text is set in Rashi script only in some books (responsa,
     # many acharonim): a main-text stream counts as Rashi script when the
     # model reads most of its lines clearly better than `heb` (square type
@@ -264,9 +285,9 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
                 side[id(ln)] = True
     # (a book printed wholly in Rashi script, its main text included, keeps
     # the rule below: Dicta's 14 test pages lose with the Talmud rule)
-    square_main = any(n >= 3 and st not in rashi_main for st, (k, n) in votes.items())
+    square_main = any(n >= 3 and st not in rashi_main for st, (k, n) in votes.items()) or _square_share(lines, got)
     if mode == "auto" and square and square_main and _talmud_page(lines, got, side):
-        return _apply_talmud(im, todo, lines, got, square, tessdata)
+        return _apply_talmud(im, todo, lines, got, dwords, square, tessdata)
     changed = 0
     for ln, (text, conf) in zip(lines, got):
         if not text:
@@ -283,24 +304,34 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     return changed
 
 
-def _apply_talmud(im: Image.Image, todo: list[dict], lines: list[dict], got: list, square: str,
-                  tessdata: str | Path | None) -> int:
+def _apply_talmud(im: Image.Image, todo: list[dict], lines: list[dict], got: list, dwords: list,
+                  square: str, tessdata: str | Path | None) -> int:
     """A Talmud page (_talmud_page): every line read twice, one line at a
     time, with DictaRashi and with the square-type model (SQUARE), and the
-    better scoring reading kept, DictaRashi's unless the other is clearly
-    better. The stream a line was filed under does not decide: Tosafot
-    running below the Gemara is often filed as main text, a Gemara line
-    beside Rashi as commentary. A line read alone also does better than the
-    page-wide square reading (Vilna Shas, 30 dapim: 3.6% -> 3.3% character
-    error on the Gemara), and DictaRashi reads the Vilna Gemara's square
-    type well too. Pointed lines (a verse in square type) keep their
-    reading."""
-    alt = read_lines(im, lines, tessdata, model=square)
+    two readings merged word by word (combine.py): DictaRashi's words,
+    with the square model's put in where they are likely better. The
+    stream a line was filed under does not decide: Tosafot running below
+    the Gemara is often filed as main text, a Gemara line beside Rashi as
+    commentary. A line read alone also does better than the page-wide
+    square reading (Vilna Shas, 30 dapim: 3.6% -> 3.3% character error on
+    the Gemara), and DictaRashi reads the Vilna Gemara's square type well
+    too. When only one model reads anything, or the words cannot be
+    merged, the better scoring line is kept (DictaRashi's unless the other
+    scores TALMUD_MARGIN more). Pointed lines (a verse in square type) keep
+    their reading."""
+    from . import combine, lexicon
+    lex = lexicon.load()
+    vwords: list = []
+    alt = read_lines(im, lines, tessdata, model=square, words_out=vwords)
     changed = 0
-    for ln, (text, conf), (t2, c2) in zip(lines, got, alt):
+    for ln, (text, conf), (t2, c2), dw, vw in zip(lines, got, alt, dwords, vwords):
         if _pointed(ln.get("text", "")) or not (text or t2):
             continue
-        if text and score(text, conf) + TALMUD_MARGIN >= score(t2, c2):
+        diff = score(text, conf) - score(t2, c2)
+        if text and t2 and dw and vw:
+            merged, _ = combine.merge(dw, vw, diff, ln.get("text", ""), lex, fix_mirrored_brackets)
+            ln["text"], ln["conf"], ln["ocr"] = merged, round(conf, 1), MODEL
+        elif text and diff + TALMUD_MARGIN >= 0:
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
         else:
             ln["text"], ln["conf"] = fix_mirrored_brackets(t2), round(c2, 1)

@@ -667,3 +667,39 @@ def test_heading_over_a_short_gutter_is_not_cut():
         boxes += [[100, y, 500, y + XH], [540, y, 1000, y + XH]]
     out = flow.cut_at_channels(boxes, ink, PITCH, XH)
     assert [300, 100, 800, 100 + XH] in out
+
+
+def test_line_tied_across_a_gutter_by_a_note_in_it_is_cut():
+    """A line of one column joined to the line beside it by a small
+    reference printed in the gutter between them (Torah Or on a Talmud
+    page): the columns above and below show the gutter, so it is cut
+    there, and the note becomes a piece of its own."""
+    ink = np.zeros((900, 1100), np.uint8)
+    boxes = []
+    for i in range(9):
+        y = 100 + i * PITCH
+        if i == 4:
+            draw_line(ink, 100, 980, y)
+            boxes.append([100, y, 980, y + XH])
+            continue
+        draw_line(ink, 100, 500, y)
+        draw_line(ink, 540, 980, y)
+        boxes += [[100, y, 500, y + XH], [540, y, 980, y + XH]]
+    ink[260:260 + XH, 500:540] = 0
+    ink[262:268, 512:528] = 255          # the note in the gutter
+    out = flow.cut_at_column_edges(boxes, ink, PITCH, XH)
+    row = sorted(b[0::2] for b in out if 255 <= b[1] <= 265)
+    assert row[0][0] == 100 and row[0][1] <= 501 and row[-1][0] >= 539 and row[-1][1] == 980
+    assert any(512 <= b[0] and b[2] <= 528 for b in out)
+
+
+def test_heading_over_two_columns_is_not_cut_at_their_edges():
+    ink = np.zeros((900, 1100), np.uint8)
+    draw_line(ink, 100, 980, 100)
+    boxes = [[100, 100, 980, 100 + XH]]
+    for i in range(1, 6):
+        y = 100 + i * PITCH
+        draw_line(ink, 100, 500, y)
+        draw_line(ink, 540, 980, y)
+        boxes += [[100, y, 500, y + XH], [540, y, 980, y + XH]]
+    assert [100, 100, 980, 100 + XH] in flow.cut_at_column_edges(boxes, ink, PITCH, XH)
