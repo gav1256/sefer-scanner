@@ -156,7 +156,7 @@ def score_page(gt, lay, links_from, links_to, key):
         if mi is None or cnt[mi] != 1:
             continue
         a, b = norm(g["text"]), norm(E[mi][1].get("text"))
-        fam = "rashi" if g["stream"] in ("rashi", "tosafot") else "square"
+        fam = "rashi" if g["stream"] in ("rashi", "tosafot") or g.get("font", "").startswith("rashi") else "square"
         m[f"cer_{fam}_chars"] += len(a)
         m[f"cer_{fam}_err"] += Levenshtein.distance(a, b)
     # running head: phrase from the head pieces in the source's reading order
