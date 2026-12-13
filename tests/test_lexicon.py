@@ -60,3 +60,29 @@ def test_load_reads_gzip_list(tmp_path):
     with gzip.open(p, "wt", encoding="utf-8") as f:
         f.write("# header\nכתוב\t12\nלו\t3\n")
     assert lexicon.load(p) == {"כתוב": 12, "לו": 3}
+
+
+def _w(text, alts=None):
+    """A word lattice: each letter sure of itself, except those in ALTS
+    ({index: [(letter, conf)]}, top choice first)."""
+    alts = alts or {}
+    return (90.0, [(c, alts.get(k, [(c, 95.0)])) for k, c in enumerate(text)])
+
+
+def test_gematria():
+    assert lexicon.gematria("נג") == 53
+    assert lexicon.gematria("טו") == 15
+    assert lexicon.gematria("גנ") is None   # letters must fall in value
+    assert lexicon.gematria("שם") == 340
+
+
+def test_note_numbers_are_read_by_their_sequence():
+    # (סג) for (מג), the model's second choice for its first letter
+    line = [_w("(סג)", {1: [("ס", 96.0), ("מ", 58.0)]}), _w("טעם"), _w("(מד)"), _w("(מה)"), _w("(מו)")]
+    assert lexicon.fix_markers([line]) == 1
+    assert lexicon.line_text(line, None)[0] == "(מג) טעם (מד) (מה) (מו)"
+
+
+def test_a_bracketed_word_and_a_fresh_list_are_left_alone():
+    line = [_w("(א)"), _w("(ב)"), _w("(שם)", {1: [("ש", 90.0), ("ג", 30.0)]}), _w("(ג)"), _w("(א)"), _w("(ב)")]
+    assert lexicon.fix_markers([line]) == 0

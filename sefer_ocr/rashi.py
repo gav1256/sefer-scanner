@@ -137,7 +137,7 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int
             paths.append(p)
         chunks = [list(range(k, len(paths), workers)) for k in range(workers)]
         chunks = [c for c in chunks if c]
-        res: dict[int, tuple[str, float]] = {}
+        res: dict[int, list] = {}
 
         def run(ci: int, idx: list[int]):
             lst = Path(d) / f"list{ci}.txt"
@@ -152,11 +152,14 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int
                                  capture_output=True, text=True, env=env, timeout=1800).stdout
             pages = lexicon.parse_hocr(out)
             for k, i in enumerate(idx):
-                res[i] = lexicon.line_text(pages[k] if k < len(pages) else [], lex)
+                res[i] = pages[k] if k < len(pages) else []
 
         with ThreadPoolExecutor(len(chunks)) as ex:
             list(ex.map(lambda a: run(*a), enumerate(chunks)))
-    return [res[i] for i in range(len(lines))]
+    words = [res[i] for i in range(len(lines))]
+    if lexicon_fix:
+        lexicon.fix_markers(words)
+    return [lexicon.line_text(w, lex) for w in words]
 
 
 _PLAIN = re.compile(r"[\u05d0-\u05ea'\"\u05f3\u05f4.,:;()\[\]\-]")
