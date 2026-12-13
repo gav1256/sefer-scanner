@@ -403,8 +403,9 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             words = [r for r in rows if r.get("level") == "5" and (r.get("text") or "").strip()]
             ink = L.binarize(np.array(norm))
             ink[~preprocess.paper_mask(np.array(crop))] = 0
-            ink = flow.clean_ink(ink, np.array(norm))
-            r = flow.analyse_page(ink, words, direction, src_script, keep_script, x0, pi, end_marks)
+            vrules: list = []
+            ink = flow.clean_ink(ink, np.array(norm), vrules)
+            r = flow.analyse_page(ink, words, direction, src_script, keep_script, x0, pi, end_marks, vrules)
             # boxes where OCR read nothing (a page edge, a smudge) carry nothing to translate
             for para in r["paragraphs"]:
                 para["segs"] = [sg for sg in para["segs"] if (sg.get("text") or "").strip()]
