@@ -820,6 +820,12 @@
     {
      "page": 151
     }
+   ],
+   "sefaria": [
+    [
+     "Shem HaGedolim, Maarekhet Sefarim",
+     "Podgorze, 1905 (Wikisource edition)"
+    ]
    ]
   },
   {
@@ -933,6 +939,315 @@
     },
     {
      "page": 449
+    }
+   ]
+  },
+  {
+   "id": 11932,
+   "title": "Terumat HaDeshen, Venice 1519",
+   "year": 1519,
+   "source": "RH project PDFs",
+   "sefaria": [
+    [
+     "Terumat HaDeshen",
+     "Warsaw 1882"
+    ]
+   ],
+   "name": "11932-run",
+   "pages": [
+    {
+     "page": 60
+    },
+    {
+     "page": 61
+    },
+    {
+     "page": 62
+    },
+    {
+     "page": 63
+    },
+    {
+     "page": 64
+    },
+    {
+     "page": 65
+    },
+    {
+     "page": 66
+    },
+    {
+     "page": 67
+    },
+    {
+     "page": 68
+    },
+    {
+     "page": 69
+    },
+    {
+     "page": 70
+    },
+    {
+     "page": 71
+    },
+    {
+     "page": 72
+    },
+    {
+     "page": 73
+    },
+    {
+     "page": 74
+    },
+    {
+     "page": 75
+    },
+    {
+     "page": 76
+    },
+    {
+     "page": 77
+    },
+    {
+     "page": 78
+    },
+    {
+     "page": 79
+    },
+    {
+     "page": 80
+    },
+    {
+     "page": 81
+    },
+    {
+     "page": 82
+    },
+    {
+     "page": 83
+    },
+    {
+     "page": 84
+    },
+    {
+     "page": 85
+    },
+    {
+     "page": 86
+    },
+    {
+     "page": 87
+    },
+    {
+     "page": 88
+    },
+    {
+     "page": 89
+    }
+   ]
+  },
+  {
+   "id": 30595,
+   "title": "Shem HaGedolim Chida, vol2, unknown 1786",
+   "year": 1786,
+   "source": "RH project PDFs",
+   "name": "30595-run",
+   "pages": [
+    {
+     "page": 40
+    },
+    {
+     "page": 41
+    },
+    {
+     "page": 42
+    },
+    {
+     "page": 43
+    },
+    {
+     "page": 44
+    },
+    {
+     "page": 45
+    },
+    {
+     "page": 46
+    },
+    {
+     "page": 47
+    },
+    {
+     "page": 48
+    },
+    {
+     "page": 49
+    },
+    {
+     "page": 50
+    },
+    {
+     "page": 51
+    },
+    {
+     "page": 52
+    },
+    {
+     "page": 53
+    },
+    {
+     "page": 54
+    },
+    {
+     "page": 55
+    },
+    {
+     "page": 56
+    },
+    {
+     "page": 57
+    },
+    {
+     "page": 58
+    },
+    {
+     "page": 59
+    },
+    {
+     "page": 60
+    },
+    {
+     "page": 61
+    },
+    {
+     "page": 62
+    },
+    {
+     "page": 63
+    },
+    {
+     "page": 64
+    },
+    {
+     "page": 65
+    },
+    {
+     "page": 66
+    },
+    {
+     "page": 67
+    },
+    {
+     "page": 68
+    },
+    {
+     "page": 69
+    }
+   ],
+   "sefaria": [
+    [
+     "Shem HaGedolim, Maarekhet Sefarim",
+     "Podgorze, 1905 (Wikisource edition)"
+    ]
+   ]
+  },
+  {
+   "id": 11550,
+   "title": "Sefer Yuchasin, Krakow 1580",
+   "year": 1580,
+   "source": "RH project PDFs",
+   "name": "11550-run",
+   "pages": [
+    {
+     "page": 100
+    },
+    {
+     "page": 101
+    },
+    {
+     "page": 102
+    },
+    {
+     "page": 103
+    },
+    {
+     "page": 104
+    },
+    {
+     "page": 105
+    },
+    {
+     "page": 106
+    },
+    {
+     "page": 107
+    },
+    {
+     "page": 108
+    },
+    {
+     "page": 109
+    },
+    {
+     "page": 110
+    },
+    {
+     "page": 111
+    },
+    {
+     "page": 112
+    },
+    {
+     "page": 113
+    },
+    {
+     "page": 114
+    },
+    {
+     "page": 115
+    },
+    {
+     "page": 116
+    },
+    {
+     "page": 117
+    },
+    {
+     "page": 118
+    },
+    {
+     "page": 119
+    },
+    {
+     "page": 120
+    },
+    {
+     "page": 121
+    },
+    {
+     "page": 122
+    },
+    {
+     "page": 123
+    },
+    {
+     "page": 124
+    },
+    {
+     "page": 125
+    },
+    {
+     "page": 126
+    },
+    {
+     "page": 127
+    },
+    {
+     "page": 128
+    },
+    {
+     "page": 129
     }
    ]
   }

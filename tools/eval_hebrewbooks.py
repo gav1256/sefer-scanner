@@ -2,14 +2,16 @@
 every era, printer and layout, many of them old, bitonal and worn
 (tools/hebrewbooks_manifest.json lists the pages).
 
-    python tools/eval_hebrewbooks.py --scans DIR [--work DIR] [--books 1000,14278] [--score-only] [extract options]
+    python tools/eval_hebrewbooks.py --scans DIR [--work DIR] [--books 1000,14278,11932-run] [--score-only] [extract options]
 
 DIR holds the single-page PDFs as HebrewBooks serves them
 (hb_<id>_p<page>.pdf: one JBIG2 or JPEG image per page, usually with
 HebrewBooks' own OCR as a text layer). They are not kept in this
 repository (private repo gav1256/ocr-test-scans, folder hebrewbooks/).
 
-Each book is extracted as one book from its PDFs. Per book it prints:
+Each book is extracted as one book from its PDFs. A few books also have a
+run of 30 consecutive pages (`name` like 11932-run): enough text for the
+typeface tuning of old prints (adapt.py), which a handful of pages is not. Per book it prints:
 
 * lexicon: share of words (two letters or more) in the word list. Needs no
   reference, so every book has it; the main number for books Sefaria lacks;
@@ -106,7 +108,7 @@ def main(argv: list[str]) -> None:
     report = {}
     keys = ("err", "chars", "chunks", "matched")
     for book in man["books"]:
-        bid = str(book["id"])
+        bid = str(book.get("name", book["id"]))
         if only and bid not in only.split(","):
             continue
         wd = work / bid
