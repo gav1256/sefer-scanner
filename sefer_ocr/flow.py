@@ -182,11 +182,15 @@ def _absorb_inside(boxes: list[list[int]]) -> list[list[int]]:
     out: list[list[int]] = []
     for b in boxes:
         h = b[3] - b[1]
-        home = next((o for o in out if o[0] <= b[0] and b[2] <= o[2]
+        # inside, or mostly inside (a piece can reach a few pixels past the
+        # line's end, or hold the line's first word, which the line's own
+        # box lost: Dicta 004_p2, 002_p6)
+        home = next((o for o in out if min(o[2], b[2]) - max(o[0], b[0]) >= 0.3 * (b[2] - b[0])
                      and min(o[3], b[3]) - max(o[1], b[1]) >= 0.6 * min(h, o[3] - o[1])), None)
         if home is None:
             out.append(b)
         else:
+            home[0], home[2] = min(home[0], b[0]), max(home[2], b[2])
             home[1], home[3] = min(home[1], b[1]), max(home[3], b[3])
     return out
 
