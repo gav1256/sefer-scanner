@@ -18,15 +18,17 @@ import tempfile
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pymupdf
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from . import flow
 from . import layout as L
 from . import preprocess
 from . import models
 from . import rashi
+from . import marks
 from . import adapt as _adapt
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
@@ -146,6 +148,48 @@ def _ocr_tsv(img: Path, langs: str, psms=("3", "4")) -> list[dict]:
         except subprocess.TimeoutExpired:
             continue
     return []
+
+
+SMALL_TYPE = float(os.environ.get("SEFER_OCR_SMALL_TYPE", "19"))   # type height (px) read enlarged below this
+TARGET_TYPE = 30.0
+
+
+def type_height(ink: np.ndarray) -> float:
+    """Height of the page's letters (px): the median height of letter-sized
+    blobs weighted by their ink, so the dots of an index page's leaders and
+    the specks of a soft photo do not pull it down."""
+    n, _, st, _ = cv2.connectedComponentsWithStats(ink, 8)
+    hs, ws = st[1:, cv2.CC_STAT_HEIGHT], st[1:, cv2.CC_STAT_WIDTH]
+    ok = (hs >= 4) & (hs < ink.shape[0] / 25) & (ws < 6 * hs) & (ws > 0.15 * hs)
+    if ok.sum() < 20:
+        return 30.0
+    h, a = hs[ok], st[1:, cv2.CC_STAT_AREA][ok].astype(float)
+    o = np.argsort(h)
+    c = np.cumsum(a[o])
+    return float(h[o][np.searchsorted(c, c[-1] / 2)])
+
+
+def _ocr_scaled(norm: Image.Image, p: Path, langs: str, xh: float) -> list[dict]:
+    """OCR words of a page part. Small or soft type (a photo taken from
+    further away, a slightly blurred page) is read much better enlarged:
+    tesseract's line reader is trained on letters about 20-30 px tall, and
+    at 12-14 px the strokes that tell ב from כ, ר from ד and ״ from ־ run
+    together. Such a page is read at up to 2.5x, lightly sharpened, and the
+    word boxes are scaled back to the page."""
+    scale = min(2.5, TARGET_TYPE / max(xh, 1.0))
+    if xh >= SMALL_TYPE or scale < 1.2:
+        norm.save(p)
+        return _ocr_tsv(p, langs)
+    big = norm.resize((round(norm.width * scale), round(norm.height * scale)), Image.LANCZOS)
+    big = big.filter(ImageFilter.UnsharpMask(radius=3, percent=120, threshold=2))
+    big.save(p)
+    rows = _ocr_tsv(p, langs)
+    for r in rows:
+        for k in ("left", "top", "width", "height"):
+            if r.get(k) not in (None, ""):
+                r[k] = str(int(round(int(r[k]) / scale)))
+    norm.save(p)
+    return rows
 
 
 def _union(boxes):
@@ -398,11 +442,10 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             crop = im.crop((x0, 0, x1, H))
             norm = preprocess.normalize(crop)
             p = Path(d) / f"part{pi}.png"
-            norm.save(p)
-            rows = _ocr_tsv(p, langs)
-            words = [r for r in rows if r.get("level") == "5" and (r.get("text") or "").strip()]
             ink = L.binarize(np.array(norm))
             ink[~preprocess.paper_mask(np.array(crop))] = 0
+            rows = _ocr_scaled(norm, p, langs, type_height(ink))
+            words = [r for r in rows if r.get("level") == "5" and (r.get("text") or "").strip()]
             vrules: list = []
             ink = flow.clean_ink(ink, np.array(norm), vrules)
             r = flow.analyse_page(ink, words, direction, src_script, keep_script, x0, pi, end_marks, vrules)
@@ -483,12 +526,44 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             if t:
                 for g in grp:
                     g["text"] = t if g is first else ""
+    # superscripts and subscripts (note markers), read on their own
+    page_ink = L.binarize(np.array(preprocess.normalize(im)))
+    n_marks = marks.apply(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
+                          src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction)
+    for sg in segs:
+        for ln in sg["lines"]:
+            ln.pop("_wb", None)
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
             "paragraphs": paras, "streams": streams, "page_kinds": kinds, "direction": direction,
             "source": source, "target": target, "extractor": 3, "gutter": gutter,
-            "rashi_lines": n_rashi}
+            "rashi_lines": n_rashi, "marks": n_marks}
+
+
+def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48) -> list[str]:
+    """Read small boxes (note markers) one by one, each enlarged to about
+    `height` px on a white margin, as one line."""
+    out = []
+    norm = preprocess.normalize(im)
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "m.png"
+        for b in boxes:
+            x0, y0, x1, y1 = b
+            pad = max(2, (y1 - y0) // 4)
+            c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
+            k = height / max(1, c.height)
+            c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
+            canvas = Image.new("L", (c.width + 2 * height, c.height + height), 255)
+            canvas.paste(c, (height, height // 2))
+            canvas.save(p)
+            try:
+                r = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "7"), capture_output=True,
+                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout
+            except subprocess.TimeoutExpired:
+                r = ""
+            out.append(r.strip())
+    return out
 
 
 def write_links(work: Path) -> list:
