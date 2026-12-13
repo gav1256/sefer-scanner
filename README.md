@@ -68,10 +68,32 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
   (found by reading a square of it all four ways);
 * unclear spots on pages that otherwise read well: a crop of each badly read
   text box in `work/rescan/`, for the person to type or photograph close up
-  (`rescan.set_text()` puts their text in).
+  (`rescan.set_text()` puts their text in). A spot on a sharp photo that
+  OCR still misread (an unusual typeface) is marked `clear`: typing it, or
+  the AI reader, helps there, not another photo;
+* facing pages saved in swapped order (299, 298, 301, 300...: some scanner
+  apps save a spread's two pages the wrong way round), found by the page
+  numbers and listed under `swapped` for the app to put right;
+* every image's page number under `page_numbers`, marked `assumed` where it
+  was not read on the page but counted from the pages around it (a chapter
+  title page, a number cut off at the foot), for the person to double-check.
 
-Pictures, captions printed in grey and running heads are left out of every
-check.
+The page number is also read on its own at the foot (or head) centre of the
+page, with its frame, oval or lace border taken away, so a number the page's
+OCR misses is found (cached in `work/rescan/numbers.json`). Pictures,
+captions printed in grey, running heads, and borders or dividers read as
+text are left out of every check; a photo that reads as well as the rest of
+the book is not called blurred.
+
+### The same page twice
+
+`sefer_ocr/retakes.py`: `same_picture()` finds an exact copy of a photo (to
+drop at import); `find_retakes(work)` finds a page photographed again (the
+same words read on both) and picks the clearer photo; `merge_reading()` uses
+the other photo as a second reading: a word that is not a known word (the
+Hebrew word list, or a word read three times in the book) gives way to the
+same word read on the other photo when that one is known and of the same
+length. Whole lines are never swapped by confidence.
 
 ## What is in it
 
@@ -87,6 +109,7 @@ check.
 | `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
 | `sefer_ocr/combine.py` | on Talmud pages, merges DictaRashi's and the square model's readings of each line word by word |
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
+| `sefer_ocr/retakes.py` | the same page twice: exact copies, retakes found after reading, the second photo merged word by word |
 | `sefer_ocr/rescan.py` | after reading: which photos to take again (missing or misplaced pages by the printed page numbers, blur, glare, cut-off text, low confidence, wrong way up) and crops of unclear spots; `sefer-ocr rescan WORK` |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
