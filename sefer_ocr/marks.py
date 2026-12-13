@@ -264,6 +264,7 @@ def sequence(readings: list[str]) -> list[str | None]:
     marker (no run of two) is kept when it is the only reading on the page
     that is a number of two letters or more, or of digits."""
     vals = [value(r) if r else None for r in readings]
+    kind = [r.isdigit() if r else None for r in readings]
     n = len(readings)
     best = [1 if v is not None else 0 for v in vals]
     prev = [-1] * n
@@ -271,22 +272,31 @@ def sequence(readings: list[str]) -> list[str | None]:
         if vals[j] is None:
             continue
         for i in range(j):
-            if vals[i] is not None and 1 <= vals[j] - vals[i] <= 3 and best[i] + 1 > best[j]:
+            # a run is all digits or all letters
+            if vals[i] is not None and kind[i] == kind[j] and 1 <= vals[j] - vals[i] <= 3 \
+                    and best[i] + 1 > best[j]:
                 best[j], prev[j] = best[i] + 1, i
     out: list[str | None] = [None] * n
-    if not n or max(best) < 2:
+    chain = []
+    if n and max(best) >= 2:
+        j = max(range(n), key=lambda k: best[k])
+        while j >= 0:
+            chain.append(j)
+            j = prev[j]
+        chain.reverse()
+        # a run of one-letter or one-digit readings is believed only when
+        # it is a good share of what was read: small raised letters of a
+        # Rashi-script page read as single letters and digits make chance runs
+        read = sum(1 for r in readings if r)
+        if sum(1 for c in chain if len(readings[c]) >= 2) < 2 and len(chain) < 0.3 * read:
+            chain = []
+    if not chain:
         # no run: one marker alone on the page is believed; two or more
         # that do not run in sequence are letters of the text
         ok = [i for i, r in enumerate(readings) if vals[i] is not None and (len(r) >= 2 or r.isdigit())]
         if len(ok) == 1:
             out[ok[0]] = readings[ok[0]]
         return out
-    j = max(range(n), key=lambda k: best[k])
-    chain = []
-    while j >= 0:
-        chain.append(j)
-        j = prev[j]
-    chain.reverse()
     for i in chain:
         out[i] = readings[i]
     digits = readings[chain[0]].isdigit()
@@ -300,11 +310,16 @@ def sequence(readings: list[str]) -> list[str | None]:
         k = sum(1 for x in range(before[-1] + 1 if before else 0, i) if out[x] is not None) if before else 0
         v = vals[i]
         last = lo + k if lo is not None else None
+        placed = [vals[x] if out[x] == readings[x] else value(out[x]) for x in range(i) if out[x] is not None]
+        if lo is None and placed:
+            last = placed[-1]
         if v is not None and (last is None or 1 <= v - last <= 4) and (hi is None or v < hi) \
                 and (lo is not None or hi - v <= 4):
             out[i] = readings[i]  # fits between its neighbours as read
             continue
-        exp = lo + 1 + k if lo is not None else (hi - 1 if hi is not None else None)
+        if len(chain) < 3 and sum(1 for c in chain if len(readings[c]) >= 2) < 2:
+            continue    # too short a run to correct readings by
+        exp = lo + 1 + k if lo is not None else (hi - (after[0] - i) if hi is not None else None)
         if exp is None or exp < 1 or (hi is not None and exp >= hi):
             continue
         want = str(exp) if digits else numeral(exp)
