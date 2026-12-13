@@ -768,8 +768,17 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     except (OSError, ValueError):
         cache = {}
     fresh: dict = {}
+    # page numbers the person typed for pages where none could be read:
+    # work/page_numbers.json {"<page key>" or "<page key>:<0|1>": number}
+    try:
+        typed = json.loads((work / "page_numbers.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        typed = {}
 
     def cands_of(key, pi, lines, box, hfs, hebrew, gray):
+        t = typed.get(f"{key}:{pi}", typed.get(key) if pi == 0 else None)
+        if isinstance(t, (int, float)) and t > 0:
+            return [(int(t), 9.0)]
         c = number_candidates(lines, box, hfs, hebrew)
         if gray is None:
             return c
@@ -863,6 +872,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         s["printed"] = page_label(n, step, hebrew)
         # a number not read on the page but counted from its neighbours
         s["assumed"] = bool(s["printed"]) and si not in read_at
+        s["typed"] = bool(s["cands"]) and s["cands"][0][1] >= 9.0
     if debug:  # measures of every page, for tuning
         for s in slots:
             print(s["image"], s["side"], s["printed"], s["cands"][:3],
@@ -1023,7 +1033,8 @@ def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
 
 def _ref(s: dict) -> dict:
     return {"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
-            "side": s["side"], "printed": s["printed"], "assumed": s.get("assumed", False)}
+            "side": s["side"], "printed": s["printed"], "assumed": s.get("assumed", False),
+            "typed": s.get("typed", False)}
 
 
 def describe(ref: dict, with_side: bool = True) -> str:
