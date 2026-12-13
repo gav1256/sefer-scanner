@@ -633,3 +633,37 @@ def test_a_short_last_word_joins_its_line_but_a_margin_note_does_not():
     assert out == lines
     # a speck far from any line stays out
     assert flow._attach_small(lines, [[400, 300, 410, 310]], xh) == lines
+
+
+def test_short_gutter_over_a_wider_column_is_cut():
+    """Two commentary columns side by side for a few lines over the middle
+    of a Talmud page (Tosafot and Rashi over the Gemara): the white between
+    them runs down only those lines, then into the Gemara's text. A line
+    read across it is cut there; the Gemara's lines below stay whole."""
+    ink = np.zeros((900, 1100), np.uint8)
+    rows = [100 + i * PITCH for i in range(5)]
+    for y in rows:
+        draw_line(ink, 100, 500, y)
+        draw_line(ink, 540, 1000, y)
+    boxes = [[100, y, 1000, y + XH] for y in rows]
+    column(ink, 300, 800, 100 + 5 * PITCH, 8)
+    boxes += [[300, 100 + (5 + i) * PITCH, 800, 100 + (5 + i) * PITCH + XH] for i in range(8)]
+    out = flow.cut_at_channels(boxes, ink, PITCH, XH)
+    assert sorted(b[0::2] for b in out if b[1] == rows[2]) == [[100, 500], [540, 1000]]
+    assert [b for b in out if b[1] > rows[-1]] == boxes[5:]
+
+
+def test_heading_over_a_short_gutter_is_not_cut():
+    """A heading centred over two columns, with the gutter's white under a
+    word space of it, stays whole: its ends are not the columns' edges."""
+    ink = np.zeros((900, 1100), np.uint8)
+    ink[100:100 + XH, 300:505] = 255
+    ink[100:100 + XH, 535:800] = 255
+    boxes = [[300, 100, 800, 100 + XH]]
+    for i in range(6):
+        y = 100 + (i + 1) * PITCH
+        draw_line(ink, 100, 500, y)
+        draw_line(ink, 540, 1000, y)
+        boxes += [[100, y, 500, y + XH], [540, y, 1000, y + XH]]
+    out = flow.cut_at_channels(boxes, ink, PITCH, XH)
+    assert [300, 100, 800, 100 + XH] in out
