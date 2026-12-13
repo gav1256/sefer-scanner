@@ -429,3 +429,130 @@ def test_word_beside_a_line_across_a_gutter_is_not_hung_on_it():
     lines = left[:3] + [right]
     out = flow.orphan_lines(ink, lines, [word], "rtl")
     assert right.bbox == [500, 220, 900, 245] and len(out) == 1
+
+
+def test_lone_page_number_read_by_ocr_becomes_a_line():
+    """A one-digit page number is too small for the line finder; OCR is sure
+    of it, so it becomes a line of its own. A lone stop is not kept."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 200, 10)
+    lines, _, _ = flow.find_lines(ink)
+    digit = {"left": 1000, "top": 60, "width": 14, "height": 22, "text": "8", "conf": 93,
+             "block_num": 9, "par_num": 1, "line_num": 1}
+    stop = dict(digit, left=500, text=".", block_num=10)
+    out = flow.orphan_lines(ink, lines, [digit, stop], "rtl")
+    assert [l.text for l in out] == ["8"]
+
+
+def test_first_and_last_word_of_a_line_go_back_to_it():
+    """OCR puts a line's first and last words, which the line finder left
+    out, in one line of its own: each goes back to the line beside it."""
+    ln = flow.Line([200, 200, 800, 230], 20.0, 30)
+    ws = [{"left": 810, "top": 205, "width": 14, "height": 20, "text": "ד.", "conf": 92},
+          {"left": 170, "top": 205, "width": 22, "height": 20, "text": "ה'", "conf": 90}]
+    for w in ws:
+        w.update(block_num=1, par_num=1, line_num=1)
+    ink = np.zeros((400, 1100), np.uint8)
+    out = flow.orphan_lines(ink, [ln], ws, "rtl")
+    assert out == [] and ln.bbox == [170, 200, 824, 230]
+
+
+def test_centred_short_line_is_a_heading_in_body_size():
+    """A short line centred over a column ("סימן ב" in bold body type) is a
+    heading; the short last line of a paragraph, flush to the start, is not."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 100, 8, short=(7,))
+    draw_line(ink, 480, 620, 100 + 9 * PITCH)        # centred
+    column(ink, 100, 1000, 100 + 11 * PITCH, 8)
+    r = analyse(ink)
+    heads = [s for s in r["segments"] if s["role"] == "heading"]
+    assert len(heads) == 1 and heads[0]["bbox"][0] >= 470
+
+
+def test_dangling_bracket_closes_a_paragraph():
+    """Rashi-script OCR reads a closing ':' as '[' or ']' glued to the last
+    word: the paragraph ends there. A matched bracket does not close it."""
+    assert flow.closes("ומתרגמינן רשוותיה]")
+    assert flow.closes("והעני פטור[")
+    assert not flow.closes("כמו שכתוב [שם] ולא")
+    assert not flow.closes("(שבת דף קנ\"ו) ואמר")
+    assert not flow.paragraph_open("סוף הדבור:", False, False, (":",))
+    assert flow.paragraph_open("והיה כאשר", False, False, (":",))
+
+
+def _blocks_of(x0, x1, y0, pitch, sizes, height=28, body=14.0):
+    """Blocks of the given numbers of lines, stacked at one pitch (a
+    paragraph break between blocks, no extra space)."""
+    out, y = [], y0
+    for n in sizes:
+        out.append(flow.Block([flow.Line([x0, y + pitch * i, x1, y + pitch * i + height], body, height)
+                               for i in range(n)]))
+        y += pitch * n
+    return out
+
+
+def test_talmud_page_of_short_paragraphs_is_found_by_column_runs():
+    """A Talmud page whose columns are all short paragraphs (no block of six
+    lines): the blocks stacked in one column at one pitch are read as one
+    column, so the central text and the commentaries beside it are found."""
+    centre = _blocks_of(400, 700, 100, 50, [2, 2, 2, 2, 2], height=34, body=15.0)
+    right = _blocks_of(720, 1000, 100, 36, [3, 2, 3, 3])
+    left = _blocks_of(100, 380, 100, 36, [2, 3, 3, 3])
+    body = centre + right + left
+    assert flow.talmud_streams(body)
+    assert all(b.level == 0 for b in centre)
+    assert all(b.level == 1 and b.lane == "right" for b in right)
+    assert all(b.level == 1 and b.lane == "left" for b in left)
+
+
+def test_commentary_that_ends_high_on_a_talmud_page_does_not_run_on():
+    """A commentary column that stops with white under it, while the central
+    text runs on far below, ended there (its closing stop may be too small
+    to read); a column with text under it may run on."""
+    centre = _blocks_of(400, 700, 100, 50, [20])
+    side = _blocks_of(720, 1000, 100, 36, [8])
+    assert flow._room_below(side[0].lines[-1], centre + side)
+    under = _blocks_of(720, 1000, 100 + 36 * 8, 36, [4])
+    assert not flow._room_below(side[0].lines[-1], centre + side + under)
+    assert not flow._room_below(centre[0].lines[-1], centre + side)
+
+
+def test_side_commentary_does_not_run_on_into_the_next_central_text():
+    """Rashi script measures like square type: a side column's open end is
+    not continued by the central text of the next page."""
+    st = {"size": 9.0, "lane": "right", "level": 1}
+    centre = {"size": 10.0, "lane": "", "level": 0}
+    other_side = {"size": 10.0, "lane": "left", "level": 1}
+    assert flow._match_stream(st, [centre]) is None
+    assert flow._match_stream(st, [centre, other_side]) is other_side
+
+
+def test_widely_spaced_verses_are_a_level_over_close_set_commentary():
+    """Verses a little larger than the commentary under them (closer in size
+    than LEVEL_STEP) but set at twice its line spacing are a level of their
+    own; at the same spacing the same sizes stay one level."""
+    def blk(size, n, y, pitch):
+        return flow.Block([flow.Line([100, y + pitch * i, 1000, y + pitch * i + 30], size, 30)
+                           for i in range(n)])
+    rashi = [blk(15.0, 4, 1000, 36), blk(16.0, 27, 1200, 36), blk(17.0, 32, 1200, 36)]
+    assert len(flow._levels([blk(20.0, 11, 100, 70)] + rashi)) == 2
+    assert len(flow._levels([blk(20.0, 11, 100, 36)] + rashi)) == 1
+
+
+def test_a_few_close_set_lines_under_the_verses_are_a_level():
+    """Three lines of commentary under the verses on a page that is mostly
+    verses: a little smaller (under LEVEL_STEP apart) but set at half the
+    verses' line spacing, so a level of their own."""
+    def blk(size, n, y, pitch):
+        return flow.Block([flow.Line([100, y + pitch * i, 1000, y + pitch * i + 30], size, 30)
+                           for i in range(n)])
+    assert len(flow._levels([blk(19.0, 11, 100, 70), blk(16.0, 3, 1000, 36)])) == 2
+    assert len(flow._levels([blk(19.0, 11, 100, 70), blk(16.0, 3, 1000, 60)])) == 1
+
+
+def test_page_whose_kind_differs_from_the_book_is_flagged_for_review():
+    kinds = {f"p{i}/0": "talmud" for i in range(4)}
+    kinds["p4/0"] = "plain"
+    assert flow.pages_to_review(kinds) == ["p4/0"]
+    # no clear majority (a book that changes layout): nothing flagged
+    assert flow.pages_to_review({"a/0": "talmud", "b/0": "plain", "c/0": "plain", "d/0": "talmud"}) == []

@@ -435,6 +435,16 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
         # commentaries (Rashi, Tosafot...) are set in Rashi script: read them
         # again with Dicta's model (rashi.py)
         n_rashi = rashi.apply(im, segs, streams, rashi_mode, TESSDATA)
+        if n_rashi:
+            # the stops at the ends of re-read lines may differ: does each
+            # paragraph still run on?
+            byid = {sg["id"]: sg for sg in segs}
+            for para in paras:
+                last = byid[para["segs"][-1]]["lines"][-1] if para["segs"] else None
+                if last is not None and last.get("ocr") and "ends_short" in para:
+                    para["own_open_end"] = not para.get("room_below") and flow.paragraph_open(
+                        last["text"], para["ends_short"], para["heading"], end_marks)
+            flow.mark_stream_ends(paras, streams)
     if keep_lang:
         keeps = [sg for sg in segs if sg["kind"] == "keep" and sg["lines"]]
         # A verse set in pointed type is often found as several pieces (the
@@ -481,7 +491,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
 def write_links(work: Path) -> list:
     """work/flow.json: paragraphs that run from one page on to the next,
     over the whole book in file order. Rebuilt from the layouts each time."""
-    pages = []
+    pages, kinds = [], {}
     for lp in sorted((work / "layout").glob("*.json")):
         lay = json.loads(lp.read_text())
         if lay.get("extractor") != 3:
@@ -490,9 +500,13 @@ def write_links(work: Path) -> list:
         for pi in sorted({st["page"] for st in lay["streams"]}):
             sts = [st for st in lay["streams"] if st["page"] == pi and st["level"] >= 0]
             pages.append({"key": lp.stem, "streams": sts, "paragraphs": byid})
+        for pi, k in enumerate(lay.get("page_kinds") or []):
+            kinds[f"{lp.stem}/{pi}"] = k
     links = flow.link_pages(pages)
-    # a link inside one photo (right page to left page of a spread) is kept too
-    (work / "flow.json").write_text(json.dumps({"links": links}, indent=1))
+    # a link inside one photo (right page to left page of a spread) is kept too;
+    # "review": pages whose layout kind differs from the rest of the book
+    (work / "flow.json").write_text(json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
+                                               indent=1))
     return links
 
 

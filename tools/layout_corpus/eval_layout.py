@@ -83,11 +83,19 @@ def score_page(gt, lay, links_from, links_to, key):
     m["ext_lines"] = len(E)
     # an extracted line that holds two ground-truth lines side by side
     # (read across a column gutter)
+    # Only body and heading lines count: the ground truth stores a head row
+    # (running title, page number, column titles) as separate lines, and an
+    # extracted head row that holds them is counted on its own.
     side = defaultdict(list)
     for g, mi in zip(G, match):
         if mi is not None:
-            side[mi].append(g["bbox"])
-    m["ext_across_cols"] = sum(any(a[2] < b[0] or b[2] < a[0] for a in v for b in v) for v in side.values())
+            side[mi].append((g["bbox"], g["role"] in ("body", "heading")))
+
+    def apart(v):
+        return any(a[2] < b[0] or b[2] < a[0] for a in v for b in v)
+    m["ext_across_cols"] = sum(apart([b for b, body in v if body]) for v in side.values())
+    m["ext_head_row_joined"] = sum(apart([b for b, body in v if not body]) and not apart([b for b, body in v if body])
+                                   for v in side.values())
     m["ext_cross_stream"] = sum(len(v) > 1 for v in by_ext.values())
     # streams: map each ext stream to its majority gt stream
     body = [(g, mi) for g, mi in zip(G, match) if g["role"] in ("body", "heading") and mi is not None]
@@ -236,6 +244,7 @@ def main(synth, work, out_json=None):
             "lines found": pct(m["found"], m["gt_lines"]),
             "lines across streams": pct(m["ext_cross_stream"], m["ext_lines"]),
             "lines across columns": pct(m["ext_across_cols"], m["ext_lines"]),
+            "head rows joined": m["ext_head_row_joined"],
             "stream right": pct(m["stream_ok"], m["stream_n"]),
             "streams split": f"{m['gt_stream_split']}/{m['gt_streams']}",
             "order right": pct(m["order_ok"], m["order_n"]),
