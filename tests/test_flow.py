@@ -591,3 +591,10 @@ def test_split_tall_cuts_a_narrow_line_end_piece():
     parts = flow._split_tall(ink, box, 37.5)
     assert len(parts) == 2
     assert parts[0][3] <= parts[1][1]
+
+
+def test_a_piece_inside_a_lines_box_is_folded_into_it():
+    # a word left on its own inside a line's box would be read twice
+    line, word, below = [100, 400, 900, 444], [300, 402, 380, 452], [100, 452, 900, 496]
+    out = flow._absorb_inside([word, line, below])
+    assert sorted(out) == [[100, 400, 900, 452], below]

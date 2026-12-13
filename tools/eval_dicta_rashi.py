@@ -6,10 +6,9 @@ never committed here.
 
     python tools/eval_dicta_rashi.py [--work DIR] [extract options, e.g. --hebrew-model stock]
 
-Each extracted line piece is given to the ground-truth line its box
-overlaps most; each ground-truth line is compared with its pieces (read
-right to left), with Dicta's 'letters'
-normalisation (Hebrew letters, digits and spaces). Reference points: the
+Ground-truth lines and extracted pieces that cover each other are
+compared as groups (see score_page), read in rows right to left, with
+Dicta's 'letters' normalisation (Hebrew letters, digits and spaces). Reference points: the
 DictaRashi model alone, on Dicta's own line boxes: 0.63% CER; heb_rivok
 alone: 5.8%; stock heb: 35%.
 """
@@ -76,6 +75,71 @@ def lev(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _rows(boxes: list[list[int]]) -> list[int]:
+    """Indexes of boxes (x0, y0, x1, y1) in reading order: in rows, right to left."""
+    rows: list[list[int]] = []
+    for i in sorted(range(len(boxes)), key=lambda i: boxes[i][1]):
+        b = boxes[i]
+        for row in rows:
+            r = boxes[row[0]]
+            if min(r[3], b[3]) - max(r[1], b[1]) > 0.5 * min(r[3] - r[1], b[3] - b[1]):
+                row.append(i)
+                break
+        else:
+            rows.append([i])
+    return [i for row in rows for i in sorted(row, key=lambda i: -boxes[i][2])]
+
+
+def score_page(gt: list[dict], pieces: list[dict]) -> tuple[int, int]:
+    """Edit distance and reference length for one page. Ground-truth lines
+    and extracted pieces that cover each other (at least half of the smaller
+    box) are compared as one group, so a printed row that Dicta cut in two
+    and we read whole (or the other way round) costs nothing; a piece that
+    covers nothing that much goes to the line it overlaps most (Dicta's boxes
+    come from tesseract's layout and are generous: one can reach into the
+    next line's piece)."""
+    gb = [[g["bbox"][0], g["bbox"][1], g["bbox"][0] + g["bbox"][2], g["bbox"][1] + g["bbox"][3]] for g in gt]
+    parent = list(range(len(gt) + len(pieces)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def area(b):
+        return max(0, b[2] - b[0]) * max(0, b[3] - b[1])
+
+    def ov(a, b):
+        return max(0, min(a[2], b[2]) - max(a[0], b[0])) * max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    for j, p in enumerate(pieces):
+        pb = p["bbox"]
+        links = [i for i, b in enumerate(gb) if ov(b, pb) > 0.5 * min(area(b), area(pb))]
+        if not links:
+            best = max(range(len(gb)), key=lambda i: ov(gb[i], pb), default=None)
+            links = [best] if best is not None and ov(gb[best], pb) > 0 else []
+        for i in links:
+            parent[find(len(gt) + j)] = find(i)
+    groups: dict[int, tuple[list, list]] = {}
+    for i, g in enumerate(gt):
+        groups.setdefault(find(i), ([], []))[0].append((gb[i], g["text"]))
+    for j, p in enumerate(pieces):
+        root = find(len(gt) + j)
+        if root in groups:
+            groups[root][1].append((p["bbox"], p.get("text") or ""))
+    err = n = 0
+    for refs, hyps in groups.values():
+        # the pieces in the order of the lines they overlap most
+        order = _rows([b for b, _ in refs])
+        rank = {k: r for r, k in enumerate(order)}
+        hyps.sort(key=lambda h: (rank[max(range(len(refs)), key=lambda k: ov(refs[k][0], h[0]))], -h[0][2]))
+        ref = norm(" ".join(refs[k][1] for k in order))
+        hyp = norm(" ".join(t for _, t in hyps))
+        err += lev(ref, hyp)
+        n += len(ref)
+    return err, n
+
+
 def main(argv: list[str]) -> None:
     work = Path(argv[argv.index("--work") + 1]) if "--work" in argv else cache_dir().parent / "dicta-rashi-work"
     if "--work" in argv:
@@ -90,25 +154,7 @@ def main(argv: list[str]) -> None:
         lay = json.loads((work / "layout" / (Path(img).stem + ".json")).read_text(encoding="utf-8"))
         pieces = [l for s in lay["segments"] for l in s["lines"]]
         mine = [g for g in gt if g["image"] == img]
-        # each extracted piece goes to the ground-truth line it overlaps most
-        # (Dicta's boxes come from tesseract's layout and are generous: one
-        # can reach into the next line's piece)
-        owner: dict[int, list] = {}
-        for p in pieces:
-            px0, py0, px1, py1 = p["bbox"]
-
-            def ov(g):
-                x, y, w, h = g["bbox"]
-                return max(0, min(x + w, px1) - max(x, px0)) * max(0, min(y + h, py1) - max(y, py0))
-            best = max(range(len(mine)), key=lambda i: ov(mine[i]), default=None)
-            if best is not None and ov(mine[best]) > 0:
-                owner.setdefault(best, []).append(p)
-        e2 = n2 = 0
-        for i, g in enumerate(mine):
-            got = sorted(owner.get(i, []), key=lambda p: -p["bbox"][2])
-            ref, hyp = norm(g["text"]), norm(" ".join(p.get("text") or "" for p in got))
-            e2 += lev(ref, hyp)
-            n2 += len(ref)
+        e2, n2 = score_page(mine, pieces)
         per[img] = round(100 * e2 / max(1, n2), 2)
         err, n = err + e2, n + n2
     print(json.dumps({"CER": round(100 * err / n, 2), "pages": per}))
