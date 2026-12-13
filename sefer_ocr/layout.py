@@ -1,0 +1,122 @@
+"""Page-structure helpers for extract: gutters, column changes, type size,
+running heads/feet and headings.
+
+The measuring ideas are adapted from gav's Hebrew scan reader (the `rh`
+repository, rh/scans/layout.py and rh/scans/generic.py): a gutter is a white
+channel that runs down many printed lines, while word spaces line up for a
+few rows only; type size is the height of the band that holds the middle 80%
+of a line's ink; the running head and page foot sit beyond the first clearly
+larger gap between rows. Here they are applied to OCR lines of photographed
+two-page spreads, before the lines are grouped into segments.
+"""
+from __future__ import annotations
+
+import cv2
+import numpy as np
+
+
+def binarize(gray: np.ndarray) -> np.ndarray:
+    """Ink = 255. The adaptive threshold copes with uneven light on photos."""
+    g = cv2.GaussianBlur(gray, (3, 3), 0)
+    b = cv2.adaptiveThreshold(g, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+                              cv2.THRESH_BINARY_INV, 51, 15)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(b, 8)
+    keep = np.zeros(n, np.uint8)
+    keep[1:] = st[1:, cv2.CC_STAT_AREA] >= 6  # drop specks
+    return (keep[lab] * 255).astype(np.uint8)
+
+
+def gutter_mask(ink: np.ndarray, xh: float, run: float = 7.0) -> np.ndarray:
+    """White pixels in a horizontal white run at least 0.75 letter heights
+    wide and a vertical white run at least `run` letter heights tall."""
+    min_w = max(10, int(0.75 * xh))
+    min_run = int(run * xh)
+    white = (ink == 0).astype(np.uint8)
+    k = cv2.getStructuringElement(cv2.MORPH_RECT, (min_w, 1))
+    wide = cv2.dilate(cv2.erode(white, k), k)
+    kv = cv2.getStructuringElement(cv2.MORPH_RECT, (1, min_run))
+    return cv2.dilate(cv2.erode(wide, kv), kv).astype(bool)
+
+
+def is_gutter(gut: np.ndarray, y0: int, y1: int, a: int, b: int) -> bool:
+    """Is the white between x=a and x=b on rows y0..y1 a column gutter?"""
+    if b <= a:
+        return False
+    band = gut[max(0, y0):y1, a:b]
+    return band.size > 0 and bool(band.all(axis=0).any())
+
+
+def body_height(ink: np.ndarray, box) -> float:
+    """Height of the band holding the middle 80% of the ink in box: a
+    steadier type size than word boxes, which mix in ascenders/descenders."""
+    x0, y0, x1, y1 = box
+    prof = (ink[y0:y1, x0:x1] > 0).sum(1)
+    if prof.sum() == 0:
+        return float(y1 - y0)
+    c = np.cumsum(prof) / prof.sum()
+    return float(max(1, np.searchsorted(c, 0.9) - np.searchsorted(c, 0.1)))
+
+
+def main_size(sizes: list[float], widths: list[float]) -> float:
+    """Body type size of a page: the peak of the width-weighted histogram
+    of log size (captions and headings are smaller or larger peaks)."""
+    if not sizes:
+        return 0.0
+    h = np.log(np.maximum(1.0, np.array(sizes, float)))
+    w = np.array(widths, float)
+    step = np.log(1.04)
+    edges = np.arange(h.min() - step, h.max() + 2 * step, step)
+    hist, _ = np.histogram(h, edges, weights=w)
+    # (np.convolve "same" returns the longer input: keep short histograms as they are)
+    sm = np.convolve(hist, [0.25, 0.5, 1, 0.5, 0.25], "same") if len(hist) >= 5 else hist
+    i = int(np.argmax(sm))
+    return float(np.exp((edges[i] + edges[i + 1]) / 2))
+
+
+def column_break(prev, cur, nxt, h: float) -> bool:
+    """Does the text column change between two consecutive lines (text that
+    wraps round a picture)? Boxes are [x0, y0, x1, y1] of left-to-right text.
+    A moved left edge always counts. A right edge that comes in counts only
+    when the next line keeps it there: a single short line is just the end
+    of a paragraph. A right edge that goes out after a full-width line counts."""
+    tol = 2.0 * h
+    if abs(cur[0] - prev[0]) > tol:
+        return True
+    if prev[2] - cur[2] > tol:  # narrower
+        return nxt is not None and abs(nxt[2] - cur[2]) < h and abs(nxt[0] - cur[0]) < tol
+    if cur[2] - prev[2] > tol:  # wider again
+        return True
+    return False
+
+
+def mark_head_foot(segs: list[dict], page_h: int) -> None:
+    """role 'head' / 'foot' for the rows above the first and below the last
+    clearly larger gap between rows, in the top 12% / bottom 12% of the page."""
+    rows = sorted(segs, key=lambda s: s["bbox"][1])
+    if len(rows) < 5:
+        return
+    gaps = [rows[k + 1]["bbox"][1] - rows[k]["bbox"][3] for k in range(len(rows) - 1)]
+    big = 1.8 * float(np.median([g for g in gaps if g > 0] or [1]))
+    if gaps[0] > big and rows[0]["bbox"][3] < 0.12 * page_h and len(rows[0]["lines"]) == 1:
+        rows[0]["role"] = "head"
+    for s in rows:
+        if s["bbox"][1] > 0.88 * page_h and len(s["lines"]) == 1:
+            s["role"] = "foot"
+
+
+def mark_headings(segs: list[dict]) -> None:
+    """Short centred one-line segments inside a column are headings."""
+    texts = [s for s in segs if s["kind"] == "text" and not s.get("role")]
+    for s in texts:
+        if len(s["lines"]) != 1:
+            continue
+        x0, y0, x1, y1 = s["bbox"]
+        h = s["lines"][0]["height"]
+        near = [o["bbox"] for o in texts if o is not s and abs(o["bbox"][1] - y0) < 15 * h
+                and min(o["bbox"][2], x1) - max(o["bbox"][0], x0) > 0.5 * (x1 - x0)]
+        if len(near) < 2:
+            continue
+        cx0, cx1 = np.median([b[0] for b in near]), np.median([b[2] for b in near])
+        cw = cx1 - cx0
+        if cw > 0 and x1 - x0 < 0.6 * cw and abs((x0 + x1) / 2 - (cx0 + cx1) / 2) < 0.12 * cw:
+            s["role"] = "heading"

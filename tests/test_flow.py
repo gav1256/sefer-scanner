@@ -1,0 +1,431 @@
+"""Reading order, paragraphs and page-to-page links on synthetic pages
+(black bars for words), so no book text or scans are needed."""
+import re
+
+import numpy as np
+
+from sefer_ocr import flow
+
+XH = 20          # letter height
+PITCH = 40       # line to line
+NONE = re.compile(r"$^")
+
+
+def draw_line(ink, x0, x1, y, word=70, space=14):
+    """A line of 'words' from x0 to x1 (bars of letter height)."""
+    x, k = x0, y // PITCH
+    while x + 20 <= x1:
+        # word lengths vary from line to line, as in print: spaces that line
+        # up down the page would read as a column gutter
+        w = min(word - 30 + (k * 37) % 61, x1 - x)
+        ink[y:y + XH, x:x + w] = 255
+        x += w + space
+        k += 3
+    # justified: the line is flush with both edges
+    ink[y:y + XH, x0:x0 + 20] = 255
+    ink[y:y + XH, x1 - 20:x1] = 255
+
+
+def column(ink, x0, x1, y0, n, short=(), indent=(), rtl=True):
+    """n lines; lines in `short` end early, lines in `indent` start late
+    (both measured on the reading side)."""
+    for i in range(n):
+        a, b = x0, x1
+        if i in short:
+            a, b = (x1 - (x1 - x0) // 3, x1) if rtl else (x0, x0 + (x1 - x0) // 3)
+        if i in indent:
+            a, b = (a, b - 60) if rtl else (a + 60, b)
+        draw_line(ink, a, b, y0 + i * PITCH)
+
+
+def page(two_columns=True, rtl=True):
+    ink = np.zeros((1400, 1100), np.uint8)
+    if two_columns:
+        # right column: a paragraph ending on a short line, then one that runs
+        # to the foot of the column; left column carries it on, then ends open
+        column(ink, 600, 1000, 100, 24, short=(9,), rtl=rtl)
+        column(ink, 100, 500, 100, 24, short=(14,), rtl=rtl)
+    else:
+        column(ink, 100, 1000, 100, 24, short=(9,), rtl=rtl)
+    return ink
+
+
+def analyse(ink, rtl=True):
+    return flow.analyse_page(ink, [], "rtl" if rtl else "ltr", NONE, NONE, 0, 0, ())
+
+
+def main_paras(r):
+    return [p for p in r["paragraphs"] if not p.get("role")]
+
+
+def test_rtl_reads_right_column_first():
+    r = analyse(page())
+    ps = main_paras(r)
+    assert len(ps) == 3
+    xs = [p["segs"][0]["bbox"][0] for p in ps]
+    assert xs[0] > 550 and xs[1] > 550 and xs[2] < 550
+    # the second paragraph runs from the right column into the left one
+    assert len({sg["bbox"][0] > 550 for sg in ps[1]["segs"]}) == 2
+
+
+def test_ltr_reads_left_column_first():
+    r = analyse(page(rtl=False), rtl=False)
+    ps = main_paras(r)
+    assert ps[0]["segs"][0]["bbox"][0] < 550
+
+
+def test_open_end_and_fresh_start():
+    ps = main_paras(analyse(page()))
+    assert not ps[0]["open_end"]                 # ends on a short line
+    assert ps[1]["starts_fresh"]
+    assert ps[-1]["open_end"]                     # last line is full: runs over the page
+
+
+def test_columns_do_not_join_across_gutter():
+    r = analyse(page())
+    for p in r["paragraphs"]:
+        for sg in p["segs"]:
+            for ln in sg["lines"]:
+                x0, _, x1, _ = ln["bbox"]
+                assert x1 - x0 < 600
+
+
+def test_link_pages_joins_open_paragraph_to_continuation():
+    a = analyse(page())
+    nxt = np.zeros((1400, 1100), np.uint8)
+    # next page: first line is full width, no indent: a continuation
+    column(nxt, 100, 1000, 100, 20, short=(5,))
+    b = analyse(nxt)
+
+    def as_page(key, r):
+        return {"key": key, "streams": [s for s in r["streams"] if s["level"] >= 0],
+                "paragraphs": {p["id"]: p for p in r["paragraphs"]}}
+    links = flow.link_pages([as_page("a", a), as_page("b", b)])
+    assert len(links) == 1
+    assert links[0][0].startswith("a/") and links[0][1].startswith("b/")
+
+
+def test_split_text_by_room_and_markup():
+    text = "one two three four. five six **seven eight** nine ten"
+    parts = flow.split_text(text, [1, 1])
+    assert len(parts) == 2
+    assert " ".join(parts).replace("**", "") == text.replace("**", "")
+    for p in parts:
+        assert p.count("**") % 2 == 0
+    assert flow.split_text("x", [3]) == ["x"]
+
+
+def test_direction_of():
+    assert flow.direction_of("Hebrew") == "rtl"
+    assert flow.direction_of("English") == "ltr"
+
+
+def test_indent_under_open_line_is_not_a_new_paragraph():
+    # Hebrew sefer style: a large opening word, and the line under the first
+    # one set in from the right. The first line stops mid-sentence, so the
+    # indent is style, not a new paragraph; an indent after a closed line is.
+    def ln(y, x0, x1, text):
+        return flow.Line([x0, y, x1, y + 30], 20.0, 30, text)
+    lines = [ln(0, 100, 900, "אאא בבב גגג. דדד ההה"),
+             ln(45, 100, 820, "ווו זזז חחח טטט"),
+             ln(90, 100, 900, "ייי כככ לגג ממם ננן."),
+             ln(135, 100, 820, "ססס עעע פפפ צצצ"),
+             ln(180, 100, 900, "קקק רררר שששש תתתת")]
+    paras = flow.paragraphs([flow.Block(lines)], "rtl", (":",))
+    assert [len(p) for p in paras] == [3, 2]
+
+
+def test_justified_heading_over_each_column_stays_in_its_column():
+    """A heading line set justified across its column, with word spaces as
+    wide as the gutter, over each of two columns: each heading is one line
+    in its own column, not pieces, and not one line across both columns."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    for x0, x1 in ((600, 1000), (100, 500)):
+        # three words spread over the column, with 60-100 px between them
+        for a, b in ((x0, x0 + 90), (x0 + 170, x0 + 250), (x1 - 80, x1)):
+            ink[60:60 + XH, a:b] = 255
+        column(ink, x0, x1, 120, 20)
+        # thin white columns down the text under the middle of each heading
+        # space (between letters, as in print): the ink alone shows a
+        # channel there, as it does for a gutter
+        for g in (x0 + 128, x1 - 122):
+            ink[120:260, g:g + 5] = 0
+    lines, _, _ = flow.find_lines(ink)
+    heads = sorted((l.bbox for l in lines if l.bbox[1] < 100), key=lambda b: b[0])
+    assert len(heads) == 2
+    assert abs(heads[0][0] - 100) < 5 and abs(heads[0][2] - 500) < 5
+    assert abs(heads[1][0] - 600) < 5 and abs(heads[1][2] - 1000) < 5
+    r = analyse(ink)
+    order = [p["segs"][0]["bbox"] for p in main_paras(r)]
+    # the right column (with its heading) is read before the left one
+    assert order[0][0] >= 590
+
+
+def test_first_line_of_two_columns_under_full_width_text_is_cut_at_the_gutter():
+    """Two columns start under a paragraph set across the whole width. The
+    lines above run through the gutter, so the ink alone does not show it
+    on the columns' first line; the lines under it stand in two columns."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 100, 6)            # full width
+    for i in range(6):  # with letters, not a word space, over the gutter below
+        ink[100 + i * PITCH:100 + i * PITCH + XH, 490:550] = 255
+    # first lines of the columns: the gutter (500-540) is as wide as the
+    # word spaces of the text above
+    for x0, x1 in ((540, 1000), (100, 500)):
+        column(ink, x0, x1, 360, 12)
+        for i in range(12):  # a solid last word: no river of word spaces down the column
+            ink[360 + i * PITCH:360 + i * PITCH + XH, x1 - 60:x1] = 255
+    lines, _, _ = flow.find_lines(ink)
+    first = sorted((l.bbox for l in lines if 350 < l.bbox[1] < 380), key=lambda b: b[0])
+    assert len(first) == 2
+    assert first[0][2] <= 510 and first[1][0] >= 530
+
+
+def test_first_column_line_is_cut_at_tight_leading(monkeypatch):
+    """The same at tighter line spacing, where the rows next to the first
+    one are also joined at first: they are cut one after another."""
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "PITCH", 30)
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 100, 6)
+    for i in range(6):
+        ink[100 + i * 30:100 + i * 30 + XH, 490:550] = 255
+    for x0, x1 in ((540, 1000), (100, 500)):
+        column(ink, x0, x1, 320, 12)
+        for i in range(12):
+            ink[320 + i * 30:320 + i * 30 + XH, x1 - 60:x1] = 255
+    lines, _, _ = flow.find_lines(ink)
+    assert not [l.bbox for l in lines if l.bbox[1] >= 315 and l.bbox[0] < 450 and l.bbox[2] > 600]
+
+
+def test_heading_across_both_columns_is_not_cut_at_the_gutter():
+    """A heading centred over two columns, with a word space where the
+    gutter runs below it, stays one line."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 100, 5)
+    for i in range(5):
+        ink[100 + i * PITCH:100 + i * PITCH + XH, 490:550] = 255
+    ink[310:310 + XH, 300:505] = 255
+    ink[310:310 + XH, 535:800] = 255
+    for x0, x1 in ((540, 1000), (100, 500)):
+        column(ink, x0, x1, 370, 10)
+        for i in range(10):
+            ink[370 + i * PITCH:370 + i * PITCH + XH, x1 - 60:x1] = 255
+    lines, _, _ = flow.find_lines(ink)
+    assert [l.bbox[0::2] for l in lines if abs(l.bbox[1] - 310) < 5] == [[300, 800]]
+
+
+def test_lone_line_across_the_gutter_starts_a_new_paragraph():
+    def ln(y, x0, x1, text):
+        return flow.Line([x0, y, x1, y + 30], 20.0, 30, text)
+    right = flow.Block([ln(0 + 45 * i, 600, 1000, "אאא בבב גגג") for i in range(4)])
+    head = flow.Block([ln(0, 100, 500, "דדד ההה ווו")])
+    paras = flow.paragraphs([right, head], "rtl", (":",))
+    assert len(paras) == 2
+
+
+def test_columns_with_short_lines_beside_the_gutter_stay_apart():
+    """Two columns whose lines next to the gutter are mostly short last lines
+    of paragraphs: few rows near the gutter have text on both sides, so the
+    ink test looks further up and down before it calls the white a word
+    space, and the page-wide gutter cuts what is left."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    # right column: every other line short (ends far from the gutter)
+    column(ink, 600, 1000, 100, 24, short=tuple(range(0, 24, 2)))
+    column(ink, 100, 550, 100, 24)
+    lines, _, _ = flow.find_lines(ink)
+    assert not [l.bbox for l in lines if l.bbox[0] < 540 and l.bbox[2] > 610]
+
+
+def test_page_gutter_cuts_the_top_row_of_two_columns():
+    """The first row of two columns right under a running head: the head
+    runs across the gutter, so only the white running down the page shows
+    the gutter there."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    ink[40:60, 300:800] = 255  # head across the middle
+    for x0, x1 in ((560, 1000), (100, 520)):
+        column(ink, x0, x1, 100, 28)
+    lines, _, xh = flow.find_lines(ink)
+    gutters = flow.page_gutters(ink, [l.bbox for l in lines], PITCH, xh)
+    assert gutters and 515 <= gutters[0][0] and gutters[0][1] <= 565
+    assert not [l.bbox for l in lines if l.bbox[1] > 90 and l.bbox[0] < 500 and l.bbox[2] > 580]
+
+
+def test_a_letter_a_word_space_from_its_line_joins_it():
+    """A bold seif letter at the start of a line, a word space from the rest:
+    a piece that narrow is never a column of its own."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    column(ink, 100, 1000, 100, 20)
+    for i in (3, 9, 15):  # the line starts with a lone letter, then a space
+        y = 100 + i * PITCH
+        ink[y:y + XH + 4, 100:1000] = 0
+        ink[y:y + XH, 970:1000] = 255
+        draw_line(ink, 100, 958, y)
+    lines, _, _ = flow.find_lines(ink)
+    assert not [l.bbox for l in lines if l.bbox[2] - l.bbox[0] < 60]
+
+
+def test_chapter_title_under_the_head_row_is_not_a_running_head():
+    """A running head, then a chapter title in larger type, then the text:
+    the head row is the head; the title is a heading of the text."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    ink[40:58, 400:700] = 255                  # running head
+    ink[110:150, 420:680] = 255                # title, twice the letter height
+    column(ink, 100, 1000, 200, 24)
+    r = analyse(ink)
+    roles = {s["role"] for s in r["paragraphs"] if s.get("role")}
+    heads = [s for p in r["paragraphs"] if p.get("role") == "head" for s in p["segs"]]
+    assert all(s["bbox"][1] < 100 for s in heads) and heads
+    titles = [s for s in r["segments"] if 100 < s["bbox"][1] < 160]
+    assert titles and titles[0]["role"] == "heading", roles
+
+
+def test_portrait_image_is_one_page():
+    from PIL import Image
+    from sefer_ocr import preprocess
+    im = np.full((1600, 1100, 3), 255, np.uint8)
+    im[100:1500, 100:500] = 0    # two columns of "text", a blank down the middle
+    im[100:1500, 600:1000] = 0
+    assert preprocess.find_gutter(Image.fromarray(im)) is None
+
+
+def _as_page(key, r):
+    return {"key": key, "streams": [s for s in r["streams"] if s["level"] >= 0],
+            "paragraphs": {p["id"]: p for p in r["paragraphs"]}}
+
+
+def test_short_last_line_between_indented_lines_stays_whole():
+    """A paragraph's two-word last line, between the indented first lines of
+    the paragraphs around it, is one line: the white between its words lines
+    up with nothing but the indents, and is not a gutter."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    for i in range(12):
+        y = 100 + i * PITCH
+        if i in (4, 6):
+            draw_line(ink, 100, 940, y)                   # indented first lines (rtl)
+        elif i == 5:
+            ink[y:y + XH, 880:954] = 255                  # "lone word."
+            ink[y:y + XH, 966:1000] = 255                 # "word" at the column's start
+        else:
+            draw_line(ink, 100, 1000, y)
+    lines, _, _ = flow.find_lines(ink)
+    row = [l.bbox[0::2] for l in lines if abs(l.bbox[1] - (100 + 5 * PITCH)) < 5]
+    assert row == [[880, 1000]]
+
+
+def test_river_of_word_spaces_is_not_a_gutter():
+    """Word spaces that happen to line up over a few lines leave a white
+    channel a few pixels wide: not a gutter, so the last line stays whole."""
+    ink = np.zeros((400, 1100), np.uint8)
+    for i in range(4):
+        y = 100 + i * PITCH
+        # 14 px spaces, each a little further along: only 2 px of white
+        # line up through all four lines
+        ink[y:y + XH, 100:300 + 4 * i] = 255
+        ink[y:y + XH, 314 + 4 * i:1000] = 255
+    lines, _, _ = flow.find_lines(ink)
+    assert [l.bbox[0::2] for l in lines] == [[100, 1000]] * 4
+
+
+def test_seif_letter_read_apart_joins_its_line():
+    """OCR reads a bold seif letter that the line finder dropped as a speck:
+    it is hung on the line it starts, not made a line of its own."""
+    ln = flow.Line([100, 200, 800, 230], 20.0, 30)
+    word = {"left": 810, "top": 205, "width": 14, "height": 20, "text": "ז.", "conf": 92,
+            "block_num": 1, "par_num": 1, "line_num": 1}
+    ink = np.zeros((400, 1100), np.uint8)
+    ink[205:225, 810:824] = 255
+    out = flow.orphan_lines(ink, [ln], [word], "rtl")
+    assert out == [] and ln.bbox == [100, 200, 824, 230] and ln.text.startswith("ז.")
+
+
+def test_short_tail_of_other_size_stays_in_its_block():
+    """A paragraph's short last line that measures large (a citation in
+    brackets) stays in the block it ends, and the next line, in the
+    block's own size, follows it there."""
+    def ln(i, x0, body):
+        return flow.Line([x0, 100 + 36 * i, 1000, 100 + 36 * i + 30], body, 30)
+    lines = [ln(0, 300, 15.0), ln(1, 300, 15.0), ln(2, 300, 15.0), ln(3, 850, 25.0), ln(4, 300, 15.0)]
+    blocks = flow.build_blocks(lines)
+    assert len(blocks) == 1 and len(blocks[0].lines) == 5
+
+
+def test_levels_do_not_chain_up_to_the_main_text():
+    """Commentary blocks a little larger than most do not chain the
+    commentary's size up to the main text's."""
+    def blk(size, n, y):
+        return flow.Block([flow.Line([100, y + 30 * i, 1000, y + 30 * i + 25], size, 25) for i in range(n)])
+    blocks = [blk(15.0, 27, 0), blk(15.5, 14, 900), blk(16.0, 4, 1400), blk(17.0, 5, 1600),
+              blk(20.0, 11, 2000)]
+    assert len(flow._levels(blocks)) == 2
+
+
+def test_stream_ends_recomputed_after_a_paragraph_is_dropped():
+    """extract drops paragraphs OCR read nothing in: the one after a dropped
+    first paragraph becomes first, with its own start flag back."""
+    ps = [{"id": "p1", "segs": [{"text": "x", "lines": [{}]}], "starts_fresh": True, "open_end": False},
+          {"id": "p2", "segs": [{"text": "aa bb cc", "lines": [{}, {}]}], "starts_fresh": False,
+           "open_end": True}]
+    st = [{"id": "0:0", "level": 0, "paragraphs": ["p1", "p2"]}]
+    flow.mark_stream_ends(ps, st)
+    assert ps[1]["starts_fresh"] and not ps[0]["open_end"]
+    st[0]["paragraphs"] = ["p2"]
+    flow.mark_stream_ends(ps[1:], st)
+    assert ps[1]["first_in_stream"] and not ps[1]["starts_fresh"] and ps[1]["open_end"]
+
+
+def test_link_pages_skips_a_stray_scrap_after_the_last_paragraph():
+    """A lone word the layout put after the page's last paragraph does not
+    stop that paragraph from running on to the next page."""
+    a = analyse(page())
+    st = [s for s in a["streams"] if s["level"] == 0][0]
+    scrap = {"id": "p99", "stream": st["id"], "heading": False, "starts_fresh": True,
+             "open_end": True, "segs": [{"text": "ה'", "lines": [{}]}]}
+    a["paragraphs"].append(scrap)
+    st["paragraphs"].append("p99")
+    for p in a["paragraphs"]:
+        if p["id"] in st["paragraphs"]:
+            p.pop("own_starts_fresh", None), p.pop("own_open_end", None)
+    flow.mark_stream_ends(a["paragraphs"], a["streams"])
+    nxt = np.zeros((1400, 1100), np.uint8)
+    column(nxt, 100, 1000, 100, 20, short=(5,))
+    links = flow.link_pages([_as_page("a", a), _as_page("b", analyse(nxt))])
+    assert len(links) == 1 and not links[0][0].endswith("/p99")
+
+
+def test_running_head_over_a_rule_over_two_columns_stays_whole():
+    """A running head centred over two columns, a rule under it: the word
+    space in the head that sits over the gutter is a word space (the
+    columns beyond the rule say nothing about the head's row)."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    ink[60:60 + XH, 380:520] = 255                   # "running"
+    ink[60:60 + XH, 545:700] = 255                   # "head", 25 px on, over the gutter
+    ink[100:103, 100:1000] = 255                     # the rule
+    for x0, x1 in ((540, 1000), (100, 505)):
+        column(ink, x0, x1, 140, 20)
+    lines, _, _ = flow.find_lines(ink)
+    assert [l.bbox[0::2] for l in lines if l.bbox[1] < 90] == [[380, 700]]
+    assert all(l.bbox[2] - l.bbox[0] < 500 for l in lines if l.bbox[1] > 130)
+
+
+def test_small_note_size_is_a_level_of_its_own():
+    """Three lines of notes clearly smaller than the text are their own
+    level, though fewer than a stream usually needs."""
+    def blk(size, n, y):
+        return flow.Block([flow.Line([100, y + 30 * i, 1000, y + 30 * i + 25], size, 25) for i in range(n)])
+    assert len(flow._levels([blk(20.0, 30, 0), blk(14.0, 3, 1000)])) == 2
+
+
+def test_word_beside_a_line_across_a_gutter_is_not_hung_on_it():
+    """A lone word at the edge of one column, a narrow gutter from a line of
+    the other: it has its own column's lines above it, so it is not added
+    to the other column's line."""
+    left = [flow.Line([100, 100 + 40 * i, 480, 125 + 40 * i], 20.0, 25) for i in range(4)]
+    right = flow.Line([500, 220, 900, 245], 20.0, 25)
+    word = {"left": 440, "top": 222, "width": 40, "height": 20, "text": "סוף.", "conf": 92,
+            "block_num": 1, "par_num": 1, "line_num": 1}
+    ink = np.zeros((400, 1000), np.uint8)
+    ink[222:242, 440:480] = 255
+    lines = left[:3] + [right]
+    out = flow.orphan_lines(ink, lines, [word], "rtl")
+    assert right.bbox == [500, 220, 900, 245] and len(out) == 1
