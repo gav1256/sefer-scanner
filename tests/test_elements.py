@@ -1,0 +1,116 @@
+"""Note markers (marks.py) and page elements (elements.py) on small
+synthetic pages: blobs stand in for letters."""
+import numpy as np
+
+from sefer_ocr import elements as E
+from sefer_ocr import marks as M
+
+
+def test_numerals_and_values():
+    assert M.numeral(187) == "קפז"
+    assert M.numeral(15) == "טו" and M.numeral(16) == "טז"
+    assert M.numeral(436) == "תלו"
+    assert M.value("קפז") == 187 and M.value("קנד") == 154
+    assert M.value("12") == 12
+    for bad in ("יי", "לר", "מי", "בסוף"):
+        assert M.value(bad) is None
+
+
+def test_sequence_corrects_and_drops():
+    got = M.sequence(["קפד", "קפה", "קפו", "פז", "קפח", "פט", "קצב", "ייה", "ר", "בסוף"])
+    assert got[:7] == ["קפד", "קפה", "קפו", "קפז", "קפח", "קפט", "קצב"]
+    assert got[7:] == [None, None, None]
+    assert M.sequence(["קלה", "קלו", "קלז", "ולח", "לס"]) == ["קלה", "קלו", "קלז", "קלח", "קלט"]
+    # one marker alone is believed; two that do not run are not markers
+    assert M.sequence(["קנד"]) == ["קנד"]
+    assert M.sequence(["כו", "עה"]) == [None, None]
+    assert M.sequence(["ר"]) == [None]
+
+
+def _line_page(sup: bool):
+    """A line of 'letters' 20 px tall; optionally a raised group of small
+    ones after the third word."""
+    ink = np.zeros((80, 600), np.uint8)
+    x = 20
+    for word in range(6):
+        for _ in range(4):
+            ink[30:50, x:x + 10] = 255
+            x += 13
+        x += 15
+        if sup and word == 2:
+            for _ in range(3):
+                ink[26:39, x:x + 7] = 255
+                x += 9
+            x += 15
+    return ink
+
+
+def test_find_raised_group():
+    found = M.find(_line_page(True), [10, 25, 590, 55], 20)
+    assert len(found) == 1 and found[0]["kind"] == "sup"
+    assert M.find(_line_page(False), [10, 25, 590, 55], 20) == []
+
+
+def test_place_replaces_misread_token():
+    line = {"bbox": [0, 0, 300, 20], "text": "אמר מנחם ?י\", הוא",
+            "_wb": [[250, 0, 300, 20], [150, 0, 240, 20], [110, 0, 140, 20], [40, 0, 100, 20]]}
+    M.place(line, [{"kind": "sup", "bbox": [112, 0, 138, 10]}], ["קנד"], "rtl")
+    assert line["text"] == "אמר מנחם קנד, הוא"
+    assert line["marks"][0]["word"] == 2 and line["marks"][0]["text"] == "קנד"
+
+
+def test_page_number_and_words():
+    assert E._page_number("148") == "148"
+    assert E._page_number("- קנד -") == "קנד"
+    assert E._page_number("יו יו") is None
+
+
+def test_join_initial_uses_the_word_list():
+    letter, word, guessed = E.join_initial(None, "ום")
+    assert word == "יום" and guessed
+    letter, word, guessed = E.join_initial("י", "ום,")
+    assert word == "יום," and not guessed
+
+
+def test_leaders_and_contents():
+    W, H = 900, 400
+    ink = np.zeros((H, W), np.uint8)
+    segs = []
+    for k in range(4):
+        y = 40 + 60 * k
+        ink[y + 14:y + 18, 160:600:12] = 0
+        for x in range(160, 600, 12):
+            ink[y + 14:y + 18, x:x + 4] = 255      # dots
+        ink[y:y + 20, 80:130] = 255                 # the page number
+        ink[y:y + 20, 620:860] = 255                # the title
+        segs.append({"id": f"s{k + 1}", "kind": "text", "role": "", "stream": "0:0", "para": f"p{k + 1}",
+                     "bbox": [620, y, 860, y + 20], "text": f"כותרת {k}",
+                     "lines": [{"bbox": [620, y, 860, y + 20], "text": f"כותרת {k}", "conf": 90, "height": 20,
+                                "body": 12}]})
+    lay = {"segments": segs, "paragraphs": [{"id": f"p{k + 1}", "stream": "0:0", "segs": [f"s{k + 1}"]}
+                                           for k in range(4)],
+           "streams": [{"id": "0:0", "paragraphs": [f"p{k + 1}" for k in range(4)]}], "direction": "rtl"}
+    gray = np.where(ink > 0, 40, 250).astype(np.uint8)
+    pg = E.Page(gray, ink, segs)
+    assert len(E.leaders(pg)) == 4
+    n = E.contents(lay, pg, lambda boxes, what: [str(100 + i) for i in range(len(boxes))])
+    assert n == 4
+    idx = [s for s in lay["segments"] if s.get("role") == "index"]
+    assert [s["page_ref"] for s in idx] == ["100", "101", "102", "103"]
+    assert idx[0]["text"] == "כותרת 0"
+
+
+def test_set_initial(tmp_path):
+    import json
+    from sefer_ocr import elements as E
+    (tmp_path / "layout").mkdir()
+    lay = {"direction": "rtl", "segments": [{"id": "s1", "text": "טוב השיחות", "lines": [{"text": "טוב השיחות"}]}],
+           "elements": [{"type": "initial", "bbox": [0, 0, 9, 9], "holds": ["s1"], "text": "ט", "guessed": True,
+                         "rest": "וב", "word": "טוב"}]}
+    (tmp_path / "layout" / "004.json").write_text(json.dumps(lay), encoding="utf-8")
+    assert E.set_initial(tmp_path, "004", 0, "?") == ""
+    assert E.set_initial(tmp_path, "004", 0, " ר\n") == "רוב"
+    out = json.loads((tmp_path / "layout" / "004.json").read_text(encoding="utf-8"))
+    assert out["segments"][0]["text"] == "רוב השיחות"
+    assert out["elements"][0]["read_by"] == "ai" and "guessed" not in out["elements"][0]
+    assert E.initials(tmp_path, write=False)[0]["letter"] == "ר"
