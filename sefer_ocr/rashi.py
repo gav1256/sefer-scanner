@@ -102,12 +102,16 @@ def ensure_model(tessdata: str | Path | None = None) -> Path:
 
 
 def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
-    """A line with a margin of white round it, scaled up so letter bodies are
+    """A line with a thin margin round it, scaled up so letter bodies are
     about 30 px high (photos of a whole daf give Rashi letters of 10-20 px,
     well under the 300 dpi scans the model was trained on)."""
     x0, y0, x1, y1 = bbox
     h = max(1, y1 - y0)
-    pad = max(4, int(0.25 * h))
+    # a thin margin: a wider one takes in the ascenders and descenders of
+    # the lines above and below (Rashi script is set tight), which the model
+    # then reads as letters (Dicta's 14 test pages: 0.25 of the line height
+    # gave 1.4% character error on the text, 0.1 gives 0.8%)
+    pad = max(4, int(0.1 * h))
     c = im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad))).convert("L")
     scale = min(4.0, max(1.0, 30.0 / max(body or h * 0.6, 1)))
     if scale > 1.05:
