@@ -57,6 +57,7 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/flow.py` | lines, columns and gutters, streams (Talmud: Gemara, Rashi, Tosafot, margin notes), reading order in either direction, paragraph breaks, page-to-page links |
 | `sefer_ocr/layout.py` | low-level line and block geometry |
 | `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
+| `sefer_ocr/google_ocr.py` | Optional (`--english-ocr google`): re-reads English lines with Google Cloud Vision, which reads old English print better than tesseract (Messianic Temple English word F1 0.975 to 0.990). Hebrew is never sent to it for reading (it is far worse there). Sends page images to Google; needs an API key in `GOOGLE_VISION_API_KEY`; first 1,000 pages a month free, then $1.50 per 1,000 |
 | `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
