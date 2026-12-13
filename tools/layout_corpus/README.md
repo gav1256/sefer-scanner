@@ -69,3 +69,45 @@ Talmud commentary paragraphs that end on a full line (no rule can tell them
 from a continuing one; the generated Talmud pages are not consecutive, so
 in a real book such links may be right),
 headings in two-column pages, and page numbers OCR drops (a lone digit).
+
+## More book families (`synth_formats.py`)
+
+`synth_formats.py OUT` sets pages of the other layouts Jewish books are
+printed in, with the same ground truth and scan noise: surround pages
+(Mishnah with Bartenura and Tosafot Yom Tov, Mishneh Torah with Maggid
+Mishneh and Kesef Mishneh, Shulchan Aruch with Taz and Magen Avraham and
+Be'er Hetev under a rule at the foot), Mikraot Gedolot (verses beside
+Onkelos behind a column rule, Rashi in two columns, Ibn Ezra and Sforno
+side by side under their titles, rules between the bands), siddur
+(pointed prayers, centred headings, hymns in centred lines), pointed
+Tanakh with cantillation in two columns, a whole book in Rashi script,
+poetry and a verse play (Migdal Oz), and modern prose. Texts come from
+Sefaria and from the Ben Yehuda Project (public-domain works;
+`BENYEHUDA_API_KEY`).
+
+Noto Rashi Hebrew has no punctuation glyphs, so `synth.py` sets
+punctuation in Frank Ruehl beside it (earlier corpora drew boxes there).
+
+| formats corpus (ALL) | before | after |
+|---|---|---|
+| stream right | 85.1% | 98.3% |
+| streams split | 7/102 | 0/102 |
+| para break F1 | 94.2 | 97.2 |
+| column join | 28.6% | 100.0% |
+| page link recall | 27.8% | 58.3% |
+| false heads | 15 | 3 |
+| false headings | 35 | 15 |
+
+The 68-page corpus above is unchanged by these rules.
+
+## Real scans of each family (`tools/eval_formats.py`)
+
+`eval_formats.py --scans DIR --work DIR [--families a,b] [--score-only]`
+reads 60 public-domain scans in 10 families (`tools/formats_manifest.json`
+lists them by Wikimedia Commons file and page; the scans are not in this
+repository) and scores them against Sefaria and Ben Yehuda text: 4-word
+chunk character error, order-free, against every text printed on the
+page (the main text and all its commentaries, chapter ±1), the share of
+chunks matched, and the share of words found in the word list. Printed
+editions differ from Sefaria's text (abbreviations, variants), so the
+error rate has a floor well above the real misreading rate.
