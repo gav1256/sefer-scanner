@@ -23,6 +23,8 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from . import lexicon
+
 from .lexicon import gematria
 
 # what a marker may read as: a Hebrew numeral (with or without geresh or a
@@ -178,7 +180,8 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
         if best is not None and best_ov > 0.5 * gw:
             a, b = spans[best]
             core = toks[best].strip(_PUNCT + "()[]?")
-            if b - a <= 1.8 * gw + 4 or len(core) <= 4 and not re.search(r"[א-ת]{5,}", toks[best]):
+            known = _known(core)
+            if not known and (b - a <= 1.8 * gw + 4 or len(core) <= 4 and not re.search(r"[א-ת]{5,}", toks[best])):
                 # the token is the marker (misread): keep its trailing
                 # punctuation, which belongs to the sentence
                 trail = re.search(r"[,.:;)\]]*$", toks[best]).group(0)
@@ -203,6 +206,15 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
         line["marks"] = sorted(marks, key=lambda m: m["word"])
 
 
+def _known(word: str) -> bool:
+    """A word of the word list (מן, חוץ): the marker was not read into it,
+    it was missed, and the word stays."""
+    if len(word) < 2 or not re.fullmatch(r"[א-ת\"'״׳]+", word):
+        return False
+    lex = lexicon.load()
+    return bool(lex) and lex.get(word, 0) > 0 and value(word) is None
+
+
 def clean(txt: str) -> str | None:
     """A marker's reading, or None when it does not read as one."""
     t = re.sub(r"\s+", "", txt or "")
@@ -225,7 +237,7 @@ def value(t: str) -> int | None:
     if t.isdigit():
         return int(t)
     h = t.translate(_FINALS)
-    if not h or not _NUMERAL.match(h):
+    if not h or not _NUMERAL.match(h) or h.endswith(("יה", "יו")):   # 15, 16 are טו, טז
         return None
     return gematria(h)
 
@@ -289,6 +301,9 @@ def sequence(readings: list[str]) -> list[str | None]:
         # Rashi-script page read as single letters and digits make chance runs
         read = sum(1 for r in readings if r)
         if sum(1 for c in chain if len(readings[c]) >= 2) < 2 and len(chain) < 0.3 * read:
+            chain = []
+        # markers mostly go up by one (a step of two or three is a missed one)
+        elif sum(1 for a, b in zip(chain, chain[1:]) if vals[b] - vals[a] == 1) < (len(chain) - 1) / 2:
             chain = []
     if not chain:
         # no run: one marker alone on the page is believed; two or more
