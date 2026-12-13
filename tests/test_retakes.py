@@ -71,3 +71,17 @@ def test_same_picture(tmp_path):
     im.rotate(2).save(tmp_path / "c.png")            # another photo of it
     a, b, c = (T.picture_key(tmp_path / n) for n in ("a.png", "b.jpg", "c.png"))
     assert T.same_picture(a, a) and T.same_picture(a, b) and not T.same_picture(a, c)
+
+
+def test_same_pixels_tells_pages_apart(tmp_path):
+    """Two blank pages that differ only in their page number are not copies."""
+    from PIL import ImageDraw, ImageFont
+    for n in (11, 12):
+        im = Image.new("L", (1200, 1700), 255)
+        ImageDraw.Draw(im).text((580, 1600), str(n), fill=0, font=ImageFont.load_default(36))
+        im.save(tmp_path / f"{n}.png")
+    Image.open(tmp_path / "11.png").convert("RGB").save(tmp_path / "11.jpg", quality=80)
+    a, b = T.picture_key(tmp_path / "11.png"), T.picture_key(tmp_path / "12.png")
+    assert T.same_picture(a, b)                       # the thumbnails can't tell
+    assert not T.same_pixels(tmp_path / "11.png", tmp_path / "12.png")
+    assert T.same_pixels(tmp_path / "11.png", tmp_path / "11.jpg")

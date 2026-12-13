@@ -89,8 +89,9 @@ the book is not called blurred.
 
 ### The same page twice
 
-`sefer_ocr/retakes.py`: `same_picture()` finds an exact copy of a photo (to
-drop at import); `find_retakes(work)` finds a page photographed again (the
+`sefer_ocr/retakes.py`: `same_picture()` (thumbnails) and `same_pixels()`
+(16x16 blocks, so blank pages that differ only in their number are told
+apart) find an exact copy of a photo (to drop at import); `find_retakes(work)` finds a page photographed again (the
 same words read on both) and picks the clearer photo; `merge_reading()` uses
 the other photo as a second reading: a word that is not a known word (the
 Hebrew word list, or a word read three times in the book) gives way to the
