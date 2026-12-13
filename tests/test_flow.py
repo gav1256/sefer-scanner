@@ -598,3 +598,12 @@ def test_a_piece_inside_a_lines_box_is_folded_into_it():
     line, word, below = [100, 400, 900, 444], [300, 402, 380, 452], [100, 452, 900, 496]
     out = flow._absorb_inside([word, line, below])
     assert sorted(out) == [[100, 400, 900, 452], below]
+
+
+def test_a_pointed_verse_is_not_scored_as_junk_and_stays_square_type():
+    from sefer_ocr import rashi
+    verse = "מִן הַמֵּצַר קָרָאתִי יָּהּ"
+    assert rashi.score(verse, 80) == 80
+    assert rashi._pointed(verse)
+    # a stray mark or two on an unpointed Rashi line does not count
+    assert not rashi._pointed("ויש לדקדק בהנך תלת בבי חלוקות דנקיט ְ ָ ִ")

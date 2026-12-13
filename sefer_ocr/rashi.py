@@ -158,12 +158,21 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int
 _PLAIN = re.compile(r"[\u05d0-\u05ea'\"\u05f3\u05f4.,:;()\[\]\-]")
 
 
+def _pointed(text: str) -> bool:
+    """Vowel points: pointed square type (Chumash, siddur, a quoted verse).
+    Rashi script is printed without them; a stray mark or two from noise
+    is not enough."""
+    n = len(_POINTS.findall(text))
+    return n >= 3 and n >= 0.25 * len(re.findall("[\u05d0-\u05ea]", text))
+
+
 def score(text: str, conf: float) -> float:
     """How much to trust a reading of a line of Hebrew: tesseract's
     confidence, cut down by the share of characters that cannot be in a
     line of Rashi (digits, Latin, '₪'...): `heb` reads Rashi-script
     aleph and shin as '6' and '5' and is often sure of it."""
-    ch = [c for c in text if not c.isspace()]
+    # vowel points and cantillation are not junk: they sit on letters
+    ch = [c for c in text if not c.isspace() and not "\u0591" <= c <= "\u05c7"]
     if not ch:
         return 0.0
     junk = sum(1 for c in ch if not _PLAIN.match(c)) / len(ch)
@@ -224,7 +233,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
             text, conf = reading[id(ln)]
             # vowel points: pointed square type (Chumash, siddur); Rashi
             # script is printed without them
-            pointed = len(_POINTS.findall(ln.get("text", ""))) >= 3
+            pointed = _pointed(ln.get("text", ""))
             v[0] += not pointed and score(text, conf) >= score(ln.get("text", ""), ln.get("conf", 0)) + MAIN_MARGIN
             v[1] += 1
     rashi_main = {st for st, (k, n) in votes.items() if n >= 3 and k >= MAIN_SHARE * n}
@@ -238,8 +247,9 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
             continue
         new, old = score(text, conf), score(ln.get("text", ""), ln.get("conf", 0))
         # in Rashi-script text the model's reading wins unless the old one
-        # is clearly better; other main text keeps the `heb` reading
-        if mode == "all" or (side[id(ln)] and new + 10 >= old):
+        # is clearly better; other main text keeps the `heb` reading, and so
+        # does a pointed line (a verse quoted in square type)
+        if mode == "all" or (side[id(ln)] and new + 10 >= old and not _pointed(ln.get("text", ""))):
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
             changed += 1
     for sg in todo:
