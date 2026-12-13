@@ -1664,6 +1664,39 @@ def paragraphs(stream_blocks: list[Block], direction: str,
 
 # ---------------------------------------------------------------- page analysis
 
+_LATIN = re.compile(r"[A-Za-z\u00C0-\u024F]")
+_HEBREW = re.compile(r"[\u0590-\u05FF]")
+
+
+def order_row(row: list[dict], direction: str) -> list[dict]:
+    """The words of one printed row in reading (logical) order. A row
+    follows its own script, not the book's: an English letter printed in a
+    Hebrew book reads left to right, a Hebrew line in an English book right
+    to left. Inside a row, a run of words in the other script keeps that
+    script's order (two English words in a Hebrew sentence stay in order)."""
+    xs = sorted(row, key=lambda w: int(w["left"]))
+    lat = sum(len(_LATIN.findall(w["text"])) for w in xs)
+    heb = sum(len(_HEBREW.findall(w["text"])) for w in xs)
+    rtl = heb >= lat if (lat or heb) else direction == "rtl"
+    other = _LATIN if rtl else _HEBREW
+    own = _HEBREW if rtl else _LATIN
+    runs: list[list[dict]] = []
+    for w in xs:
+        o = bool(other.search(w["text"])) and not own.search(w["text"])
+        if runs and runs[-1][0] == o:
+            runs[-1][1].append(w)
+        else:
+            runs.append((o, [w]))
+    if rtl:
+        runs = runs[::-1]
+    out: list[dict] = []
+    for o, ws in runs:
+        # a run in the row's own script follows the row; a run in the other
+        # script reads that script's way
+        out += ws if (rtl == o) else ws[::-1]
+    return out
+
+
 def _word_rows(words: list[dict]) -> list[list[dict]]:
     """Words of one line box in rows, top first. A box normally holds one
     row; two rows end up in one box when a drop capital or a tall picture
@@ -1701,7 +1734,7 @@ def ordered_words(words: list[dict], direction: str) -> list[dict]:
     """A line's OCR words in reading order (row by row)."""
     ws = []
     for row in _word_rows(words):
-        ws += sorted(row, key=lambda w: int(w["left"]), reverse=direction == "rtl")
+        ws += order_row(row, direction)
     return ws
 
 
@@ -1757,7 +1790,7 @@ def _hang(host: Line, ws: list[dict], box: list[int], direction: str) -> None:
     host.words += ws
     hw = []
     for row in _word_rows(host.words):
-        hw += sorted(row, key=lambda w: int(w["left"]), reverse=direction == "rtl")
+        hw += order_row(row, direction)
     host.text = " ".join(w["text"] for w in hw)
     host.conf = float(np.mean([float(w["conf"]) for w in hw]))
 
@@ -1822,7 +1855,7 @@ def orphan_lines(ink: np.ndarray, lines: list[Line], words: list[dict], directio
             continue
         ln = Line(box, L.body_height(ink, box), box[3] - box[1])
         ln.words = ws
-        ws = sorted(ws, key=lambda w: int(w["left"]), reverse=direction == "rtl")
+        ws = order_row(ws, direction)
         ln.text = " ".join(w["text"] for w in ws)
         ln.conf = float(np.mean([float(w["conf"]) for w in ws]))
         out.append(ln)

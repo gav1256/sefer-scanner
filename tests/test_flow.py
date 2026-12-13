@@ -765,3 +765,24 @@ def test_line_across_a_column_rule_is_cut_in_two():
     assert out == [[100, 98, 490, 122], [510, 98, 1000, 122]]
     # a box that only touches the rule at its end is kept whole
     assert flow.cut_at_rules([[100, 98, 510, 122]], [[498, 50, 502, 250]], ink) == [[100, 98, 510, 122]]
+
+
+def test_order_row_follows_each_rows_own_script():
+    from sefer_ocr.flow import order_row
+
+    def row(*pairs):
+        return [{"text": t, "left": x} for t, x in pairs]
+
+    def text(ws):
+        return " ".join(w["text"] for w in ws)
+
+    # an English line in a Hebrew book reads left to right
+    assert text(order_row(row(("STATE", 0), ("UNIVERSITY", 100)), "rtl")) == "STATE UNIVERSITY"
+    # Hebrew reads right to left
+    assert text(order_row(row(("עולם", 0), ("של", 50), ("ריבונו", 100)), "rtl")) == "ריבונו של עולם"
+    # English words inside a Hebrew line keep their own order
+    assert text(order_row(row(("והשמחה", 0), ("Bar", 50), ("Mitzvah", 80), ("בשמחת", 120)), "rtl")) == \
+        "בשמחת Bar Mitzvah והשמחה"
+    # and Hebrew words inside an English line theirs
+    assert text(order_row(row(("he", 0), ("answered", 20), ("שלום", 80), ("עליכם", 40), ("politely", 160)),
+                          "ltr")) == "he answered שלום עליכם politely"
