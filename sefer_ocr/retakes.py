@@ -45,7 +45,7 @@ def picture_key(path: Path) -> tuple[str, np.ndarray]:
     return h, th
 
 
-def same_picture(a: tuple[str, np.ndarray], b: tuple[str, np.ndarray], tol: float = 1.5) -> bool:
+def same_picture(a: tuple[str, np.ndarray], b: tuple[str, np.ndarray], tol: float = 0.5) -> bool:
     """The same picture: identical files, or the same pixels saved again
     (another format, a re-export): their thumbnails differ by under `tol`
     grey levels on average. Two photos of one page differ far more (the
