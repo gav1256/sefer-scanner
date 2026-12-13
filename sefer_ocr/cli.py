@@ -23,10 +23,11 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
                    help="Hebrew books: re-read Rashi-script commentary with Dicta's DictaRashi model "
                         "(downloaded once, CC BY-NC 4.0). auto (default): commentary streams, kept where "
                         "it reads better; all: every Hebrew line; off: stock tesseract only")
-    s.add_argument("--hebrew-model", default="rivok", choices=["rivok", "stock"],
-                   help="model for Hebrew print: rivok (default): Rivok Labs' heb_rivok, much better on "
-                        "old print and vowel points (downloaded once, 5.7 MB, CC BY-SA 4.0); "
-                        "stock: tesseract's own heb")
+    s.add_argument("--hebrew-model", default="rivok", choices=["rivok", "stock", "yiddish"],
+                   help="model for Hebrew-letter print: rivok (default): Rivok Labs' heb_rivok, much better "
+                        "on old print and vowel points (downloaded once, 5.7 MB, CC BY-SA 4.0); "
+                        "stock: tesseract's own heb; yiddish: tesseract's Yiddish model (downloaded once, "
+                        "3.3 MB, Apache 2.0) for books in Yiddish")
     s.add_argument("--english-ocr", default="tesseract", choices=["tesseract", "google"],
                    help="google: re-read English lines with Google Cloud Vision (sends page images to Google; "
                         "needs GOOGLE_VISION_API_KEY; first 1,000 pages a month free)")

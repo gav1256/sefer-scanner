@@ -184,3 +184,26 @@ def test_number_in_an_oval_and_a_border(tmp_path):
     assert R._ornament(gray, border)
     words = {"bbox": [150, 150, 1000, 190], "text": TEXT[0], "conf": 90, "height": 40}
     assert not R._ornament(gray, words)
+
+
+def test_typed_page_number_wins(tmp_path):
+    """A page number the person typed for a page without a readable number
+    is used as read (not assumed)."""
+    import json
+    (tmp_path / "layout").mkdir()
+    for i, n in enumerate([10, 11, None, 13, 14], 1):
+        lines = [{"bbox": [100, 200 + 40 * k, 900, 230 + 40 * k], "text": f"word{k} other text here", "conf": 90,
+                  "height": 30} for k in range(6)]
+        if n:
+            lines.append({"bbox": [480, 1650, 540, 1690], "text": str(n), "conf": 90, "height": 40})
+        lay = {"size": [1000, 1700], "image": f"p{i:03d}.png", "segments": [
+            {"id": "s1", "kind": "text", "bbox": [100, 200, 900, 1690], "lines": lines,
+             "text": " ".join(l["text"] for l in lines)}]}
+        (tmp_path / "layout" / f"p{i:03d}.json").write_text(json.dumps(lay))
+    rep = R.check(tmp_path, write=False)
+    third = rep["page_numbers"][2]
+    assert third["printed"] == "p. 12" and third["assumed"]
+    (tmp_path / "page_numbers.json").write_text(json.dumps({"p003": 12}))
+    rep = R.check(tmp_path, write=False)
+    third = rep["page_numbers"][2]
+    assert third["printed"] == "p. 12" and not third["assumed"] and third["typed"]

@@ -77,6 +77,8 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
 * every image's page number under `page_numbers`, marked `assumed` where it
   was not read on the page but counted from the pages around it (a chapter
   title page, a number cut off at the foot), for the person to double-check.
+  A number the person types goes in `work/page_numbers.json` (`{"p012": 203}`,
+  or `"p012:1"` for the second page of a spread) and is used as read (`typed`).
 
 The page number is also read on its own at the foot (or head) centre of the
 page, with its frame, oval or lace border taken away, so a number the page's
@@ -87,8 +89,9 @@ the book is not called blurred.
 
 ### The same page twice
 
-`sefer_ocr/retakes.py`: `same_picture()` finds an exact copy of a photo (to
-drop at import); `find_retakes(work)` finds a page photographed again (the
+`sefer_ocr/retakes.py`: `same_picture()` (thumbnails) and `same_pixels()`
+(16x16 blocks, so blank pages that differ only in their number are told
+apart) find an exact copy of a photo (to drop at import); `find_retakes(work)` finds a page photographed again (the
 same words read on both) and picks the clearer photo; `merge_reading()` uses
 the other photo as a second reading: a word that is not a known word (the
 Hebrew word list, or a word read three times in the book) gives way to the
