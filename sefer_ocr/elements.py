@@ -1,0 +1,856 @@
+"""What on a page is not running text, told apart (layout "schema": 2).
+
+The line finder and OCR treat everything inked as text, so a decorated
+border reads as "יו יו יו", a page number in an ornament cartouche is lost,
+a ~יג~ section letter between two fleurons reads as "_יג תת", and the
+footnotes under an ornament run on as if they were main text. After a page
+is read, this pass looks at the page again and sorts it out:
+
+* `elements`: [{type, bbox, holds: [segment ids]}] for what is not text:
+  ornament (a fleuron or decorated divider), band (an ornamental strip
+  across the top or foot of the page), rule (a plain line), frame (a
+  decorated border round a title), box (a plain rectangle round a card),
+  shade (a grey ground behind a heading bar), picture, and initial (a
+  decorated section letter or drop cap; `text`: its letters).
+* segment `role`: head, foot, pageno (a page number, also one in a
+  cartouche), heading, title (inside a frame), footnote (under the
+  separator at the foot), index (a contents entry, with `page_ref`).
+* segments inside a box or frame get `box`: the element's index.
+* lines read badly are kept with `junk`: true; a line that is only an
+  ornament read as letters becomes an element and leaves the text.
+
+Book-specific numbers are avoided: sizes are in letter heights of the
+page, and ink lightness is measured against the page's own text ink.
+"""
+from __future__ import annotations
+
+import re
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from . import lexicon
+from . import marks as _marks
+
+SCHEMA = 2
+_HEB = re.compile(r"[א-ת]")
+_DIGITS = re.compile(r"^\d{1,4}$")
+
+
+def _ov(a0, a1, b0, b1) -> float:
+    return min(a1, b1) - max(a0, b0)
+
+
+def _inside(b, box, slack: float = 0.0) -> bool:
+    return (b[0] >= box[0] - slack and b[1] >= box[1] - slack and b[2] <= box[2] + slack
+            and b[3] <= box[3] + slack)
+
+
+def _union(boxes):
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
+
+
+def _page_number(text: str) -> str | None:
+    """The page number a short text reads as (digits, or a Hebrew numeral
+    with or without geresh), else None."""
+    t = re.sub(r"[\s\-–—.,'\"׳״()\[\]]", "", text or "")
+    if _DIGITS.match(t):
+        return t
+    if 1 <= len(t) <= 4 and _marks.value(t) is not None:
+        return t
+    return None
+
+
+class Page:
+    """The page's grey image and ink, and what is known of its type."""
+
+    def __init__(self, gray: np.ndarray, ink: np.ndarray, segs: list[dict]):
+        self.gray = gray
+        self.ink = ink > 0
+        self.H, self.W = gray.shape
+        good = [l for s in segs for l in s.get("lines", []) if l.get("conf", 0) >= 80 and len(l.get("text", "")) >= 8]
+        vals = [self.gray[l["bbox"][1]:l["bbox"][3], l["bbox"][0]:l["bbox"][2]][
+            self.ink[l["bbox"][1]:l["bbox"][3], l["bbox"][0]:l["bbox"][2]]] for l in good[:40]]
+        vals = [v for v in vals if v.size]
+        self.text_ink = float(np.median(np.concatenate(vals))) if vals else 90.0
+        hs = [l["height"] for l in good] or [l["height"] for s in segs for l in s.get("lines", [])] or [30]
+        self.lh = float(np.median(hs))            # a text line's height
+        self.body = float(np.median([l.get("body", 0.6 * l["height"]) for l in good] or [0.6 * self.lh]))
+        # where the text block is: page bands are measured against it
+        body_lines = [l for s in segs if s.get("role") not in ("head", "foot") for l in s.get("lines", [])
+                      if l.get("conf", 0) >= 80 and len(l.get("text", "")) >= 8]
+        good = body_lines or good
+        if good:
+            self.text_box = [int(np.percentile([l["bbox"][0] for l in good], 5)),
+                             min(l["bbox"][1] for l in good),
+                             int(np.percentile([l["bbox"][2] for l in good], 95)),
+                             max(l["bbox"][3] for l in good)]
+        else:
+            self.text_box = [0, 0, self.W, self.H]
+
+    def ink_gray(self, b) -> float:
+        x0, y0, x1, y1 = b
+        sub = self.ink[y0:y1, x0:x1]
+        return float(np.median(self.gray[y0:y1, x0:x1][sub])) if sub.any() else 255.0
+
+    def dark(self) -> np.ndarray:
+        """Ink as dark as the text (ornaments printed in grey drop out)."""
+        cut = self.text_ink + 0.45 * (min(235.0, float(np.percentile(self.gray, 90))) - self.text_ink)
+        return self.ink & (self.gray < cut)
+
+
+def line_kind(pg: Page, ln: dict) -> str:
+    """'text', 'junk' (badly read, kept) or 'ornament' (a decoration read
+    as letters)."""
+    text = ln.get("text") or ""
+    conf = float(ln.get("conf", 0))
+    x0, y0, x1, y1 = ln["bbox"]
+    w, h = max(1, x1 - x0), max(1, y1 - y0)
+    toks = text.split()
+    letters = len(_HEB.findall(text)) + len(re.findall(r"[A-Za-z0-9]", text))
+    # letters for the width: a decoration read as text yields few, short
+    # tokens for a lot of ink
+    lpw = letters * h / w
+    short = sum(1 for t in toks if len(re.sub(r"[^\wא-ת]", "", t)) <= 1) / max(1, len(toks))
+    light = pg.ink_gray(ln["bbox"]) > pg.text_ink + 0.35 * (230 - pg.text_ink)
+    narrow = w < 2.5 * pg.lh   # an item letter (כ.) or a short word: not a fleuron unless grey
+    if conf < 55 and (light or not narrow and (lpw < 0.6 or (short >= 0.5 and lpw < 1.0)) or not toks):
+        return "ornament"
+    # a letter between two fleurons (~יג~): a short, unsure line whose ink
+    # is lighter overall than the text's
+    greyish = pg.ink_gray(ln["bbox"]) > pg.text_ink + 0.12 * (230 - pg.text_ink)
+    if conf < 65 and greyish and not narrow and w < 0.4 * (pg.text_box[2] - pg.text_box[0]) and len(toks) <= 3:
+        return "ornament"
+    if conf < 45 or (conf < 65 and short >= 0.6 and len(toks) >= 3):
+        return "junk"
+    return "text"
+
+
+def _letter_runs(pg: Page, b, max_runs: int = 4) -> list[list[int]]:
+    """Boxes of short runs of text-dark letters inside a decoration (a page
+    number in a cartouche, the letter between two fleurons): 1-4 blobs of
+    like height on one base line, close together, with clear paper round
+    the run. Best first (darkest, most regular)."""
+    x0, y0, x1, y1 = [int(v) for v in b]
+    d = pg.dark()[y0:y1, x0:x1].astype(np.uint8)
+    if not d.any():
+        return []
+    n, _, st, _ = cv2.connectedComponentsWithStats(d, 8)
+    cs = [tuple(int(v) for v in st[i]) for i in range(1, n)
+          if 0.6 * pg.body <= st[i][3] <= 2.6 * pg.lh and 0.12 * st[i][3] <= st[i][2] <= 1.3 * st[i][3]
+          and st[i][4] >= 0.15 * st[i][2] * st[i][3]]
+    cs.sort()
+    runs = []
+    for i, c in enumerate(cs):
+        run = [c]
+        for o in cs[i + 1:]:
+            last = run[-1]
+            h = max(c[3], o[3])
+            if o[0] - (last[0] + last[2]) > 0.7 * h:
+                break
+            if abs(o[3] - c[3]) <= 0.3 * h and abs((o[1] + o[3]) - (c[1] + c[3])) <= 0.25 * h:
+                run.append(o)
+            if len(run) == 4:
+                break
+        rx0, ry0 = min(r[0] for r in run), min(r[1] for r in run)
+        rx1, ry1 = max(r[0] + r[2] for r in run), max(r[1] + r[3] for r in run)
+        h = ry1 - ry0
+        # paper round it: no other dark blob touching the run's box
+        pad = int(0.25 * h)
+        ring = d[max(0, ry0 - pad):ry1 + pad, max(0, rx0 - pad):rx1 + pad].copy()
+        inner = d[ry0:ry1, rx0:rx1]
+        clear = ring.sum() - inner.sum() <= 0.15 * max(1, inner.sum())
+        runs.append((not clear, -len(run), [x0 + rx0, y0 + ry0, x0 + rx1, y0 + ry1]))
+    runs.sort(key=lambda r: (r[0], r[1]))
+    out = []
+    for _, _, rb in runs:
+        if not any(_ov(rb[0], rb[2], o[0], o[2]) > 0 for o in out):
+            out.append(rb)
+    return out[:max_runs]
+
+
+def _read_runs(pg: Page, b, read, what: str = "number") -> tuple[str | None, list[int] | None]:
+    """The first letter run inside box b that reads as a number (a page
+    number: digits or Hebrew; what='letters': a section letter, Hebrew)."""
+    runs = _letter_runs(pg, b)
+    if not runs:
+        return None, None
+    for rb, t in zip(runs, read(runs, what)):
+        num = _page_number(t)
+        if num:
+            return num, rb
+    return None, None
+
+
+def rest_ink(pg: Page, segs: list[dict]) -> np.ndarray:
+    """Ink no text line holds."""
+    covered = np.zeros_like(pg.ink)
+    for s in segs:
+        for ln in s.get("lines", []):
+            x0, y0, x1, y1 = ln["bbox"]
+            covered[y0:y1, x0:x1] = True
+    return (pg.ink & ~covered).astype(np.uint8)
+
+
+def residual(pg: Page, rest: np.ndarray) -> list[list[int]]:
+    """Boxes of ink no text line holds (rules, borders, fleurons, frames,
+    pictures), close pieces joined."""
+    n, _, st, _ = cv2.connectedComponentsWithStats(rest, 8)
+    boxes = []
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if max(w, h) < 0.8 * pg.lh or a < 0.05 * pg.lh * pg.lh:
+            continue  # specks, stray letters
+        mx, my = 0.03 * pg.W, 0.01 * pg.H
+        near_side = x <= mx or x + w >= pg.W - mx
+        near_end = y <= my or y + h >= pg.H - my
+        if (w < 0.08 * pg.lh and h > 0.5 * pg.H) or (near_side and h > 4 * pg.lh and w < 3 * pg.lh) \
+                or ((near_side or near_end) and (w > 0.25 * pg.W or h > 0.25 * pg.H)):
+            continue  # page edges, the next page's edge, the book's edge
+        boxes.append([int(x), int(y), int(x + w), int(y + h)])
+    # join pieces of one decoration: overlapping rows and a small gap
+    gap = 0.8 * pg.lh
+    changed = True
+    while changed:
+        changed = False
+        out = []
+        for b in boxes:
+            for o in out:
+                if _ov(b[1], b[3], o[1], o[3]) > -0.25 * pg.lh and _ov(b[0], b[2], o[0], o[2]) > -gap:
+                    o[:] = _union([o, b])
+                    changed = True
+                    break
+            else:
+                out.append(list(b))
+        boxes = out
+    return boxes
+
+
+def _letter_rows(pg: Page, rest: np.ndarray) -> list[list[int]]:
+    """Rows of letters in ink no line holds: text the line finder missed (a
+    title in a frame on a grey ground, a running head set over an
+    ornament). Three or more letter-sized blobs side by side, no wider
+    apart than a couple of word spaces."""
+    n, _, st, _ = cv2.connectedComponentsWithStats(rest, 8)
+    cs = [st[i] for i in range(1, n) if 0.4 * pg.lh <= st[i][3] <= 2.2 * pg.lh and st[i][2] <= 2.0 * pg.lh
+          and st[i][4] >= 0.1 * st[i][2] * st[i][3] and st[i][2] >= 0.08 * st[i][3]]
+    rows: list[list] = []
+    for c in sorted(cs, key=lambda c: c[0]):
+        for r in rows:
+            if _ov(c[1], c[1] + c[3], r[1], r[3]) > 0.5 * min(c[3], r[3] - r[1]) and c[0] - r[2] < 1.6 * pg.lh:
+                r[0], r[2] = min(r[0], c[0]), max(r[2], c[0] + c[2])
+                r[1], r[3] = min(r[1], c[1]), max(r[3], c[1] + c[3])
+                r[4] += 1
+                break
+        else:
+            rows.append([c[0], c[1], c[0] + c[2], c[1] + c[3], 1])
+    return [[int(r[0]), int(r[1]), int(r[2]), int(r[3])] for r in rows if r[4] >= 3]
+
+
+def _wordish(text: str) -> bool:
+    """Reads as words: tokens of letters, most of them (Hebrew) in the word
+    list when there is one."""
+    raw = (text or "").split()
+    toks = [re.sub(r"[^א-תA-Za-z]", "", t) for t in raw]
+    toks = [t for t in toks if t]
+    if sum(len(t) for t in toks) < 4 or len(toks) < 0.7 * len(raw):
+        return False
+    if sum(1 for t in toks if len(t) >= 2) < 0.6 * len(toks):
+        return False
+    lex = lexicon.load()
+    heb = [t for t in toks if _HEB.match(t) and len(t) >= 2]
+    if lex and heb:
+        return sum(1 for t in heb if t in lex) >= 0.5 * len(heb)
+    return True
+
+
+def _frame_kind(pg: Page, b) -> str | None:
+    """'box' for a plain rectangle, 'frame' for a decorated border, round
+    text; None when the ink is not a border (ink near the edges only)."""
+    x0, y0, x1, y1 = b
+    sub = pg.ink[y0:y1, x0:x1]
+    h, w = sub.shape
+    if h < 1.5 * pg.lh or w < 4 * pg.lh:
+        return None
+    m = max(2, int(0.6 * pg.lh))
+    inner = sub[m:h - m, m:w - m]
+    edge_share = 1 - inner.sum() / max(1, sub.sum())
+    if edge_share < 0.6:
+        return None
+    rows = sub.any(1)
+    cols = sub.any(0)
+    if rows.mean() < 0.9 or cols.mean() < 0.9:
+        # not closed round: ink across the top and bottom and down both sides
+        sides = sub[:, :m].any(1).mean() > 0.7 and sub[:, w - m:].any(1).mean() > 0.7
+        if not sides:
+            return None
+    # a plain rectangle: its top and bottom are thin straight runs
+    top_rows = sub[:m].sum(1)
+    thin = (top_rows > 0.8 * w).sum() >= 1 and (sub[:m].any(0).mean() > 0.95)
+    return "box" if thin and sub[:m].sum() < 4 * w else "frame"
+
+
+def shades(gray_raw: np.ndarray, ink: np.ndarray, lh: float, text_box) -> list[list[int]]:
+    """Grey grounds: bars where the paper under the letters is darker than
+    the paper a few lines above and below (a heading bar, often a gradient),
+    at least a line high and a few words wide, filling its box; not the
+    shadow of the fold, which runs the page's height."""
+    H, W = gray_raw.shape
+    k = max(5, int(lh) | 1)
+    bg = cv2.medianBlur(gray_raw, k)                      # the paper, letters gone
+    around = cv2.dilate(bg, np.ones((int(4 * lh) | 1, 1), np.uint8))   # lightest paper above/below
+    mask = ((around.astype(np.int16) - bg) >= 4).astype(np.uint8)
+    mask[:, :max(1, text_box[0] - int(lh))] = 0
+    mask[:, min(W, text_box[2] + int(lh)):] = 0
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((max(3, k // 2), max(3, k // 2)), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if h < 0.7 * lh or w < 5 * lh or h > 4 * lh or a < 0.6 * w * h:
+            continue
+        out.append([int(x), int(y), int(x + w), int(y + h)])
+    return out
+
+
+def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
+            read: Callable[[list[list[int]], str], list[str]], read_letter=None) -> dict:
+    """Add elements, roles and junk marks to a page layout (extractor 3),
+    in place. gray: the lighting-flattened page; gray_raw: as photographed
+    (a grey ground survives there); ink: its binary ink. read(boxes, what)
+    reads boxes on their own: what = 'number', 'letters' or 'line';
+    read_letter(image) reads one letter from a black-on-white array."""
+    segs = lay["segments"]
+    pg = Page(gray, ink, segs)
+    elements: list[dict] = []
+    for s in segs:
+        for ln in s.get("lines", []):
+            ln["_kind"] = line_kind(pg, ln)
+
+    def add(type_, bbox, holds=(), **kw):
+        e = {"type": type_, "bbox": [int(v) for v in bbox], "holds": list(holds)}
+        e.update(kw)
+        elements.append(e)
+        return len(elements) - 1
+
+    top_zone = pg.text_box[1] + 0.5 * pg.lh
+    foot_zone = pg.text_box[3] - 0.5 * pg.lh
+
+    def at_edge(b):  # in the head or foot margin of the page
+        return (b[3] <= top_zone and b[1] < 0.1 * pg.H) or (b[1] >= foot_zone and b[3] > 0.9 * pg.H)
+
+    # 0. a contents or index page: entries with their page numbers
+    n_index = contents(lay, pg, read, lay.get("direction", "rtl"))
+    segs = lay["segments"]
+    # 1. lines that are decorations: elements; a page number or a section
+    #    letter printed in them becomes text of its own
+    new_segs: list[dict] = []
+    for s in segs:
+        for ln in s.get("lines", []):
+            if ln["_kind"] != "ornament":
+                continue
+            b = ln["bbox"]
+            wide = b[2] - b[0] > 0.45 * (pg.text_box[2] - pg.text_box[0])
+            edge = at_edge(b)
+            txt, core = _read_runs(pg, b, read, "number" if edge else "letters")
+            if edge:
+                ei = add("band" if wide else "ornament", b)
+                if txt:
+                    new_segs.append({"text": txt, "bbox": core, "role": "pageno", "element": ei, "conf": 90.0})
+            elif txt and not wide and core[2] - core[0] < 0.5 * (b[2] - b[0]):
+                add("initial", b, text=txt)
+            else:
+                add("ornament", b)
+            ln["_drop"] = True
+    # 2. text the reader missed: rows of letters in ink no line holds
+    rest = rest_ink(pg, segs)
+    rows = _letter_rows(pg, rest)
+    found = [(rb, t.strip()) for rb, t in zip(rows, read(rows, "line") if rows else []) if _wordish(t)]
+    for rb, _ in found:
+        rest[rb[1]:rb[3], rb[0]:rb[2]] = 0
+    # 3. the rest: frames round them, rules, fleurons, bands, boxes, pictures
+    for b in residual(pg, rest):
+        w, h = b[2] - b[0], b[3] - b[1]
+        sub = pg.ink[b[1]:b[3], b[0]:b[2]]
+        inner = [f for f in found if _inside(f[0], b) and f[0][1] - b[1] > 0.5 * pg.lh
+                 and b[3] - f[0][3] > 0.5 * pg.lh]
+        if inner and not at_edge(b):
+            ei = add("frame", b)
+            for f in inner:
+                new_segs.append({"text": f[1], "bbox": f[0], "role": "title", "element": ei, "conf": 80.0})
+                found.remove(f)
+            continue
+        held = [s for s in segs if _inside(s["bbox"], b, 0.3 * pg.lh) and s["bbox"] != b]
+        fk = _frame_kind(pg, b) if (held or h > 1.5 * pg.lh) and not at_edge(b) else None
+        if fk:
+            ei = add(fk, b, [s["id"] for s in held])
+            for s in held:
+                s["box"] = ei
+            continue
+        if h <= 0.35 * pg.lh and w >= 2.5 * pg.lh and sub.mean() > 0.5:
+            add("rule", b)
+        elif h <= 2.2 * pg.lh and w >= 1.5 * pg.lh:
+            wide = w > 0.45 * (pg.text_box[2] - pg.text_box[0])
+            add("band" if wide and at_edge(b) else "ornament", b)
+        elif h > 2.2 * pg.lh and w > 2.2 * pg.lh and sub.mean() > 0.04:
+            add("picture", b)
+    # decorated drop caps: a picture or a box read as a line or two of junk
+    # at the start of a paragraph
+    cand_boxes = [e["bbox"] for e in elements if e["type"] in ("picture", "box", "frame", "ornament")]
+    cand_lines = {}
+    for s in segs:
+        if len(s.get("lines", [])) == 1 and len(re.sub(r"\W", "", s.get("text", ""))) <= 3:
+            cand_boxes.append(s["bbox"])
+            cand_lines[tuple(s["bbox"])] = s
+    if read_letter is not None:
+        for e in drop_caps(lay, pg, read_letter, cand_boxes, lay.get("direction", "rtl")):
+            for k in range(len(elements) - 1, -1, -1):
+                if elements[k]["bbox"] == e["bbox"] and elements[k]["type"] != "initial":
+                    elements.pop(k)
+            s = cand_lines.get(tuple(e["bbox"]))
+            if s is not None:
+                for ln in s["lines"]:
+                    ln["_drop"] = True
+            elements.append(e)
+    for rb, t in found:
+        role = "head" if at_edge(rb) and rb[3] <= top_zone else "foot" if at_edge(rb) else "heading"
+        new_segs.append({"text": t, "bbox": rb, "role": role, "element": None, "conf": 80.0})
+    # a band at the foot that holds a page number nobody read: read it
+    for i, e in enumerate(elements):
+        if e["type"] != "band" or any(n.get("element") == i for n in new_segs):
+            continue
+        if any(s.get("role") == "foot" and _page_number(s.get("text", "")) and
+               _ov(s["bbox"][0], s["bbox"][2], e["bbox"][0], e["bbox"][2]) > 0 and
+               abs(s["bbox"][1] - e["bbox"][1]) < 2 * pg.lh for s in segs if not _all_dropped(s)):
+            continue
+        t, core = _read_runs(pg, e["bbox"], read)
+        if t:
+            new_segs.append({"text": t, "bbox": core, "role": "pageno", "element": i, "conf": 90.0})
+    # 4. grey grounds behind headings
+    for b in shades(gray_raw, ink, pg.lh, pg.text_box):
+        if at_edge(b):
+            continue
+        held = [s for s in segs if _ov(s["bbox"][1], s["bbox"][3], b[1], b[3]) > 0.5 * (s["bbox"][3] - s["bbox"][1])
+                and _ov(s["bbox"][0], s["bbox"][2], b[0], b[2]) > 0.5 * (s["bbox"][2] - s["bbox"][0])]
+        if held:
+            add("shade", b, [s["id"] for s in held])
+            for s in held:
+                if len(s.get("lines", [])) <= 2 and s.get("role") in ("", None):
+                    s["role"] = "heading"
+    # a heading between two rules of its width, one just above and one just
+    # below: a bar (printed grey; the grey is often lost in a scan)
+    rules = [e for e in elements if e["type"] == "rule"]
+    for s in segs:
+        if len(s.get("lines", [])) > 2 or any(s["id"] in e["holds"] for e in elements if e["type"] == "shade"):
+            continue
+        b = s["bbox"]
+        up = [r for r in rules if 0 <= b[1] - r["bbox"][3] <= 1.2 * pg.lh and _ov(r["bbox"][0], r["bbox"][2], b[0], b[2]) >= 0.8 * (b[2] - b[0])]
+        down = [r for r in rules if 0 <= r["bbox"][1] - b[3] <= 1.2 * pg.lh and _ov(r["bbox"][0], r["bbox"][2], b[0], b[2]) >= 0.8 * (b[2] - b[0])]
+        if up and down:
+            u, d = up[0]["bbox"], down[0]["bbox"]
+            add("shade", [min(u[0], d[0]), u[1], max(u[2], d[2]), d[3]], [s["id"]], ruled=True)
+            if s.get("role") in ("", None):
+                s["role"] = "heading"
+    # 4. roles
+    for s in segs:
+        if s.get("role") in ("head", "foot") and _page_number(s.get("text", "")) and len(s.get("lines", [])) == 1:
+            s["role"] = "pageno"
+        if "box" in s and elements[s["box"]]["type"] == "frame" and s.get("role") in ("", None, "heading"):
+            s["role"] = "title"
+    _footnotes(lay, pg, elements)
+    # 5. lines that were decorations leave the text; badly read ones stay
+    _drop_lines(lay)
+    for s in lay["segments"]:
+        for ln in s.get("lines", []):
+            if ln.pop("_kind", "text") == "junk":
+                ln["junk"] = True
+    # 6. page numbers read in bands: segments of their own (one a page:
+    #    none when the page already has one)
+    if any(s.get("role") == "pageno" for s in lay["segments"]):
+        new_segs = [n for n in new_segs if n["role"] != "pageno"]
+    nums = [n for n in new_segs if n["role"] == "pageno"]
+    if len(nums) > 1:
+        best = max(nums, key=lambda n: (n["text"].isdigit(), len(n["text"])))
+        new_segs = [n for n in new_segs if n["role"] != "pageno" or n is best]
+    if new_segs:
+        _add_segments(lay, new_segs, elements)
+    for e in elements:
+        e["holds"] = [h for h in e["holds"] if any(s["id"] == h for s in lay["segments"])]
+    lay["elements"] = elements
+    lay["schema"] = SCHEMA
+    return lay
+
+
+def letter_image(pg: Page, b) -> np.ndarray:
+    """The big letter of a decorated initial, cleaned of its pattern: the
+    thick strokes (an opening wide for the pattern's thin lines) of the
+    largest blob, black on white with a margin."""
+    x0, y0, x1, y1 = b
+    sub = pg.ink[y0:y1, x0:x1].astype(np.uint8)
+    w = x1 - x0
+    best = None
+    n0, lab0, st0, _ = cv2.connectedComponentsWithStats(sub, 8)
+    for frac in (0.12, 0.09, 0.15):
+        k = max(3, int(frac * w))
+        o = cv2.morphologyEx(sub, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        n, lab, st, _ = cv2.connectedComponentsWithStats(o, 8)
+        if n < 2:
+            continue
+        i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        if st[i, cv2.CC_STAT_AREA] < 0.015 * w * (y1 - y0):
+            continue
+        seed = lab == i
+        # the letter is often set off from the pattern by a white outline:
+        # then the ink blob holding the thick strokes is the whole letter
+        ids = np.unique(lab0[seed & (sub > 0)])
+        ids = ids[ids > 0]
+        blob = np.isin(lab0, ids)
+        if blob.sum() < 0.5 * sub.sum() and st0[ids, cv2.CC_STAT_HEIGHT].max() >= 0.35 * (y1 - y0):
+            best = blob.astype(np.uint8)
+        else:
+            # grow back what the opening ate off the letter's edges
+            best = cv2.dilate(seed.astype(np.uint8), np.ones((k // 2 + 1, k // 2 + 1), np.uint8)) & sub
+        break
+    if best is None:
+        return np.zeros((0, 0), np.uint8)
+    ys, xs = np.nonzero(best)
+    best = best[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    h = best.shape[0]
+    out = np.full((h * 2, best.shape[1] + h), 255, np.uint8)
+    out[h // 2:h // 2 + h, h // 2:h // 2 + best.shape[1]][best > 0] = 0
+    return out
+
+
+_LETTERS = "אבגדהוזחטיכלמנסעפצקרשת"
+
+
+def join_initial(letter: str | None, word: str) -> tuple[str, str, bool]:
+    """(letter, word with it, guessed) for a drop cap before `word` (the
+    rest of the word, ום for יום): the letter read, if it makes a known
+    word; else the letter that makes the commonest known word (guessed:
+    a decorated letter on a patterned ground often cannot be read)."""
+    core = re.match(r"^([^א-ת]*)([א-ת]*)(.*)$", word)
+    pre, w, post = core.groups() if core else ("", word, "")
+    lex = lexicon.load()
+    if letter and letter in _LETTERS and (not lex or letter + w in lex):
+        return letter, pre + letter + w + post, False
+    if lex and w:
+        cands = [(lex.get(c + w, 0), c) for c in _LETTERS]
+        f, c = max(cands)
+        if f > 0:
+            return c, pre + c + w + post, True
+    if letter and letter in _LETTERS:
+        return letter, pre + letter + w + post, False
+    return letter or "", word, True
+
+
+def drop_caps(lay: dict, pg: Page, read_letter, cands: list[list[int]], direction: str = "rtl") -> list[dict]:
+    """Decorated initials: a box two or more lines high, not wider than a
+    few letters, set at the start of a paragraph's first line (on its right
+    in a right-to-left book). Its letter is read from the cleaned image,
+    joined to the first word (ום -> יום), and an 'initial' element is
+    returned for each."""
+    rtl = direction == "rtl"
+    out = []
+    for b in cands:
+        bh, bw = b[3] - b[1], b[2] - b[0]
+        if bh < 1.6 * pg.lh or bh > 6 * pg.lh or bw > 4 * pg.lh or bw < 0.8 * pg.lh:
+            continue
+        best = None
+        for s in lay["segments"]:
+            if s.get("role") in ("head", "foot", "pageno") or not s.get("lines"):
+                continue
+            ln = s["lines"][0]
+            lb = ln["bbox"]
+            if abs(lb[1] - b[1]) > 0.8 * pg.lh or _ov(lb[0], lb[2], b[0], b[2]) > 0.2 * bw:
+                continue
+            gap = b[0] - lb[2] if rtl else lb[0] - b[2]
+            if -0.2 * pg.lh <= gap <= 1.5 * pg.lh and (best is None or gap < best[0]):
+                best = (gap, s, ln)
+        if best is None:
+            continue
+        _, s, ln = best
+        toks = ln["text"].split()
+        if not toks:
+            continue
+        img = letter_image(pg, b)
+        letter = read_letter(img) if img.size else None
+        letter = (re.sub(r"[^א-ת]", "", letter or "") or None)
+        letter = letter[0] if letter else None
+        letter, toks[0], guessed = join_initial(letter, toks[0])
+        if not letter:
+            continue
+        ln["text"] = " ".join(toks)
+        s["text"] = " ".join(l["text"] for l in s["lines"] if l["text"]).replace("- ", "")
+        e = {"type": "initial", "bbox": [int(v) for v in b], "holds": [s["id"]], "text": letter, "drop_cap": True}
+        if guessed:
+            e["guessed"] = True   # chosen by the word list, not read
+        out.append(e)
+    return out
+
+
+def leaders(pg: Page) -> list[list[int]]:
+    """Dot leaders (a contents or index page: title . . . . . page): rows of
+    eight or more small dots, evenly spaced."""
+    n, _, st, _ = cv2.connectedComponentsWithStats(pg.ink.astype(np.uint8), 8)
+    d = 0.35 * pg.lh
+    dots = [st[i] for i in range(1, n) if st[i][2] <= d and st[i][3] <= d and st[i][2] >= 2 and st[i][3] >= 2
+            and 0.4 <= st[i][2] / st[i][3] <= 2.5]
+    dots.sort(key=lambda c: (c[1] + c[3] / 2))
+    rows: list[list] = []
+    for c in dots:
+        cy = c[1] + c[3] / 2
+        if rows and abs(cy - rows[-1][0]) < 0.25 * pg.lh:
+            rows[-1][1].append(c)
+        else:
+            rows.append([cy, [c]])
+    out = []
+    for cy, cs in rows:
+        cs.sort(key=lambda c: c[0])
+        run = [cs[0]]
+        for c in cs[1:] + [None]:
+            if c is not None and c[0] - (run[-1][0] + run[-1][2]) < 1.2 * pg.lh:
+                run.append(c)
+                continue
+            if len(run) >= 8:
+                gaps = np.diff([r[0] for r in run])
+                if gaps.std() < 0.4 * gaps.mean():
+                    out.append([int(run[0][0]), int(min(r[1] for r in run)), int(run[-1][0] + run[-1][2]),
+                                int(max(r[1] + r[3] for r in run))])
+            if c is not None:
+                run = [c]
+    # pieces of one leader (a gap in the dots) are one
+    out.sort(key=lambda b: ((b[1] + b[3]) / 2, b[0]))
+    merged: list[list[int]] = []
+    for b in out:
+        m = merged[-1] if merged else None
+        if m and abs((b[1] + b[3]) / 2 - (m[1] + m[3]) / 2) < 0.3 * pg.lh:
+            m[:] = _union([m, b])
+        else:
+            merged.append(list(b))
+    return merged
+
+
+def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
+    """A contents or index page: one segment per entry (role 'index', the
+    page number it gives in 'page_ref'), its title gathered from the line
+    pieces on the title side of the dot leader, its number read on its own
+    on the other side. Lines the leaders were read as are dropped.
+    Returns the entries made."""
+    lds = leaders(pg)
+    if len(lds) < 3:
+        return 0
+    rtl = direction == "rtl"
+    entries = []
+    taken = set()
+    for ld in lds:
+        cy = (ld[1] + ld[3]) / 2
+        y0, y1 = cy - 0.75 * pg.lh, cy + 0.75 * pg.lh
+        title, num_side = [], []
+        for s in lay["segments"]:
+            if s.get("role") in ("head", "foot", "pageno"):
+                continue
+            for k, ln in enumerate(s["lines"]):
+                b = ln["bbox"]
+                if not (y0 <= (b[1] + b[3]) / 2 <= y1):
+                    continue
+                mid = (b[0] + b[2]) / 2
+                if (rtl and mid > ld[2]) or (not rtl and mid < ld[0]):
+                    title.append(ln)
+                else:
+                    num_side.append(ln)   # the number, misread, or the leader read as letters
+                taken.add(id(ln))
+        # the number: letters (not dots) beyond the leader's far end, on
+        # its row, the group nearest the leader
+        if rtl:
+            nx0, nx1 = max(0, int(ld[0] - 6 * pg.lh)), ld[0]
+        else:
+            nx0, nx1 = ld[2], min(pg.W, int(ld[2] + 6 * pg.lh))
+        sub = pg.ink[int(y0):int(y1), nx0:nx1].astype(np.uint8)
+        n_, _, st_, _ = cv2.connectedComponentsWithStats(sub, 8)
+        cs = sorted([st_[i] for i in range(1, n_) if st_[i][3] >= 0.4 * pg.lh],
+                    key=lambda c: -(c[0] + c[2]) if rtl else c[0])
+        nb = None
+        if cs:
+            grp = [cs[0]]
+            for c in cs[1:]:
+                prev = grp[-1]
+                gap = prev[0] - (c[0] + c[2]) if rtl else c[0] - (prev[0] + prev[2])
+                if gap > 0.8 * pg.lh:
+                    break
+                grp.append(c)
+            nb = [nx0 + int(min(c[0] for c in grp)), int(y0) + int(min(c[1] for c in grp)),
+                  nx0 + int(max(c[0] + c[2] for c in grp)), int(y0) + int(max(c[1] + c[3] for c in grp))]
+        title.sort(key=lambda ln: -ln["bbox"][2] if rtl else ln["bbox"][0])
+        entries.append({"title": title, "nb": nb, "leader": ld})
+    nums = read([e["nb"] for e in entries if e["nb"]], "number") if any(e["nb"] for e in entries) else []
+    k = 0
+    for e in entries:
+        if e["nb"]:
+            e["num"] = _page_number(nums[k]) if k < len(nums) else None
+            k += 1
+    # take the entry lines out of their segments
+    for s in lay["segments"]:
+        for ln in s["lines"]:
+            if id(ln) in taken:
+                ln["_drop"] = True
+    _drop_lines(lay)
+    new = []
+    for e in entries:
+        if not e["title"]:
+            continue
+        text = " ".join(ln["text"] for ln in e["title"] if ln["text"]).strip()
+        if not text:
+            continue
+        bb = _union([ln["bbox"] for ln in e["title"]] + [e["leader"]] + ([e["nb"]] if e["nb"] else []))
+        new.append({"text": text, "bbox": bb, "role": "index", "element": None,
+                    "conf": float(np.mean([ln["conf"] for ln in e["title"]])), "page_ref": e.get("num"),
+                    "lines": e["title"]})
+    if new:
+        _add_segments(lay, new, [])
+    return len(new)
+
+
+def _all_dropped(s: dict) -> bool:
+    return all(ln.get("_drop") for ln in s.get("lines", []))
+
+
+def _footnotes(lay: dict, pg: Page, elements: list[dict]) -> None:
+    """Text under a separator (a rule or fleuron across the text, in the
+    lower part of the page) in smaller type than the main text: footnotes,
+    in a stream of their own."""
+    segs = [s for s in lay["segments"] if s.get("role") in ("", None) and s.get("kind") != "skip"]
+    if not segs:
+        return
+    sizes = [ln.get("body", 0) for s in segs for ln in s["lines"] if not ln.get("_drop")]
+    if not sizes:
+        return
+    main = float(np.percentile(sizes, 75))
+    seps = [e for e in elements if e["type"] in ("rule", "ornament") and e["bbox"][1] > 0.4 * pg.H
+            and not at_foot_band(e, pg)]
+    # the highest separator with only smaller type under it
+    for e in sorted(seps, key=lambda e: e["bbox"][1]):
+        y = e["bbox"][3]
+        below = [s for s in segs if s["bbox"][1] >= y - 2]
+        above = [s for s in segs if s["bbox"][3] <= e["bbox"][1] + 2]
+        if not below or not above:
+            continue
+        bs = [ln.get("body", 0) for s in below for ln in s["lines"] if not ln.get("_drop")]
+        as_ = [ln.get("body", 0) for s in above for ln in s["lines"] if not ln.get("_drop")]
+        if not bs or not as_:
+            continue
+        big = max(float(np.median(as_)), main)
+        if np.median(bs) > 0.95 * big or np.percentile(bs, 80) > big:
+            continue
+        _move_to_stream(lay, below, "footnote", "n", "footnotes")
+        return
+
+
+def at_foot_band(e: dict, pg: Page) -> bool:
+    return e["bbox"][1] > 0.9 * pg.H
+
+
+def _move_to_stream(lay: dict, segs: list[dict], role: str, suffix: str, label: str) -> None:
+    ids = {s["id"] for s in segs}
+    page = segs[0]["stream"].split(":")[0] if segs and ":" in segs[0].get("stream", "") else "0"
+    sid = f"{page}:{suffix}"
+    for s in segs:
+        s["role"] = role
+        s["stream"] = sid
+    moved = [p for p in lay.get("paragraphs", []) if p["segs"] and set(p["segs"]) <= ids]
+    pids = {p["id"] for p in moved}
+    for p in moved:
+        p["stream"] = sid
+    for st in lay.get("streams", []):
+        st["paragraphs"] = [x for x in st["paragraphs"] if x not in pids]
+    # a paragraph split between the text and the notes: its note part
+    # becomes a paragraph of its own
+    for p in lay.get("paragraphs", []):
+        if p["id"] in pids:
+            continue
+        rest = [x for x in p["segs"] if x in ids]
+        if rest and len(rest) < len(p["segs"]):
+            p["segs"] = [x for x in p["segs"] if x not in ids]
+            np_ = {"id": _new_pid(lay), "stream": sid, "segs": rest, "heading": False, "starts_fresh": False,
+                   "open_end": p.get("open_end", False)}
+            p["open_end"] = True
+            lay["paragraphs"].append(np_)
+            for s in lay["segments"]:
+                if s["id"] in rest:
+                    s["para"] = np_["id"]
+            moved.append(np_)
+    if not moved:
+        return
+    lay.setdefault("streams", []).append({"id": sid, "page": 0, "level": 9, "lane": "", "band": 0,
+                                          "label": label, "size": 0.0, "pitch": 0.0,
+                                          "paragraphs": [p["id"] for p in moved]})
+
+
+def _new_pid(lay: dict) -> str:
+    n = 1 + max([int(p["id"][1:]) for p in lay.get("paragraphs", []) if p["id"][1:].isdigit()] or [0])
+    return f"p{n}"
+
+
+def _drop_lines(lay: dict) -> None:
+    """Take out the lines marked as decorations; segments left empty go,
+    with their paragraphs."""
+    gone = set()
+    for s in lay["segments"]:
+        ls = s.get("lines", [])
+        if not any(ln.get("_drop") for ln in ls):
+            continue
+        keep = [ln for ln in ls if not ln.get("_drop")]
+        if not keep:
+            gone.add(s["id"])
+            continue
+        s["lines"] = keep
+        s["text"] = " ".join(ln["text"] for ln in keep if ln["text"]).replace("- ", "")
+        s["bbox"] = _union([ln["bbox"] for ln in keep])
+    if not gone:
+        return
+    lay["segments"] = [s for s in lay["segments"] if s["id"] not in gone]
+    for p in lay.get("paragraphs", []):
+        p["segs"] = [x for x in p["segs"] if x not in gone]
+    empty = {p["id"] for p in lay.get("paragraphs", []) if not p["segs"]}
+    lay["paragraphs"] = [p for p in lay.get("paragraphs", []) if p["id"] not in empty]
+    for st in lay.get("streams", []):
+        st["paragraphs"] = [x for x in st["paragraphs"] if x not in empty]
+    lay["streams"] = [st for st in lay.get("streams", []) if st["paragraphs"]]
+
+
+def _add_segments(lay: dict, new: list[dict], elements: list[dict]) -> None:
+    """Text found in decorations (page numbers): segments in the page's
+    running head / page number stream."""
+    n = 1 + max([int(s["id"][1:]) for s in lay["segments"] if s["id"][1:].isdigit()] or [0])
+    for ns in sorted(new, key=lambda ns: (ns["bbox"][1], -ns["bbox"][2])):
+        hf = ns["role"] in ("head", "foot", "pageno")
+        suffix = ":h" if hf else ":i" if ns["role"] == "index" else ":t"
+        sid = next((st["id"] for st in lay.get("streams", []) if st["id"].endswith(suffix)), "0" + suffix)
+        st = next((st for st in lay.get("streams", []) if st["id"] == sid), None)
+        if st is None:
+            st = {"id": sid, "page": 0, "level": -1 if hf else 0, "lane": "", "size": 0.0, "pitch": 0.0,
+                  "label": {":h": "running head / page number", ":i": "contents / index"}.get(suffix, "titles"),
+                  "paragraphs": []}
+            if suffix == ":t":
+                lay.setdefault("streams", []).insert(0, st)
+            else:
+                lay.setdefault("streams", []).append(st)
+        pid = _new_pid(lay)
+        b = ns["bbox"]
+        seg = {"id": f"s{n}", "kind": "text", "bbox": b,
+               "lines": ns.get("lines") or [{"bbox": b, "text": ns["text"], "conf": ns["conf"], "height": b[3] - b[1],
+                                              "body": round(0.7 * (b[3] - b[1]), 1)}],
+               "text": ns["text"], "he": None, "role": ns["role"], "para": pid, "stream": sid, "part": 0}
+        if ns["role"] == "index":
+            seg["page_ref"] = ns.get("page_ref")
+            for ln in seg["lines"]:
+                ln.pop("_drop", None)
+        n += 1
+        lay["segments"].append(seg)
+        lay["paragraphs"].append({"id": pid, "stream": sid, "segs": [seg["id"]],
+                                  "heading": ns["role"] in ("title", "heading"),
+                                  "role": ns["role"], "starts_fresh": True, "open_end": False})
+        st["paragraphs"].append(pid)
+        if ns.get("element") is not None:
+            elements[ns["element"]]["holds"].append(seg["id"])
