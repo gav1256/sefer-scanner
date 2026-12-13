@@ -208,7 +208,9 @@ read with DictaRashi (section 3).
     that makes a common word. With a 2 px line crop (was max(4, 0.1 h)),
     Dicta's 14 pages: 0.75% -> 0.68% (crop) -> 0.54% CER (word list)
     -> 0.51% (a piece mostly inside a line's row is folded into it, not
-    read twice: flow._absorb_inside).
+    read twice: flow._absorb_inside) -> 0.49% (bracketed note numbers,
+    (מג) (מד), chosen from the model's alternatives by their sequence on
+    the page: lexicon.fix_markers).
     Synthetic corpus Rashi CER 5.4% -> 4.0% (optimistic: its text is from
     Sefaria too); square type, layout and the Messianic Temple eval
     unchanged. Tried and dropped: voting over 3-11 crops or binarisations,
