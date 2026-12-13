@@ -25,6 +25,7 @@ from PIL import Image
 from . import flow
 from . import layout as L
 from . import preprocess
+from . import models
 from . import rashi
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
@@ -371,7 +372,7 @@ def analyse_v2(img: Path, langs: str = "eng+heb", gutter: int | None = None,
 
 def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                source: str = "English", target: str = "Hebrew", keep_lang: str = "heb",
-               rashi_mode: str = "auto") -> dict:
+               rashi_mode: str = "auto", heb_model: str = "heb") -> dict:
     """Extractor 3: extractor 2's page preparation, then reading order,
     streams and paragraphs from the ink (flow.py), with OCR words hung on
     the lines found. Pages of a spread are read in the book's direction
@@ -383,7 +384,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     if langs == "eng+heb" and flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]:
         # A Hebrew book read with English in the mix comes back with Hebrew
         # words misread as Latin junk ("wand", "py"): read it as Hebrew only.
-        langs = "heb"
+        langs = heb_model
     direction = flow.direction_of(source)
     parts = [(0, gutter), (gutter, W)] if gutter else [(0, W)]
     if direction == "rtl":
@@ -513,12 +514,19 @@ def write_links(work: Path) -> list:
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
-            rashi_mode: str = "auto") -> list[Path]:
+            rashi_mode: str = "auto", hebrew_model: str = "rivok") -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
-    extractor before reading order and paragraphs were added."""
+    extractor before reading order and paragraphs were added. hebrew_model:
+    'rivok' (default) reads Hebrew with Rivok Labs' heb_rivok (models.py),
+    downloaded once; 'stock' with tesseract's own `heb`."""
     global TESSDATA
     TESSDATA = tessdata
+    heb = "heb"
+    if version >= 2:
+        TESSDATA, heb = models.hebrew_setup(hebrew_model, tessdata)
+        if keep_lang == "heb":
+            keep_lang = heb
     pages_dir = work / "pages"
     layout_dir = work / "layout"
     layout_dir.mkdir(parents=True, exist_ok=True)
@@ -551,7 +559,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                 # kept target-script text is re-read only when that script is Hebrew
                 kl = keep_lang if flow.script_of(target) is flow.SCRIPTS["rtl_hebrew"] else ""
                 data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
-                                  keep_lang=kl, rashi_mode=rashi_mode)
+                                  keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
                 data["curl"] = info["curl"]
             data["source"] = src.name
             lp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
