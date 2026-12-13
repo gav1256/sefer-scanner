@@ -49,6 +49,11 @@ def pick_font(rng, fonts):
     return rng.choices(fonts, weights=w)[0]
 
 
+# letters that decorated faces make look alike: drawn more often so the
+# classifier learns the small differences (ד/ר: the corner at top right)
+CONFUSABLE = "דרהחתבכוזיגנסטמצע"
+
+
 def find_fonts(dirs):
     from fontTools.ttLib import TTFont
     out = []
@@ -434,6 +439,8 @@ def main(argv=None):
     ap.add_argument("--fonts", nargs="*", default=None)
     ap.add_argument("--hold-out-fonts", type=float, default=0.0,
                     help="share of font families kept out (written to OUT/heldout_fonts.json)")
+    ap.add_argument("--confusable", type=float, default=0.0,
+                    help="share of samples drawn from look-alike letters (CONFUSABLE)")
     ap.add_argument("--only-families", help="JSON list of font families to use (a held-out validation set)")
     a = ap.parse_args(argv)
     here = Path(__file__).parent
@@ -460,7 +467,10 @@ def main(argv=None):
     Y = np.zeros(a.n, np.int64)
     i = 0
     while i < a.n:
-        cls = i % len(CLASSES) if rng.random() < 0.9 else len(CLASSES) - 1
+        if rng.random() < a.confusable:
+            cls = CLASSES.index(rng.choice(CONFUSABLE))
+        else:
+            cls = i % len(CLASSES) if rng.random() < 0.9 else len(CLASSES) - 1
         img = render(rng, cls, fonts)
         if img is None:
             continue
