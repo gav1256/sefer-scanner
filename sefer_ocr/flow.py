@@ -601,11 +601,14 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     for b in raw:
         h = b[3] - b[1]
         w = b[2] - b[0]
-        if h > 1.25 * pitch and w > 4 * xh:
+        if h > 1.25 * pitch and w >= 1.2 * xh:
             # lines stuck together by ascenders and descenders, or a picture:
-            # text splits at the white between its lines, a picture does not
+            # text splits at the white between its lines, a picture does not.
+            # Narrow pieces too: in tightly set type (Rashi-script books) a
+            # word or two whose ascenders meet the line above make a piece
+            # two lines tall, which would join both lines into one
             parts = _split_tall(ink, b, pitch)
-            if len(parts) == 1 and h > 3 * pitch:
+            if len(parts) == 1 and h > 3 * pitch and w > 4 * xh:
                 continue
             # a cut row can run across a gutter (the lines of two columns
             # were tied together somewhere): cut it at its gaps again, and
