@@ -198,6 +198,20 @@ read with DictaRashi (section 3).
     The photo is 2576 px across a whole daf, so Rashi letters are 10-20 px
     high; lines that still read badly are mostly lines cut wrongly or too
     small. Single-page scans at full resolution should do much better.
+  * **Word correction from the model's second choices** (ideas round 8,
+    Fable; `lexicon.py`, `tools/build_lexicon.py`). DictaRashi has no
+    dictionary, and its alternatives (`lstm_choice_mode=2`) hold the right
+    letter for 96% of its single-letter errors. A word not in a
+    12.6 M-word Sefaria frequency list (public domain / CC0 / CC-BY /
+    CC-BY-SA versions only; test-set books left out, 6-gram leak check
+    clean) is swapped for up to two of the model's own alternatives when
+    that makes a common word. With a 2 px line crop (was max(4, 0.1 h)),
+    Dicta's 14 pages: 0.75% -> 0.68% (crop) -> 0.54% CER (word list).
+    Synthetic corpus Rashi CER 5.4% -> 4.0% (optimistic: its text is from
+    Sefaria too); square type, layout and the Messianic Temple eval
+    unchanged. Tried and dropped: voting over 3-11 crops or binarisations,
+    heb_rivok as a second opinion, final-letter rules, contrast and sharpen
+    filters, confusion-pair fixes without the model's alternatives.
   * Verse pieces (extractor 3): a pointed verse is often found as several
     boxes. Boxes on the same or next line and close together are now read
     again as one box, which recovers the words between them: Hebrew verse
