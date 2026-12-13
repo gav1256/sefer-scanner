@@ -28,9 +28,7 @@ error from 42% to 6%.
 """
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import os
 import re
 import subprocess
@@ -110,8 +108,9 @@ def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
     # a thin margin: a wider one takes in the ascenders and descenders of
     # the lines above and below (Rashi script is set tight), which the model
     # then reads as letters (Dicta's 14 test pages: 0.25 of the line height
-    # gave 1.4% character error on the text, 0.1 gives 0.8%)
-    pad = max(4, int(0.1 * h))
+    # gave 1.4% character error on the text, 0.1 gives 0.8%, 2 px 0.68%
+    # (Ideas round 8): the model was trained on tight crops)
+    pad = 2
     c = im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad))).convert("L")
     scale = min(4.0, max(1.0, 30.0 / max(body or h * 0.6, 1)))
     if scale > 1.05:
@@ -119,11 +118,16 @@ def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
     return c
 
 
-def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int | None = None) -> list[tuple[str, float]]:
+def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int | None = None,
+               lexicon_fix: bool = True) -> list[tuple[str, float]]:
     """(text, mean word confidence) for each line dict (bbox, body) of the
-    page image, read with DictaRashi one line at a time."""
+    page image, read with DictaRashi one line at a time; words not in the
+    Hebrew word list are corrected from the model's second choices
+    (lexicon.py) unless lexicon_fix is False."""
     if not lines:
         return []
+    from . import lexicon
+    lex = lexicon.load() if lexicon_fix else None
     workers = workers or max(1, min(4, (os.cpu_count() or 2)))
     with tempfile.TemporaryDirectory() as d:
         paths = []
@@ -139,16 +143,16 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int
             lst = Path(d) / f"list{ci}.txt"
             lst.write_text("\n".join(str(paths[i]) for i in idx) + "\n")
             env = dict(os.environ, OMP_THREAD_LIMIT="1")
+            # hOCR with each letter's alternatives (lstm_choice_mode=2):
+            # the same text and confidences as plain output, in the same
+            # time, plus the second choices lexicon.fix_word() needs
             out = subprocess.run(["tesseract", str(lst), "-", "--psm", "13", "--tessdata-dir", str(model_dir),
-                                  "-l", MODEL, "-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=0"], capture_output=True, text=True, env=env, timeout=1800).stdout
-            words: dict[int, list] = {}
-            for r in csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE):
-                t = (r.get("text") or "").strip()
-                if r.get("level") == "5" and t:
-                    words.setdefault(int(r["page_num"]) - 1, []).append((t, float(r["conf"])))
+                                  "-l", MODEL, "-c", "lstm_choice_mode=2", "-c", "tessedit_create_hocr=1",
+                                  "-c", "hocr_char_boxes=1", "-c", "tessedit_create_txt=0"],
+                                 capture_output=True, text=True, env=env, timeout=1800).stdout
+            pages = lexicon.parse_hocr(out)
             for k, i in enumerate(idx):
-                ws = words.get(k, [])
-                res[i] = (" ".join(w for w, _ in ws), sum(c for _, c in ws) / len(ws) if ws else 0.0)
+                res[i] = lexicon.line_text(pages[k] if k < len(pages) else [], lex)
 
         with ThreadPoolExecutor(len(chunks)) as ex:
             list(ex.map(lambda a: run(*a), enumerate(chunks)))
