@@ -387,6 +387,16 @@ def page_stats(gray: np.ndarray, lines: list[dict], page_box: list[int], hebrew:
         st["dark_share"] = len(dark) / len(cs)
         if dark:
             st["dark_where"] = _where(_union([l["bbox"] for l in dark]), page_box)
+    # glare that washed the text out so far that no line was found there:
+    # inside the text block, areas between the lines found with faint grey
+    # strokes and no real ink (blank paper has neither)
+    if len(cs) >= 5:
+        blk = _union([l["bbox"] for l in words])
+        washed = _washed_cells(gray, blk, text_lines, body, paper)
+        if washed:
+            area = sum((b[2] - b[0]) * (b[3] - b[1]) for b in washed)
+            st["washed_share"] = area / max(1, (blk[2] - blk[0]) * (blk[3] - blk[1]))
+            st["washed_where"] = _where(_union(washed), page_box)
     # low-confidence lines bunched in one area: something covers that area
     bad = [l for l in words if float(l.get("conf", 0)) < 45]
     if len(bad) >= 3:
@@ -405,9 +415,9 @@ def page_stats(gray: np.ndarray, lines: list[dict], page_box: list[int], hebrew:
     # (a line cut in half is often not read at all: the block's own edge and
     # the letters in the photo's last rows tell)
     depth = int(2 * body) + 4
-    if by0 < 2 * pitch and _letters_at_edge(gray[:depth, bx0:bx1], body):
+    if by0 < 4 * pitch and _letters_at_edge(gray[:depth, bx0:bx1], body):
         cut.append("top")
-    if by1 > H_img - 2 * pitch and _letters_at_edge(gray[::-1][:depth, bx0:bx1], body):
+    if by1 > H_img - 4 * pitch and _letters_at_edge(gray[::-1][:depth, bx0:bx1], body):
         cut.append("bottom")
     # lines running off the side: words touch the edge, and the edge
     # columns cross the ink of several lines, a good way in
@@ -425,6 +435,47 @@ def page_stats(gray: np.ndarray, lines: list[dict], page_box: list[int], hebrew:
             st["known"] = sum(1 for w in ws if w in lex) / len(ws)
     st["words"] = sorted({t for l in words for t in re.findall(r"\w{3,}", l["text"].lower())})
     return st
+
+
+def _washed_cells(gray: np.ndarray, block: list[int], lines: list[dict], body: float,
+                  paper: float) -> list[list[int]]:
+    """Cells of the text block with no line in them that hold faint strokes
+    and no dark ink: text washed out by glare."""
+    x0, y0, x1, y1 = block
+    ch, cw = int(2.5 * body), max(20, (x1 - x0) // 6)
+    if ch < 8:
+        return []
+    occupied = np.zeros(gray.shape, bool)
+    for l in lines:
+        b = l["bbox"]
+        occupied[max(0, b[1] - 2):b[3] + 2, max(0, b[0] - 2):b[2] + 2] = True
+    out = []
+    for y in range(y0, y1 - ch + 1, ch):
+        for x in range(x0, x1 - cw + 1, cw):
+            if occupied[y:y + ch, x:x + cw].mean() > 0.05:
+                continue
+            c = gray[y:y + ch, x:x + cw].astype(np.int16)
+            # glare is shine: the paper there is brighter than the page's
+            # paper (a light picture is not)
+            bright = float(np.percentile(c, 90))
+            if bright < min(250, paper + 8):
+                continue
+            fm = (c < bright - 10) & (c > bright - 90)
+            dark = (c <= bright - 110).mean()
+            if fm.mean() < 0.04 or dark >= 0.004:
+                continue
+            # the faint strokes must be letters (many small marks the size
+            # of the type), not the soft shading of a light picture
+            n, _, st, _ = cv2.connectedComponentsWithStats(fm.astype(np.uint8), connectivity=8)
+            letters = sum(1 for i in range(1, n) if 0.3 * body <= st[i, cv2.CC_STAT_HEIGHT] <= 1.6 * body
+                          and st[i, cv2.CC_STAT_WIDTH] <= 2 * body)
+            # and lie inside a column of text: lines above and below it
+            # (a blank page beside, with the back page's print showing
+            # through, has none below)
+            cols = [l["bbox"] for l in lines if l["bbox"][0] < x + cw and l["bbox"][2] > x]
+            if letters >= 12 and any(b[3] <= y for b in cols) and any(b[1] >= y + ch for b in cols):
+                out.append([x, y, x + cw, y + ch])
+    return out
 
 
 def _union(boxes):
@@ -502,6 +553,8 @@ def _issues(st: dict, book: dict) -> list[dict]:
             "the text is faint or in shadow"
         add("glare" if st.get("faded_bright") else "faint", "rescan" if st["faded_share"] >= 0.25 else "check",
             f"{what}{' at the ' + where if where else ''}")
+    if st.get("washed_share", 0) >= 0.04:
+        add("glare", "rescan", f"glare (shine on the paper) washes out the text at the {st['washed_where']}")
     if st.get("dark_share", 0) >= 0.15:
         where = st.get("dark_where", "")
         add("shadow", "rescan" if st["dark_share"] >= 0.3 else "check",
