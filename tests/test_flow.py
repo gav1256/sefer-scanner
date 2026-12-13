@@ -619,3 +619,17 @@ def test_a_piece_reaching_past_a_line_or_holding_its_first_word_is_folded_in():
     # a line of the next column in the same row stays apart
     other = [92, 1679, 838, 1726]
     assert sorted(flow._absorb_inside([line, other])) == [other, line]
+
+
+def test_a_short_last_word_joins_its_line_but_a_margin_note_does_not():
+    xh = 20
+    lines = [[100, 100, 900, 130], [60, 140, 900, 170], [60, 180, 900, 210]]
+    # a short word ('לי') a word space past the first line's end, where
+    # the lines below end too: it joins
+    out = flow._attach_small(lines, [[70, 104, 90, 128]], xh)
+    assert out[0] == [70, 100, 900, 130]
+    # a note beyond the column edge the other lines keep stays out
+    out = flow._attach_small(lines, [[20, 144, 40, 166]], xh)
+    assert out == lines
+    # a speck far from any line stays out
+    assert flow._attach_small(lines, [[400, 300, 410, 310]], xh) == lines

@@ -1,0 +1,258 @@
+"""Score the whole pipeline on real printed Talmud pages: scans of the Romm
+Vilna Shas (1880-86, public domain), which Sefaria keeps in a public
+Google Cloud bucket, against Sefaria's text of the same daf: the Gemara
+(Wikisource Talmud Bavli, CC-BY-SA; square type) and Rashi and Tosafot
+(Vilna Edition, public domain; Rashi script). Pages and texts are
+downloaded into the cache folder at run time and never committed here.
+
+    python tools/eval_vilna.py [--work DIR] [--pages N] [--score-only] [extract options]
+
+The reference is a whole daf per stream, not lines, so the score is order
+free: each extracted line is matched to its best substring in the Gemara,
+Rashi or Tosafot text; a line further than 30% from all three (Ein
+Mishpat, Mesorat haShas, running heads, margin notes) is counted as
+unmatched. Two modes:
+
+* line: CER of whole lines. A line that ran across a gutter and took in
+  part of the next column scores badly here.
+* chunk: each line cut into 4-word pieces first, matched on their own:
+  close to reading error alone.
+
+Per stream it prints CER, coverage (share of the reference text matched by
+some line) and which OCR model read the matched text. A daf whose coverage
+over all streams is under 50% is reported and left out (a scan filed under
+the wrong daf).
+
+Note: Talmud, Rashi and Tosafot text is in the word list lexicon.py uses
+(the Wikisource Bavli, and other versions); a unigram list leaks little,
+but compare with SEFER_OCR_LEXICON=off when changing it.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from rapidfuzz import fuzz
+from rapidfuzz.distance import Levenshtein
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from sefer_ocr.cli import main as cli_main  # noqa: E402
+from sefer_ocr.rashi import cache_dir  # noqa: E402
+
+BUCKET = "https://storage.googleapis.com/sefaria-manuscripts/vilna-romm/"
+API = "https://www.sefaria.org/api/v3/texts/"
+STREAMS = {"gemara": ("{t}.{d}", "Wikisource Talmud Bavli"),
+           "rashi": ("Rashi on {t}.{d}", "Vilna Edition"),
+           "tosafot": ("Tosafot on {t}.{d}", "Vilna Edition")}
+# 30 dapim across the Shas, none a tractate's first page
+PAGES = ["Berakhot 5a", "Berakhot 20b", "Berakhot 40a", "Shabbat 21b", "Shabbat 31a", "Shabbat 75a",
+         "Shabbat 120b", "Eruvin 30a", "Pesachim 10b", "Pesachim 50a", "Yoma 40a", "Sukkah 2a",
+         "Sukkah 30b", "Beitzah 15a", "Megillah 10b", "Ketubot 20a", "Ketubot 30a", "Gittin 40a",
+         "Kiddushin 30b", "Bava Kamma 30a", "Bava Kamma 80b", "Bava Metzia 21a", "Bava Metzia 60b",
+         "Bava Batra 50a", "Sanhedrin 20a", "Sanhedrin 60a", "Avodah Zarah 20a", "Chullin 60b",
+         "Chullin 100a", "Menachot 40a"]
+MAX_DIST = 0.3
+CHUNK = 4
+
+
+def _fetch(url: str, dst: Path) -> Path:
+    if not dst.exists():
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as r:
+            data = r.read()
+        dst.write_bytes(data)
+    return dst
+
+
+def norm(s: str) -> str:
+    """Hebrew letters and spaces; tags, vowel points and short bracketed
+    cross-references (added by editors) dropped."""
+    s = re.sub("<[^>]+>", " ", s)
+    s = re.sub(r"\([^)]{0,40}\)", " ", s)
+    s = re.sub("[֑-ׇ]", "", unicodedata.normalize("NFC", s))
+    return " ".join(re.sub("[^א-ת ]", " ", s).split())
+
+
+def _flat(x) -> list[str]:
+    return [y for z in x for y in _flat(z)] if isinstance(x, list) else [x]
+
+
+def texts(tractate: str, daf: str, d: Path) -> dict[str, str]:
+    out = {}
+    for k, (ref, version) in STREAMS.items():
+        r = ref.format(t=tractate, d=daf)
+        f = d / (re.sub("[^A-Za-z0-9.]", "_", r) + ".json")
+        if not f.exists():
+            try:
+                _fetch(API + urllib.parse.quote(r) + "?version=" + urllib.parse.quote("hebrew|" + version), f)
+            except Exception:  # noqa: BLE001 - e.g. a daf with no Tosafot
+                f.write_text("{}")
+        j = json.loads(f.read_text(encoding="utf-8"))
+        vs = j.get("versions") or []
+        out[k] = norm(" ".join(_flat(vs[0]["text"]))) if vs else ""
+    return out
+
+
+def amudim(daf: str, k: int = 3) -> list[str]:
+    """DAF, then the amudim around it, nearest first (2a, 2b, 3a...)."""
+    n, side = int(daf[:-1]), daf[-1]
+    i = 2 * n + (side == "b")
+    out = []
+    for d in sorted(range(-2 * k, 2 * k + 1), key=abs):
+        j = i + d
+        if j >= 4:
+            out.append(f"{j // 2}{'ab'[j % 2]}")
+    return out
+
+
+def check_hashes(d: Path) -> None:
+    """Sefaria's texts carry no version pin: note the hash of each download
+    the first time and warn when one changes."""
+    hf = d / "hashes.json"
+    old = json.loads(hf.read_text()) if hf.exists() else {}
+    new = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(d.glob("*.json")) if f != hf}
+    changed = [k for k in new if k in old and old[k] != new[k]]
+    if changed:
+        print(f"warning: {len(changed)} reference files changed since first download", flush=True)
+    hf.write_text(json.dumps({**new, **{k: old[k] for k in old if k in new}}, indent=0))
+
+
+def best_match(h: str, gt: dict[str, str]):
+    """(distance, stream, start, end) of the best substring for H."""
+    best = None
+    for k, g in gt.items():
+        if not g:
+            continue
+        a = fuzz.partial_ratio_alignment(h, g)
+        if a is None:
+            continue
+        lo, hi = max(0, a.dest_start - 6), min(len(g), a.dest_end + 6)
+        for s0 in range(lo, min(lo + 13, hi)):
+            for e0 in range(max(s0 + 1, hi - 13), hi + 1):
+                dist = Levenshtein.distance(h, g[s0:e0])
+                if best is None or dist < best[0]:
+                    best = (dist, k, s0, e0)
+    return best
+
+
+def score_page(lines: list[dict], gt: dict[str, str], chunk: bool) -> tuple[dict, int, dict]:
+    res = {k: [0, 0] for k in gt}
+    cov = {k: bytearray(len(v)) for k, v in gt.items()}
+    by_model: dict = {}
+    unmatched = 0
+    for ln in lines:
+        h = norm(ln.get("text") or "")
+        parts = [h]
+        if chunk:
+            w = h.split()
+            parts = [w[i:i + CHUNK] for i in range(0, len(w), CHUNK)]
+            if len(parts) > 1 and len(parts[-1]) < 3:
+                tail = parts.pop()
+                parts[-1] += tail
+            parts = [" ".join(p) for p in parts]
+        for p in parts:
+            if len(p) < 8:
+                continue
+            m = best_match(p, gt)
+            if m is None or m[0] > MAX_DIST * len(p):
+                unmatched += 1
+                continue
+            dist, k, s0, e0 = m
+            res[k][0] += dist
+            res[k][1] += e0 - s0
+            t = by_model.setdefault((k, ln.get("ocr") or "square"), [0, 0])
+            t[0] += dist
+            t[1] += e0 - s0
+            for i in range(s0, e0):
+                cov[k][i] = 1
+    covered = {k: (sum(cov[k]), len(cov[k])) for k in gt}
+    return {k: (*res[k], *covered[k]) for k in gt}, unmatched, by_model
+
+
+def main(argv: list[str]) -> None:
+    def opt(name, default):
+        if name in argv:
+            i = argv.index(name)
+            v = argv[i + 1]
+            del argv[i:i + 2]
+            return v
+        return default
+    work = Path(opt("--work", str(cache_dir().parent / "vilna-work")))
+    pages = PAGES[:int(opt("--pages", len(PAGES)))]
+    d = cache_dir().parent / "vilna-test"
+    imgs, gts = [], {}
+    for p in pages:
+        tractate, daf = p.rsplit(" ", 1)
+        name = f"{tractate.replace(' ', '_')}_{daf}"
+        imgs.append(_fetch(BUCKET + name + ".jpg", d / (name + ".jpg")))
+        gts[name] = (tractate, daf)
+    check_hashes(d)
+    if "--score-only" in argv:   # score the work folder as it is
+        argv.remove("--score-only")
+    else:
+        cli_main(["extract", "-o", str(work), "--source", "Hebrew", "--target", "English", *argv, *map(str, imgs)])
+    # Some scans in the bucket are filed under a nearby daf (Shabbat_75a.jpg
+    # holds 76b-77a): take the amud, near the file's name, whose text the
+    # page matches best (kept in mapping.json)
+    mf = d / "mapping.json"
+    mapping = json.loads(mf.read_text()) if mf.exists() else {}
+    for name, (tractate, daf) in list(gts.items()):
+        lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
+        lines = [ln for s in lay["segments"] for ln in s["lines"]]
+        if name not in mapping:
+            best = None
+            for a in amudim(daf):
+                gt = texts(tractate, a, d)
+                res, _, _ = score_page(lines[::3], gt, True)
+                c = sum(v[2] for v in res.values()) / max(1, sum(v[3] for v in res.values()))
+                if best is None or c > best[0]:
+                    best = (c, a)
+                if c > 0.2:
+                    break
+            mapping[name] = best[1]
+            mf.write_text(json.dumps(mapping, indent=0))
+            if best[1] != daf:
+                print(f"{name}: the scan holds {tractate} {best[1]}")
+        gts[name] = texts(tractate, mapping[name], d)
+    check_hashes(d)
+    report: dict = {}
+    for mode in ("line", "chunk"):
+        tot = {k: [0, 0, 0, 0] for k in STREAMS}
+        models: dict = {}
+        um = 0
+        for name, gt in gts.items():
+            lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
+            lines = [ln for s in lay["segments"] for ln in s["lines"]]
+            res, unmatched, by = score_page(lines, gt, mode == "chunk")
+            c = sum(v[2] for v in res.values()) / max(1, sum(v[3] for v in res.values()))
+            if c < 0.5:
+                if mode == "line":
+                    print(f"{name}: only {100 * c:.0f}% of the reference matched; left out (wrong page?)")
+                continue
+            um += unmatched
+            for k, v in res.items():
+                for i in range(4):
+                    tot[k][i] += v[i]
+            for key, v in by.items():
+                m = models.setdefault(key, [0, 0])
+                m[0] += v[0]
+                m[1] += v[1]
+        e = sum(t[0] for t in tot.values())
+        n = sum(t[1] for t in tot.values())
+        report[mode] = {"CER": round(100 * e / max(1, n), 2),
+                        **{k: {"CER": round(100 * t[0] / max(1, t[1]), 2),
+                               "coverage": round(100 * t[2] / max(1, t[3]), 1)} for k, t in tot.items()},
+                        "unmatched": um,
+                        "by_model": {f"{k}/{m}": round(100 * v[0] / max(1, v[1]), 2) for (k, m), v in sorted(models.items())}}
+    print(json.dumps(report, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
