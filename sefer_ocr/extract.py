@@ -609,6 +609,8 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                     _read_page(img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
                                source, target, rashi_mode, heb, gkey,
                                adapted={"gutter": old.get("gutter"), "curl": old.get("curl")})
+    if version == 3 and hebrew:
+        _adapt.fix_square(out)
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)

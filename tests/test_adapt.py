@@ -30,3 +30,34 @@ def test_fix_word():
 
 def test_final_letter_on_swap():
     assert adapt._swap("שלו", 2, "מ") == "שלם"
+
+
+def test_fix_square_undoes_look_alike_letters_in_unknown_words(tmp_path, monkeypatch):
+    """ט read for מ through a book's square type: unknown words are fixed,
+    known words, pointed words and Rashi-pass lines are left alone."""
+    import json
+    lex = {"ואומר": 300, "המנהג": 200, "שמו": 400, "מן": 900, "טוב": 500, "שים": 50, "שום": 5000}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "ואוטר המנהג טן שים", "bbox": [0, 0, 10, 10]},
+             {"text": "והטנהג שטו טן טוב", "bbox": [0, 0, 10, 10]},
+             {"text": "שטו טן ואוטר", "bbox": [0, 0, 10, 10]},
+             {"text": "טָן", "bbox": [0, 0, 10, 10]},
+             {"text": "טן שטו", "bbox": [0, 0, 10, 10], "ocr": "DictaRashi"}]
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False))
+    assert adapt.fix_square([lp]) == 3
+    out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"]
+    assert out[0]["text"] == "ואומר המנהג מן שים"
+    assert out[2]["text"] == "שמו מן ואומר"
+    assert out[3]["text"] == "טָן"
+    assert out[4]["text"] == "טן שטו"
+
+
+def test_fix_square_ignores_pairs_that_are_not_look_alikes(tmp_path, monkeypatch):
+    import json
+    lex = {"שמו": 400, "מן": 900, "ואומר": 300}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "שעו ען ואועד", "bbox": [0, 0, 10, 10]}] * 3
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False))
+    assert adapt.fix_square([lp]) == 0

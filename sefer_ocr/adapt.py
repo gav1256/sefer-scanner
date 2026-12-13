@@ -95,7 +95,7 @@ def _swap(w: str, i: int, b: str) -> str:
     return w[:i] + (FINAL.get(b, b) if i == len(w) - 1 else b) + w[i + 1:]
 
 
-def learn_pairs(words: Counter, lex: dict[str, int]) -> dict[str, list[tuple[str, float]]]:
+def learn_pairs(words: Counter, lex: dict[str, int], min_count: int = PAIR_MIN) -> dict[str, list[tuple[str, float]]]:
     """Letter confusions of this typeface: {read letter: [(true letter, rate)]}."""
     pair: Counter = Counter()
     letters: Counter = Counter()
@@ -112,7 +112,7 @@ def learn_pairs(words: Counter, lex: dict[str, int]) -> dict[str, list[tuple[str
     out: dict[str, list[tuple[str, float]]] = {}
     for (a, b), c in pair.items():
         r = c / letters[a]
-        if c >= PAIR_MIN and r >= PAIR_RATE:
+        if c >= min_count and r >= PAIR_RATE:
             out.setdefault(a, []).append((b, r))
     return out
 
@@ -262,3 +262,69 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
     if got:
         (d / "about.json").write_text(json.dumps({"oov": round(rate, 4), "words": n, "lines": n_lab}))
     return got
+
+
+SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
+# square letters that differ by a small stroke, which a worn face or a
+# blurred scan loses or adds; other pairs that "fix" words are chance
+# (a modern book's words the word list does not know)
+SQUARE_LOOKALIKE = {frozenset(p) for p in ("בכ", "דר", "הח", "חת", "הת", "וי", "וז", "ון", "טמ", "סם", "גנ", "עצ")}
+_POINTS = re.compile("[֑-ׇ]")
+
+
+def fix_square(layouts: list[Path]) -> int:
+    """Undo the square-type reader's letter confusions in one book, without
+    training: a worn or old face (the Baer siddur of 1901 reads ט for מ
+    and כ for ב all through) makes the same few swaps everywhere. Letter
+    pairs are learned from the book's own unpointed square-type lines
+    (learn_pairs) and applied only to words not in the word list, never to
+    pointed words, and only pairs of look-alike letters
+    (SQUARE_LOOKALIKE); a word the list knows is left alone (שים is not changed
+    to the commoner שום). A typeface the reader knows yields no pairs (Vilna,
+    Dicta, Bomberg, the format pages in square print) and nothing changes.
+    Returns the number of lines changed; the layouts are rewritten."""
+    lex = lexicon.load()
+    if lex is None:
+        return 0
+    lays = {}
+    for lp in layouts:
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        if lay.get("extractor") == 3:
+            lays[lp] = lay
+
+    def square(ln):
+        return ln.get("text") and not ln.get("ocr")
+    words = Counter(w for lay in lays.values() for s in lay["segments"] for ln in s["lines"] if square(ln)
+                    for w in _WORD.findall(_POINTS.sub("", ln["text"])))
+    pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE])
+                                 for a, al in learn_pairs(words, lex, SQUARE_PAIR_MIN).items()) if al}
+    if not pairs:
+        return 0
+
+    def fix(m):
+        w = m.group(0)
+        return w if lex.get(w, 0) >= lexicon.MIN_COUNT else fix_word(w, pairs, lex)
+
+    def token(m):
+        t = m.group(0)
+        return t if _POINTS.search(t) else _WORD.sub(fix, t)
+    changed = 0
+    for lp, lay in lays.items():
+        n = 0
+        for s in lay["segments"]:
+            hit = False
+            for ln in s["lines"]:
+                if square(ln):
+                    t = re.sub(r"\S+", token, ln["text"])
+                    if t != ln["text"]:
+                        ln["text"], hit = t, True
+                        n += 1
+            if hit:
+                s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
+        if n:
+            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            changed += n
+    if changed:
+        print("square-type confusions: " + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al)
+              + f" ({changed} lines fixed)", flush=True)
+    return changed
