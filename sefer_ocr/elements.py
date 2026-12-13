@@ -694,7 +694,8 @@ def leaders(pg: Page) -> list[list[int]]:
                 continue
             if len(run) >= 8:
                 gaps = np.diff([r[0] for r in run])
-                if gaps.std() < 0.4 * gaps.mean():
+                sizes = np.array([r[2] * r[3] for r in run], float)
+                if gaps.std() < 0.3 * gaps.mean() and sizes.std() < 0.5 * sizes.mean():
                     out.append([int(run[0][0]), int(min(r[1] for r in run)), int(run[-1][0] + run[-1][2]),
                                 int(max(r[1] + r[3] for r in run))])
             if c is not None:
@@ -717,10 +718,16 @@ def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
     pieces on the title side of the dot leader, its number read on its own
     on the other side. Lines the leaders were read as are dropped.
     Returns the entries made."""
-    lds = leaders(pg)
+    rtl = direction == "rtl"
+    lds = [ld for ld in leaders(pg) if ld[2] - ld[0] >= 4 * pg.lh]
     if len(lds) < 3:
         return 0
-    rtl = direction == "rtl"
+    # the leaders of a contents page end at one column, where the numbers are
+    end = [ld[0] if rtl else ld[2] for ld in lds]
+    med = float(np.median(end))
+    lds = [ld for ld, e in zip(lds, end) if abs(e - med) <= 1.5 * pg.lh]
+    if len(lds) < 3:
+        return 0
     entries = []
     taken = set()
     for ld in lds:
@@ -746,7 +753,9 @@ def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
             nx0, nx1 = max(0, int(ld[0] - 6 * pg.lh)), ld[0]
         else:
             nx0, nx1 = ld[2], min(pg.W, int(ld[2] + 6 * pg.lh))
-        sub = pg.ink[int(y0):int(y1), nx0:nx1].astype(np.uint8)
+        sub = pg.ink[max(0, int(y0)):int(y1), nx0:nx1].astype(np.uint8)
+        if sub.size == 0:
+            sub = np.zeros((1, 1), np.uint8)
         n_, _, st_, _ = cv2.connectedComponentsWithStats(sub, 8)
         cs = sorted([st_[i] for i in range(1, n_) if st_[i][3] >= 0.4 * pg.lh],
                     key=lambda c: -(c[0] + c[2]) if rtl else c[0])
@@ -759,8 +768,9 @@ def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
                 if gap > 0.8 * pg.lh:
                     break
                 grp.append(c)
-            nb = [nx0 + int(min(c[0] for c in grp)), int(y0) + int(min(c[1] for c in grp)),
-                  nx0 + int(max(c[0] + c[2] for c in grp)), int(y0) + int(max(c[1] + c[3] for c in grp))]
+            oy = max(0, int(y0))
+            nb = [nx0 + int(min(c[0] for c in grp)), oy + int(min(c[1] for c in grp)),
+                  nx0 + int(max(c[0] + c[2] for c in grp)), oy + int(max(c[1] + c[3] for c in grp))]
         title.sort(key=lambda ln: -ln["bbox"][2] if rtl else ln["bbox"][0])
         entries.append({"title": title, "nb": nb, "leader": ld})
     nums = read([e["nb"] for e in entries if e["nb"]], "number") if any(e["nb"] for e in entries) else []
