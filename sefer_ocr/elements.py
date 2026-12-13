@@ -121,7 +121,7 @@ def line_kind(pg: Page, ln: dict) -> str:
     # is lighter overall than the text's
     greyish = pg.ink_gray(ln["bbox"]) > pg.text_ink + 0.12 * (230 - pg.text_ink)
     if conf < 65 and greyish and not narrow and w < 0.4 * (pg.text_box[2] - pg.text_box[0]) and len(toks) <= 3:
-        return "ornament"
+        return "flanked?"   # an ornament only if a letter is found between fleurons
     if conf < 45 or (conf < 65 and short >= 0.6 and len(toks) >= 3):
         return "junk"
     return "text"
@@ -168,6 +168,24 @@ def _letter_runs(pg: Page, b, max_runs: int = 4) -> list[list[int]]:
         if not any(_ov(rb[0], rb[2], o[0], o[2]) > 0 for o in out):
             out.append(rb)
     return out[:max_runs]
+
+
+def _flanked(pg: Page, b, core) -> bool:
+    """A letter between two fleurons: ink on both sides of the letter run,
+    each side at least as wide as the letters are tall, and lighter (or
+    finer) than the letters."""
+    if not core:
+        return False
+    h = core[3] - core[1]
+    sides = [[b[0], b[1], core[0], b[3]], [core[2], b[1], b[2], b[3]]]
+    for sb in sides:
+        sub = pg.ink[sb[1]:sb[3], sb[0]:sb[2]]
+        cols = np.nonzero(sub.any(0))[0]
+        if len(cols) == 0 or cols[-1] - cols[0] < 0.8 * h:
+            return False
+    core_gray = pg.ink_gray(core)
+    flank = min(pg.ink_gray(sb) for sb in sides)
+    return flank > core_gray + 12 or core[2] - core[0] < 0.4 * (b[2] - b[0])
 
 
 def _read_runs(pg: Page, b, read, what: str = "number") -> tuple[str | None, list[int] | None]:
@@ -348,17 +366,26 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
     new_segs: list[dict] = []
     for s in segs:
         for ln in s.get("lines", []):
-            if ln["_kind"] != "ornament":
+            if ln["_kind"] not in ("ornament", "flanked?"):
                 continue
             b = ln["bbox"]
             wide = b[2] - b[0] > 0.45 * (pg.text_box[2] - pg.text_box[0])
             edge = at_edge(b)
             txt, core = _read_runs(pg, b, read, "number" if edge else "letters")
+            flanked = bool(txt) and not txt.isdigit() and _flanked(pg, b, core)
+            if not edge and not wide and not flanked and len(_HEB.findall(ln.get("text") or "")) >= 3:
+                ln["_kind"] = "junk"   # a short line of real (light or worn) text read badly: kept
+                continue
+            if ln["_kind"] == "flanked?":
+                if not flanked:
+                    ln["_kind"] = "junk"
+                    continue
+                ln["_kind"] = "ornament"
             if edge:
                 ei = add("band" if wide else "ornament", b)
                 if txt:
                     new_segs.append({"text": txt, "bbox": core, "role": "pageno", "element": ei, "conf": 90.0})
-            elif txt and not wide and core[2] - core[0] < 0.5 * (b[2] - b[0]):
+            elif flanked and not wide:
                 add("initial", b, text=txt)
             else:
                 add("ornament", b)
@@ -390,6 +417,8 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
             continue
         if h <= 0.35 * pg.lh and w >= 2.5 * pg.lh and sub.mean() > 0.5:
             add("rule", b)
+        elif at_edge(b) and w >= 4 * pg.lh and h <= 4 * pg.lh:
+            add("band", b)   # the strip across the head or foot, whatever its height
         elif h <= 2.2 * pg.lh and w >= 1.5 * pg.lh:
             wide = w > 0.45 * (pg.text_box[2] - pg.text_box[0])
             add("band" if wide and at_edge(b) else "ornament", b)
@@ -454,10 +483,20 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
                 s["role"] = "heading"
     # 4. roles
     for s in segs:
-        if s.get("role") in ("head", "foot") and _page_number(s.get("text", "")) and len(s.get("lines", [])) == 1:
-            s["role"] = "pageno"
+        if s.get("role") in ("head", "foot") and len(s.get("lines", [])) == 1:
+            if _page_number(s.get("text", "")):
+                s["role"] = "pageno"
+            elif s["lines"][0].get("_kind") != "text" or s["lines"][0].get("conf", 0) < 60:
+                # a number read amid an ornament's junk: "438 66ב 5"
+                digits = [t for t in s["text"].split() if re.fullmatch(r"\d{1,4}", t)]
+                if digits and not any(x.get("role") == "pageno" for x in segs):
+                    num = max(digits, key=len)
+                    s["role"], s["text"] = "pageno", num
+                    s["lines"][0]["text"] = num
+                    s["lines"][0]["_kind"] = "text"
         if "box" in s and elements[s["box"]]["type"] == "frame" and s.get("role") in ("", None, "heading"):
             s["role"] = "title"
+    _split_heads(lay, pg, new_segs)
     _footnotes(lay, pg, elements)
     # 5. lines that were decorations leave the text; badly read ones stay
     _drop_lines(lay)
@@ -468,6 +507,9 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
     # 6. page numbers read in bands: segments of their own (one a page:
     #    none when the page already has one)
     if any(s.get("role") == "pageno" for s in lay["segments"]):
+        for n in new_segs:
+            if n.get("split") and n["role"] == "pageno":
+                n["role"] = "head"
         new_segs = [n for n in new_segs if n["role"] != "pageno"]
     nums = [n for n in new_segs if n["role"] == "pageno"]
     if len(nums) > 1:
@@ -690,6 +732,8 @@ def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
         if e["nb"]:
             e["num"] = _page_number(nums[k]) if k < len(nums) else None
             k += 1
+    if sum(1 for e in entries if e["title"] and (e.get("num") or "")) < 3:
+        return 0   # not a contents page (a row of dots or two elsewhere)
     # take the entry lines out of their segments
     for s in lay["segments"]:
         for ln in s["lines"]:
@@ -714,6 +758,47 @@ def contents(lay: dict, pg: Page, read, direction: str = "rtl") -> int:
 
 def _all_dropped(s: dict) -> bool:
     return all(ln.get("_drop") for ln in s.get("lines", []))
+
+
+def _split_heads(lay: dict, pg: Page, new_segs: list[dict]) -> None:
+    """A running head is often two items set apart (the book's title in big
+    type, the section's name small; or the head and the page number), read
+    as one line: split it at a gap of more than a line's height between
+    words, or where the type size changes, into heads of their own."""
+    for s in lay["segments"]:
+        if s.get("role") != "head" or len(s.get("lines", [])) != 1:
+            continue
+        ln = s["lines"][0]
+        wb = ln.get("_wb")
+        toks = ln["text"].split()
+        if not wb or len(wb) != len(toks) or len(toks) < 2:
+            continue
+        order = sorted(range(len(wb)), key=lambda i: wb[i][0])
+        best = None
+        for a, b in zip(order, order[1:]):
+            gap = wb[b][0] - wb[a][2]
+            ha, hb = wb[a][3] - wb[a][1], wb[b][3] - wb[b][1]
+            size_change = max(ha, hb) > 1.35 * min(ha, hb)
+            score = gap / pg.lh + (0.8 if size_change else 0)
+            if (gap > 1.0 * pg.lh or (size_change and gap > 0.4 * pg.lh)) and (best is None or score > best[0]):
+                best = (score, wb[a][2], wb[b][0])
+        if best is None:
+            continue
+        cut = (best[1] + best[2]) / 2
+        left = [i for i in range(len(toks)) if (wb[i][0] + wb[i][2]) / 2 < cut]
+        right = [i for i in range(len(toks)) if i not in left]
+        keep, move = (right, left) if lay.get("direction", "rtl") == "rtl" else (left, right)
+        mb = _union([wb[i] for i in move])
+        mtext = " ".join(toks[i] for i in move)
+        ln["text"] = " ".join(toks[i] for i in keep)
+        ln["bbox"] = _union([wb[i] for i in keep])
+        ln["_wb"] = [wb[i] for i in keep]
+        s["text"], s["bbox"] = ln["text"], ln["bbox"]
+        role = "pageno" if _page_number(mtext) else "head"
+        new_segs.append({"text": mtext, "bbox": mb, "role": role, "split": True, "element": None,
+                         "conf": ln.get("conf", 80.0),
+                         "lines": [{"bbox": mb, "text": mtext, "conf": ln.get("conf", 80.0),
+                                    "height": mb[3] - mb[1], "body": ln.get("body", 0)}]})
 
 
 def _footnotes(lay: dict, pg: Page, elements: list[dict]) -> None:

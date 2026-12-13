@@ -71,18 +71,22 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
     return paths
 
 
-def detect_rotation(img: Path) -> int:
-    """Degrees (clockwise) tesseract says the image must be rotated to be upright."""
+def _osd(img: Path) -> tuple[int, float]:
+    """(degrees clockwise to turn upright, tesseract's confidence)."""
     try:
         o = subprocess.run(["tesseract", str(img), "-", "--psm", "0"],
                            capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
     except subprocess.TimeoutExpired:
-        return 0
+        return 0, 0.0
     m = re.search(r"Rotate: (\d+)", o)
     c = re.search(r"Orientation confidence: ([\d.]+)", o)
-    if not m or (c and float(c.group(1)) < 1.0):
-        return 0
-    return int(m.group(1))
+    return (int(m.group(1)) if m else 0), (float(c.group(1)) if c else 0.0)
+
+
+def detect_rotation(img: Path) -> int:
+    """Degrees (clockwise) tesseract says the image must be rotated to be upright."""
+    rot, conf = _osd(img)
+    return rot if conf >= 1.0 else 0
 
 
 def skew_angle(im: Image.Image, max_deg: float = 4.0) -> float:
@@ -105,7 +109,17 @@ def skew_angle(im: Image.Image, max_deg: float = 4.0) -> float:
 
 def upright(img: Path) -> int:
     """Rotate the image file in place; returns the rotation applied."""
-    rot = detect_rotation(img)
+    rot, conf = _osd(img)
+    if conf < 1.0:
+        rot = 0
+    if conf < 3.0:
+        # unsure (a page of pictures, a photo with little text): read the
+        # middle of the page all four ways and take the way that gives words
+        from .rescan import turned
+        g = np.array(Image.open(img).convert("L"))
+        t = turned(g, [0, 0, g.shape[1], g.shape[0]], hebrew=True)
+        if t:
+            rot = t
     if rot:
         im = Image.open(img)
         im.rotate(-rot, expand=True).save(img)
@@ -531,9 +545,6 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     page_ink = L.binarize(np.array(preprocess.normalize(im)))
     n_marks = marks.apply(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
                           src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction)
-    for sg in segs:
-        for ln in sg["lines"]:
-            ln.pop("_wb", None)
     lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
     elements.analyse(lay, np.array(preprocess.normalize(im).convert("L")), np.array(im.convert("L")),
@@ -541,6 +552,9 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                      else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
                      read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
     segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
+    for sg in segs:
+        for ln in sg["lines"]:
+            ln.pop("_wb", None)
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
