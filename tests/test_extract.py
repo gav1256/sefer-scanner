@@ -22,3 +22,10 @@ def test_extract_synthetic_pages(tmp_path):
     text = " ".join(s["text"] for s in lay["segments"] if s["kind"] == "text")
     assert "Temple courtyard" in text and "priests" in text
     assert (work / "flow.json").exists()
+
+
+def test_submodules_import_by_name():
+    from sefer_ocr import extract, flow, preprocess, rashi, textlayer
+    assert callable(extract.extract) and callable(extract.upright)
+    assert flow.direction_of("Hebrew") == "rtl"
+    assert preprocess and rashi and textlayer

@@ -30,7 +30,7 @@ sefer-ocr extract page_001.jpg page_002.jpg -o work/        # page photos, in re
 
 ```python
 from pathlib import Path
-from sefer_ocr import extract
+from sefer_ocr.extract import extract
 extract([Path("book.pdf")], Path("work"), source="Hebrew", target="English")
 ```
 
