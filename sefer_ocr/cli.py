@@ -26,6 +26,9 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
                    help="model for Hebrew print: rivok (default): Rivok Labs' heb_rivok, much better on "
                         "old print and vowel points (downloaded once, 5.7 MB, CC BY-SA 4.0); "
                         "stock: tesseract's own heb")
+    s.add_argument("--english-ocr", default="tesseract", choices=["tesseract", "google"],
+                   help="google: re-read English lines with Google Cloud Vision (sends page images to Google; "
+                        "needs GOOGLE_VISION_API_KEY; first 1,000 pages a month free)")
     s.add_argument("--no-dewarp", action="store_true", help="extractor 2 without straightening curved lines")
 
 
@@ -44,7 +47,8 @@ def main(argv=None):
     from .extract import extract
     extract(a.inputs, a.work, a.dpi, a.langs, version=a.extractor, dewarp=not a.no_dewarp,
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,
-            target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model)
+            target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
+            english_ocr=a.english_ocr)
 
 
 if __name__ == "__main__":
