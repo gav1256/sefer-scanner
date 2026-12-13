@@ -118,7 +118,10 @@ def fix_word(chars: Word, lex: dict[str, int]) -> str:
         run = chars[i:j]
         w = "".join(c for c, _ in run)
         f0 = lex.get(w, 0)
-        if f0 < MIN_COUNT and len(w) >= 2:
+        # a note number in brackets, (נג): fix_markers() reads it by its place
+        # in the page's sequence
+        marker = j - i <= 3 and ((0 < i and chars[i - 1][0] in BRACKETS) or (j < len(chars) and chars[j][0] in BRACKETS))
+        if f0 < MIN_COUNT and len(w) >= 2 and not marker:
             pos = []
             for k, (c, alts) in enumerate(run):
                 top = alts[0][1] if alts else 100.0
@@ -145,6 +148,104 @@ def fix_word(chars: Word, lex: dict[str, int]) -> str:
                 out[i:j] = list(best[1])
         i = j
     return "".join(out)
+
+
+BRACKETS = "()[]"
+_GEMATRIA = dict(zip("אבגדהוזחטיכלמנסעפצקרשת",
+                     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400]))
+_GEMATRIA.update({"ך": 20, "ם": 40, "ן": 50, "ף": 80, "ץ": 90})
+STEP_REWARD = 2.0   # a marker one more than the one before it
+CHANGE_COST = 0.5   # each letter changed in a marker, plus log(top / its confidence)
+MARKER_ALT_MIN = 1.0
+SKIP_REWARD = 1.0   # two more than the one before (one marker between lost)
+FALL_COST = 1.0     # a number not above the one before
+IGNORE_COST = 0.3   # a marker left out of the sequence
+
+
+def gematria(s: str) -> int | None:
+    """The number written in Hebrew letters (נג = 53, טו = 15), or None
+    when S is not written as a number (letters must fall in value)."""
+    if not s or any(c not in _GEMATRIA for c in s):
+        return None
+    v = [_GEMATRIA[c] for c in s]
+    if v != sorted(v, reverse=True) and s not in ("טו", "טז"):
+        return None
+    return sum(v)
+
+
+def fix_markers(lines: list[list[tuple[float, Word]]]) -> int:
+    """Read note numbers in brackets, (מג) (מד) (מה), by their sequence:
+    DictaRashi reads מ as ס and נ as ג in them often (Dicta 004_p2/p3:
+    (סג) for (מג), (גא) for (נא)), and a lone number has no word to check
+    against. Over the markers of a page, in reading order, choose for each
+    the reading itself or one made from the model's alternatives (one or
+    two letters), so that as many as possible are one more than the
+    number before, against a cost per letter changed (dynamic programming;
+    a bracketed word such as (שם) can sit between two numbers). The chosen
+    letters are written into the lattice in place. Returns markers changed."""
+    marks = []   # (word letters, start, end) of each bracketed number of 1-3 letters
+    for words in lines:
+        for _, chars in words:
+            # a word of 1-3 letters with brackets round it (sometimes
+            # mirrored, or one of them lost): (נג) )נג( נג( (נג.
+            t = "".join(c for c, _ in chars)
+            m = re.fullmatch(r"([()\[\]]?)([א-ת]{1,3})([()\[\]]?)[.:,]?", t)
+            # one bracket is enough only for a short one: a word at the
+            # end of a bracketed phrase, (...מזה), is not a number
+            if m and ((m.group(1) and m.group(3)) or ((m.group(1) or m.group(3)) and len(m.group(2)) <= 2)):
+                marks.append((chars, m.start(2), m.end(2)))
+    if len(marks) < 3:
+        return 0
+    cands = []
+    for chars, a, b in marks:
+        run = chars[a:b]
+        w = "".join(c for c, _ in run)
+        opts = {w: 0.0}
+        # weaker alternatives count here: the sequence is strong evidence
+        # a change costs more the less sure the model was of the letter
+        pos = [(k, [(x, CHANGE_COST + math.log(max(alts[0][1], 1) / max(p, 1)))
+                    for x, p in alts[1:] if _heb(x) and p >= MARKER_ALT_MIN and x != c])
+               for k, (c, alts) in enumerate(run) if alts]
+        pos = [(k, al) for k, al in pos if al]
+        for n in (1, 2):
+            for combo in itertools.combinations(pos, n):
+                for pick in itertools.product(*[al for _, al in combo]):
+                    v = list(w)
+                    for (k, _), (x, _) in zip(combo, pick):
+                        v[k] = x
+                    o, cost = "".join(v), sum(cc for _, cc in pick)
+                    if cost < opts.get(o, 1e9):
+                        opts[o] = cost
+        c = [(o, gematria(o), cost) for o, cost in opts.items() if o == w or gematria(o) is not None]
+        # or leave it as it is and out of the count: a garbled marker (גג
+        # for נ) must not break the sequence round it
+        c.append((w, None, IGNORE_COST))
+        cands.append(c)
+    # state: the last number read -> (score, choices so far)
+    states: dict = {None: (0.0, [])}
+    for opts in cands:
+        new: dict = {}
+        for last, (sc, path) in states.items():
+            for o, v, cost in opts:
+                gain = -cost
+                if v is not None and last is not None:
+                    # one more than the last; one marker lost or misread
+                    # between; a fall (a new list may start, but rarely)
+                    gain += STEP_REWARD if v == last + 1 else SKIP_REWARD if v == last + 2 else \
+                        -FALL_COST if v <= last else 0.0
+                key = v if v is not None else last
+                cand = (sc + gain, path + [o])
+                if key not in new or cand[0] > new[key][0]:
+                    new[key] = cand
+        states = new
+    _, best = max(states.values(), key=lambda x: x[0])
+    changed = 0
+    for (chars, a, b), o in zip(marks, best):
+        if o != "".join(c for c, _ in chars[a:b]):
+            for k, x in enumerate(o):
+                chars[a + k] = (x, [(x, 100.0)])
+            changed += 1
+    return changed
 
 
 def line_text(words: list[tuple[float, Word]], lex: dict[str, int] | None) -> tuple[str, float]:
