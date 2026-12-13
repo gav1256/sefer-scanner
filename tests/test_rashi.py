@@ -37,3 +37,19 @@ def test_square_share_needs_many_long_lines_read_better_as_square():
     assert rashi._square_share(lines, good_sq)
     assert not rashi._square_share(lines, [(long, 95.0)] * 50)
     assert not rashi._square_share(lines[:10], good_sq[:10])
+
+
+def test_lexicon_vote_takes_a_main_stream_whose_rashi_reading_has_more_known_words(monkeypatch):
+    lex = {w: 100 for w in "ואם אמר משיב הרוח בימות החמה אין מחזירין אותו".split()}
+    monkeypatch.setattr("sefer_ocr.lexicon.load", lambda: lex)
+    sq = "ואט אמד משיב הרוח בישות החטה איו מחזירין אותו"
+    dr = "ואם אמר משיב הרוח בימות החמה אין מחזירין אותו"
+    lines = [{"text": sq} for _ in range(10)]
+    todo = [{"stream": "0:0", "lines": lines}]
+    reading = {id(ln): (dr, 80.0) for ln in lines}
+    side = {id(ln): False for ln in lines}
+    forced = rashi._lexicon_vote(todo, {"0:0": 0}, set(), reading, side)
+    assert forced == {id(ln) for ln in lines} and all(side.values())
+    # the same reading both ways: no vote
+    reading = {id(ln): (sq, 80.0) for ln in lines}
+    assert rashi._lexicon_vote(todo, {"0:0": 0}, set(), reading, {id(ln): False for ln in lines}) == set()
