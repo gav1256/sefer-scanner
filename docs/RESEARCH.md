@@ -239,6 +239,22 @@ read with DictaRashi (section 3).
     straight down 4+ lines (flow.cut_at_channels). Rashi lines found 74% ->
     82%, Tosafot 75% -> 82%. Dicta (0.44%), the Messianic Temple eval and
     the synthetic corpus unchanged, its Rashi CER 4.0% -> 3.7%.
+    Round 11 (Fable round 10). The eval now leaves out lines in type under
+    0.75 of the commentary's (Rabbeinu Chananel, Gilyon haShas, Mesoret
+    haShas: not in the reference, but they paraphrase the Gemara and some
+    of their pieces matched it by chance, a third of all "errors"), and
+    scores Bava Batra against the Rashbam. On that eval: round 10 3.87% ->
+    3.10% by line, 1.95% -> 1.47% by chunk; round 11 -> 2.60% / 1.23%.
+    (1) The Talmud rule also catches pages whose Rashi and Tosafot were
+    filed under the main stream (rashi._square_share: 6%+ of long lines
+    read clearly better by the square model; 6-26% on Vilna, 0-3% on
+    Dicta's pages). (2) The two readings of each line are merged word by
+    word (combine.py, a 15-feature logistic model trained on the Vilna
+    pages; held out page by page it gave -0.10 pt, in-sample on Vilna
+    more). Together 1.47% -> 1.29% by chunk. (3) A line tied to the line
+    beside it by a reference printed in the gutter (Torah Or) is cut where
+    the lines above and below show two columns (flow.cut_at_column_edges):
+    -> 1.23%.
   * Verse pieces (extractor 3): a pointed verse is often found as several
     boxes. Boxes on the same or next line and close together are now read
     again as one box, which recovers the words between them: Hebrew verse
