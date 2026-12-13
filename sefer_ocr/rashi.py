@@ -52,6 +52,8 @@ MAIN_SHARE = 0.6    # share of a main stream's lines that must vote Rashi
 SQUARE_MIN_LINES = 40   # long lines a page needs before _square_share() judges it
 SQUARE_SHARE = 0.06
 TALMUD_MIN_LINES = 20   # commentary lines a page needs to count as a Talmud page
+LEX_MIN_WORDS = 60      # words a main stream needs before the word list judges its type
+LEX_MARGIN = 0.05       # ... and the share of known words DictaRashi's reading must gain
 TALMUD_MARGIN = 5       # on such a page DictaRashi's reading wins unless the square one scores this much more
 
 
@@ -288,6 +290,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     square_main = any(n >= 3 and st not in rashi_main for st, (k, n) in votes.items()) or _square_share(lines, got)
     if mode == "auto" and square and square_main and _talmud_page(lines, got, side):
         return _apply_talmud(im, todo, lines, got, dwords, square, tessdata)
+    forced = _lexicon_vote(todo, level, rashi_main, reading, side) if mode == "auto" else set()
     changed = 0
     for ln, (text, conf) in zip(lines, got):
         if not text:
@@ -296,12 +299,48 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
         # in Rashi-script text the model's reading wins unless the old one
         # is clearly better; other main text keeps the `heb` reading, and so
         # does a pointed line (a verse quoted in square type)
-        if mode == "all" or (side[id(ln)] and new + 10 >= old and not _pointed(ln.get("text", ""))):
+        if mode == "all" or id(ln) in forced or (side[id(ln)] and new + 10 >= old and not _pointed(ln.get("text", ""))):
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
             changed += 1
     for sg in todo:
         sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
     return changed
+
+
+def _known_share(texts, lex) -> tuple[float, int]:
+    from . import lexicon
+    ws = [w for t in texts for w in re.findall("[\u05d0-\u05ea]{2,}", t)]
+    return sum(lex.get(w, 0) >= lexicon.MIN_COUNT for w in ws) / max(1, len(ws)), len(ws)
+
+
+def _lexicon_vote(todo: list[dict], level: dict, rashi_main: set, reading: dict, side: dict) -> set:
+    """A second vote for main streams that the score vote left in square
+    type: a stream whose DictaRashi reading has clearly more words of the
+    word list than its square reading is Rashi script (a page of the Levush,
+    1818, whose Rashi type the square model reads into plausible-looking
+    letters: 82% of the words known, against 90% read by DictaRashi).
+    Pointed lines do not vote. Such a stream takes DictaRashi's reading of
+    every unpointed line (line by line the square reading of Rashi type
+    often scores higher). Returns those lines' ids. Not used on Talmud
+    pages (_apply_talmud reads every line with both models)."""
+    from . import lexicon
+    lex = lexicon.load()
+    forced: set = set()
+    if lex is None:
+        return forced
+    streams: dict = {}
+    for sg in todo:
+        if level.get(sg.get("stream"), 0) < 1 and sg.get("stream") not in rashi_main:
+            streams.setdefault(sg.get("stream"), []).extend(
+                ln for ln in sg["lines"] if not _pointed(ln.get("text", "")))
+    for st, lns in streams.items():
+        sq, n = _known_share([ln.get("text", "") for ln in lns], lex)
+        dr, _ = _known_share([reading[id(ln)][0] for ln in lns], lex)
+        if n >= LEX_MIN_WORDS and dr >= sq + LEX_MARGIN:
+            for ln in lns:
+                side[id(ln)] = True
+                forced.add(id(ln))
+    return forced
 
 
 def _apply_talmud(im: Image.Image, todo: list[dict], lines: list[dict], got: list, dwords: list,
