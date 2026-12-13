@@ -33,8 +33,16 @@ SPECS = {
         "sha256": "48119fd81f779b3644103b5726f7e08bedfd33cc7f34fa33e13d8cc13ec56d3e",
         "about": "Hebrew print model (5.7 MB, CC BY-SA 4.0, Rivok Labs)",
     },
+    # tesseract's own Yiddish model (tessdata_best, Apache 2.0): reads the
+    # Yiddish letters and marks (װ ױ ײ, פֿ, אַ) that the Hebrew models miss
+    "yid": {
+        "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/"
+               "e12c65a915945e4c28e237a9b52bc4a8f39a0cec/yid.traineddata",
+        "sha256": "086ec92aea9c7016c74b503c3d24906381e7e57cc3f487f12e1784eb2530ba94",
+        "about": "Yiddish model (3.3 MB, Apache 2.0, tesseract tessdata_best)",
+    },
 }
-HEBREW_MODELS = ("rivok", "stock")
+HEBREW_MODELS = ("rivok", "stock", "yiddish")
 
 
 def ensure(name: str, tessdata: str | Path | None = None) -> Path | None:
@@ -110,11 +118,12 @@ def combined(folders: list[Path | None]) -> Path:
 
 def hebrew_setup(choice: str, tessdata: str | None) -> tuple[str | None, str]:
     """(model folder to pass tesseract, Hebrew model name) for --hebrew-model."""
-    if choice != "rivok":
+    name = {"rivok": "heb_rivok", "yiddish": "yid"}.get(choice)
+    if not name:
         return tessdata, "heb"
-    d = ensure("heb_rivok", tessdata)
+    d = ensure(name, tessdata)
     if d is None:
         return tessdata, "heb"
     if tessdata and Path(tessdata) == d:
-        return tessdata, "heb_rivok"
-    return str(combined([Path(tessdata) if tessdata else None, system_tessdata(), d])), "heb_rivok"
+        return tessdata, name
+    return str(combined([Path(tessdata) if tessdata else None, system_tessdata(), d])), name

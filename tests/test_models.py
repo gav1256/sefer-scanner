@@ -65,3 +65,8 @@ def test_rashi_crop_keeps_a_thin_margin():
     im = Image.new("L", (400, 200), 255)
     c = rashi._crop(im, [10, 100, 390, 140], body=30.0)
     assert c.height <= 40 + 2 * 4 + 1
+
+
+def test_yiddish_choice_uses_the_yid_model(tmp_path):
+    (tmp_path / "yid.traineddata").write_bytes(b"x")
+    assert models.hebrew_setup("yiddish", str(tmp_path)) == (str(tmp_path), "yid")
