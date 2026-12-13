@@ -100,6 +100,7 @@ def main(argv=None):
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--val", type=float, default=0.05)
+    ap.add_argument("--val-dir", help="separate validation set (fonts held out of training): replaces the random split")
     a = ap.parse_args(argv)
     torch.set_num_threads(a.threads)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -117,12 +118,18 @@ def main(argv=None):
     size = X.shape[-1]
     rng = np.random.default_rng(0)
     idx = rng.permutation(len(X))
-    nv = int(len(X) * a.val)
-    vi, ti = idx[:nv], idx[nv:]
+    if a.val_dir:
+        ti = idx
+        XV, YV = np.load(Path(a.val_dir) / "images.npy"), np.load(Path(a.val_dir) / "labels.npy")
+    else:
+        nv = int(len(X) * a.val)
+        vi, ti = idx[:nv], idx[nv:]
+        XV, YV = X[vi], Y[vi]
+    nv = len(XV)
     Xt = torch.from_numpy(X[ti]).to(dev)
     Yt = torch.from_numpy(Y[ti]).to(dev)
-    Xv = torch.from_numpy(X[vi]).to(dev)
-    Yv = torch.from_numpy(Y[vi]).to(dev)
+    Xv = torch.from_numpy(XV).to(dev)
+    Yv = torch.from_numpy(YV).to(dev)
     real = load_real(a.real, classes, size) if a.real else None
     net = Net(len(classes)).to(dev)
     print("params", sum(p.numel() for p in net.parameters()), "train", len(ti), "val", nv, flush=True)
@@ -165,18 +172,30 @@ def main(argv=None):
             rec["real_acc"], rec["real_top3"] = evaluate(torch.from_numpy(real[0]).to(dev), torch.from_numpy(real[1]).to(dev))
         log.append(rec)
         print(json.dumps(rec), flush=True)
+    # temperature on the held-out set, so probabilities are less overconfident
+    net.eval()
+    with torch.no_grad():
+        lv = torch.cat([net(Xv[i:i + 1024].float().unsqueeze(1) / 255).float() for i in range(0, len(Xv), 1024)])
+    best_t, best_nll = 1.0, 1e9
+    for t in np.arange(0.5, 4.01, 0.1):
+        nll = F.cross_entropy(lv / float(t), Yv).item()
+        if nll < best_nll:
+            best_t, best_nll = float(t), nll
+    print("temperature", round(best_t, 2), "val nll", round(best_nll, 4), flush=True)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    net.eval().cpu()
+    net.cpu()
     torch.save(net.state_dict(), out / "initials.pt")
     dummy = torch.zeros(1, 1, size, size)
     torch.onnx.export(net, dummy, str(out / "initials.onnx"), input_names=["image"], output_names=["logits"],
                       dynamic_axes={"image": {0: "n"}, "logits": {0: "n"}}, opset_version=17)
     (out / "classes.json").write_text(json.dumps(classes, ensure_ascii=False), encoding="utf-8")
+    (out / "initials.meta.json").write_text(json.dumps({"classes": classes, "temperature": round(best_t, 2),
+                                                         "size": size}, ensure_ascii=False), encoding="utf-8")
     (out / "train_log.json").write_text(json.dumps(log, indent=1), encoding="utf-8")
     if real is not None and len(real[0]):
         with torch.no_grad():
-            pr = F.softmax(net(torch.from_numpy(real[0]).float().unsqueeze(1) / 255), 1).numpy()
+            pr = F.softmax(net(torch.from_numpy(real[0]).float().unsqueeze(1) / 255) / best_t, 1).numpy()
         rows = []
         for n_, y, p in zip(real[2], real[1], pr):
             top = np.argsort(-p)[:3]

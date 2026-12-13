@@ -39,6 +39,16 @@ SNIPPET_WORDS = ("שמחה היא לנו בגמרא של תורה כאשר זכ�
                  "בנפש אשר נלקטו ונערכו מתוך שיחות לחתנים ולמחותנים בימי שמחתם").split()
 
 
+SERIF = ("FrankRuehl", "FrankRuhl", "David", "Keter", "Shofar", "Stam", "NotoSerifHebrew", "Bellefair",
+         "Tinos", "SuezOne", "BonaNova", "Taamey", "Mekorot", "NotoRashi")
+
+
+def pick_font(rng, fonts):
+    """Square serif book faces six times as often as sans and display faces."""
+    w = [6 if any(k in Path(f).name for k in SERIF) else 1 for f in fonts]
+    return rng.choices(fonts, weights=w)[0]
+
+
 def find_fonts(dirs):
     from fontTools.ttLib import TTFont
     out = []
@@ -56,9 +66,12 @@ def find_fonts(dirs):
 
 
 # ---------------------------------------------------------------- grounds
-def floral(rng, w, h, density):
+def floral(rng, w, h, density, scale=1.0):
     """A woodcut-like floral ground: vines, leaves, spirals and dots in
-    black on white."""
+    black on white. scale < 1 gives finer work."""
+    if scale != 1.0:
+        g = floral(rng, int(w / scale), int(h / scale), density)
+        return np.asarray(Image.fromarray(g).resize((w, h), Image.BILINEAR))
     im = Image.new("L", (w, h), 255)
     d = ImageDraw.Draw(im)
     n = int(density * w * h / 220)
@@ -139,10 +152,10 @@ def lattice(rng, w, h):
 def woodcut(rng, w, h):
     """Dense floral ground as in printers' woodcut initials: about half
     black, blobby (blurred and thresholded)."""
-    g = floral(rng, w, h, rng.uniform(1.8, 3.5))
-    im = Image.fromarray(g).filter(ImageFilter.GaussianBlur(rng.uniform(0.6, 2.0)))
+    g = floral(rng, w, h, rng.uniform(1.8, 3.5), scale=rng.choice([1.0, 0.7, 0.5]))
+    im = Image.fromarray(g).filter(ImageFilter.GaussianBlur(rng.uniform(0.4, 1.2)))
     a = np.asarray(im)
-    return np.where(a < rng.uniform(140, 200), 0, 255).astype(np.uint8)
+    return np.where(a < rng.uniform(110, 165), 0, 255).astype(np.uint8)
 
 
 def ground(rng, w, h, dense=False):
@@ -163,40 +176,49 @@ def ground(rng, w, h, dense=False):
 # ---------------------------------------------------------------- letter
 def letter_mask(rng, ch, font_path, box):
     """Mask (bool, CANVAS x CANVAS) of one letter (or a Yiddish double
-    letter) filling about `box` of the canvas, centred."""
-    size = int(CANVAS * box)
+    letter) set at a font size where a full-height letter fills about `box`
+    of the canvas. Letters keep their own height and baseline (a י is small
+    and high, a ק or ל reaches below or above), as in a real drop cap; the
+    position is jittered, more often upward (ornament below the letter)."""
     try:
-        f = ImageFont.truetype(font_path, size)
+        f = ImageFont.truetype(font_path, 100)
     except OSError:
         return None
+    # scale from the font's own ב (a full-height letter, no ascender/descender)
+    bb = f.getbbox("ב", anchor="ls")
+    ref = max(1, bb[3] - bb[1])
+    size = max(8, int(100 * CANVAS * box * 0.75 / ref))
+    f = ImageFont.truetype(font_path, size)
     im = Image.new("L", (CANVAS * 2, CANVAS * 2), 0)
     d = ImageDraw.Draw(im)
+    bx, by = CANVAS, CANVAS
     if ch in ("װ", "ײ"):
         base = "ו" if ch == "װ" else "י"
         w1 = f.getlength(base)
-        x = CANVAS - w1
-        d.text((x, CANVAS), base, font=f, fill=255, anchor="ls")
-        d.text((x + w1 * rng.uniform(0.85, 1.05), CANVAS), base, font=f, fill=255, anchor="ls")
+        d.text((bx - w1, by), base, font=f, fill=255, anchor="ls")
+        d.text((bx - w1 + w1 * rng.uniform(0.85, 1.05), by), base, font=f, fill=255, anchor="ls")
     else:
-        d.text((CANVAS, CANVAS), ch, font=f, fill=255, anchor="ms")
+        d.text((bx, by), ch, font=f, fill=255, anchor="ms")
+    if rng.random() < 0.3:      # heavier strokes (woodcut and old type)
+        im = im.filter(ImageFilter.MaxFilter(3 if size < 150 else 5))
     a = np.array(im) > 127
     ys, xs = np.nonzero(a)
     if len(ys) < 20:
         return None
-    a = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-    hh, ww = a.shape
-    target = CANVAS * box
-    s = target / max(hh, ww * 0.9)
-    s *= rng.uniform(0.85, 1.05)
-    nh, nw = max(4, int(hh * s)), max(4, int(ww * s))
-    a = np.array(Image.fromarray(a.astype(np.uint8) * 255).resize((nw, nh), Image.BILINEAR)) > 127
-    if nh >= CANVAS or nw >= CANVAS:
-        return None
+    # the box a full-height letter would occupy, around the baseline
+    full = CANVAS * box * 0.75
+    cx = (xs.min() + xs.max()) / 2
+    top = by - full
+    shift_y = int(CANVAS / 2 - (top + full / 2) + rng.gauss(-0.06, 0.08) * CANVAS)
+    shift_x = int(CANVAS / 2 - cx + rng.gauss(0, 0.06) * CANVAS)
+    ys2, xs2 = ys + shift_y, xs + shift_x
+    if ys2.min() < 0 or xs2.min() < 0 or ys2.max() >= CANVAS or xs2.max() >= CANVAS:
+        keep = (ys2 >= 0) & (xs2 >= 0) & (ys2 < CANVAS) & (xs2 < CANVAS)
+        if keep.mean() < 0.97:
+            return None
+        ys2, xs2 = ys2[keep], xs2[keep]
     out = np.zeros((CANVAS, CANVAS), bool)
-    y0 = (CANVAS - nh) // 2 + rng.randint(-6, 6)
-    x0 = (CANVAS - nw) // 2 + rng.randint(-6, 6)
-    y0, x0 = min(max(0, y0), CANVAS - nh), min(max(0, x0), CANVAS - nw)
-    out[y0:y0 + nh, x0:x0 + nw] = a
+    out[ys2, xs2] = True
     return out
 
 
@@ -258,7 +280,7 @@ def render(rng, cls, fonts):
     else:
         m = None
         for _ in range(4):
-            m = letter_mask(rng, ch, rng.choice(fonts), box)
+            m = letter_mask(rng, ch, pick_font(rng, fonts), box)
             if m is not None:
                 break
         if m is None:
@@ -269,7 +291,7 @@ def render(rng, cls, fonts):
         bg[:] = 255
     a = bg.copy()
     if style == "halo":
-        a[dilate(m, rng.randint(3, 9))] = 255
+        a[dilate(m, rng.choice([2, 3, 4, 5, 7, 9]))] = 255
         a[m] = 0
     elif style == "inverse":
         a[:] = rng.randint(0, 70)
@@ -354,8 +376,8 @@ def degrade(rng, a, size):
         im = im.crop((-pad, -pad, CANVAS + pad, CANVAS + pad))
     # aspect: drop-cap boxes are often taller than wide
     w, h = im.size
-    if rng.random() < 0.5:
-        im = im.resize((int(w * rng.uniform(0.75, 1.0)), h), Image.BILINEAR)
+    if rng.random() < 0.7:
+        im = im.resize((int(w * rng.uniform(0.65, 1.0)), h), Image.BILINEAR)
     im = im.rotate(rng.uniform(-3, 3), resample=Image.BILINEAR, fillcolor=255, expand=False)
     # print resolution: drop caps are 40-130 px high in a phone scan
     lo = rng.randint(36, 120)
@@ -377,6 +399,10 @@ def degrade(rng, a, size):
     gx = np.linspace(-1, 1, arr.shape[1])[None, :] * rng.uniform(-20, 20)
     arr = arr + gy + gx + rng.gauss(0, 1) * np.random.default_rng(rng.randint(0, 1 << 30)).normal(0, rng.uniform(0, 12), arr.shape)
     im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    if lo >= 50 and rng.random() < 0.3:      # nearly binarised (high-contrast phone scans)
+        t = np.asarray(im).astype(np.float32)
+        thr = (t.min() + t.max()) / 2
+        im = Image.fromarray(np.where(t < thr, rng.randint(0, 60), rng.randint(200, 255)).astype(np.uint8))
     if rng.random() < 0.5:
         import io
         b = io.BytesIO()
@@ -407,7 +433,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--fonts", nargs="*", default=None)
     ap.add_argument("--hold-out-fonts", type=float, default=0.0,
-                    help="share of fonts kept out (written to OUT/heldout_fonts.json)")
+                    help="share of font families kept out (written to OUT/heldout_fonts.json)")
+    ap.add_argument("--only-families", help="JSON list of font families to use (a held-out validation set)")
     a = ap.parse_args(argv)
     here = Path(__file__).parent
     dirs = a.fonts or ["/usr/share/fonts/truetype/culmus", "/usr/share/fonts/truetype/noto", str(here / "fonts")]
@@ -416,9 +443,13 @@ def main(argv=None):
         sys.exit("no Hebrew fonts found")
     rng = random.Random(a.seed)
     np.random.seed(a.seed)
+    fam = lambda f: Path(f).stem.split("-")[0].split("[")[0]  # noqa: E731
+    if a.only_families:
+        keep = set(json.loads(Path(a.only_families).read_text(encoding="utf-8")))
+        fonts = [f for f in fonts if fam(f) in keep]
     if a.hold_out_fonts:
         fams = sorted({Path(f).stem.split("-")[0].split("[")[0] for f in fonts})
-        rng.shuffle(fams)
+        random.Random(0).shuffle(fams)
         held = set(fams[:max(1, int(len(fams) * a.hold_out_fonts))])
         fonts = [f for f in fonts if Path(f).stem.split("-")[0].split("[")[0] not in held]
     out = Path(a.out)
