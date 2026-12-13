@@ -353,7 +353,9 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
     only, with vowel points removed: much better text for pointed verses."""
     x0, y0, x1, y1 = seg["bbox"]
     pad = max(6, int(0.3 * min(l["height"] for l in seg["lines"])))
-    crop = preprocess.strip_points(im.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)))
+    crop = im.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad))
+    if lang != "eng":
+        crop = preprocess.strip_points(crop)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "k.png"
         crop.save(p)
@@ -363,7 +365,8 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
         except subprocess.TimeoutExpired:
             return None
     out = re.sub(r"[ \t]+", " ", out).strip()
-    return out if len(HEB.findall(out)) >= len(HEB.findall(seg["text"])) * 0.8 else None
+    letters = LAT if lang == "eng" else HEB
+    return out if len(letters.findall(out)) >= len(letters.findall(seg["text"])) * 0.8 else None
 
 
 def analyse_v2(img: Path, langs: str = "eng+heb", gutter: int | None = None,
@@ -565,8 +568,16 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
     else:
         # a page read again with the tuned model is already turned and straightened
         info = adapted or prepare(img, dewarp=dewarp)
-        # kept target-script text is re-read only when that script is Hebrew
-        kl = keep_lang if flow.script_of(target) is flow.SCRIPTS["rtl_hebrew"] else ""
+        # kept target-script text is re-read in that script: Hebrew with the
+        # Hebrew model; English in a Hebrew book (a letter, an approbation,
+        # an English title page) with the English one, as the page itself
+        # was read with the Hebrew model only
+        kl = ""
+        if flow.script_of(target) is flow.SCRIPTS["rtl_hebrew"]:
+            kl = keep_lang
+        elif (flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"] and langs == "eng+heb"
+              and flow.script_of(target) is flow.SCRIPTS.get("latin")):
+            kl = "eng"
         data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
                           keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
         data["curl"] = info["curl"]
