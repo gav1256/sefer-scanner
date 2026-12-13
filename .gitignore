@@ -1,12 +1,12 @@
-# Xcode
+__pycache__/
+*.egg-info/
 build/
-DerivedData/
-*.xcuserstate
-xcuserdata/
-*.xcarchive
-*.ipa
+dist/
+.venv/
+.pytest_cache/
 .DS_Store
-# signing secrets never go in the repo
-*.p8
-*.p12
-*.mobileprovision
+# book scans, page images and OCR output never go in this public repo
+work/
+*.pdf
+*.png
+*.jpg

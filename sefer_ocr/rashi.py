@@ -1,0 +1,209 @@
+"""Rashi-script OCR with Dicta's DictaRashi model.
+
+Stock tesseract (`heb`) misreads Rashi script, the semi-cursive type used
+for Rashi, Tosafot and most commentaries round the Gemara and in seforim.
+DictaRashi (Dicta, the Israel Center for Text Analysis, 2026) is a tesseract
+LSTM model fine-tuned from `heb` on 1.34 million corrected lines from 118
+books. On its 1,120-line test set it has 0.62% character error, against
+2.99% for the best other public tesseract model and 2.70% for the best
+frontier LLM (https://github.com/Dicta-Israel-Center-for-Text-Analysis/dicta_ocr,
+https://arxiv.org/abs/2611.29760). It runs on the CPU with tesseract 5;
+no GPU is needed.
+
+The model is licensed CC BY-NC 4.0 (non-commercial; Dicta gives free
+commercial licences to small businesses on request), so it is not shipped
+in this repository: ensure_model() downloads it once, from a pinned commit,
+checks its SHA-256 and keeps it in the user's cache folder.
+
+Use: lines of commentary streams (and, with mode 'all', every Hebrew line)
+are cropped from the page and read again one line at a time (--psm 13, as
+Dicta evaluated it). All lines of a page go to ONE tesseract process through
+a list file, so a full daf takes seconds. In 'auto' mode the new reading
+replaces the old one only when tesseract is more sure of it, so lines in
+square type keep the `heb` reading (see score()).
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from PIL import Image
+
+MODEL = "DictaRashi"
+COMMIT = "fc3b92ca07a8703b2726a63600afc71d8ba2525d"
+URL = (f"https://raw.githubusercontent.com/Dicta-Israel-Center-for-Text-Analysis/dicta_ocr/"
+       f"{COMMIT}/models/{MODEL}.traineddata")
+SHA256 = "2ae365e2e434fe91ec71180a13fa29cb2922abd01c651870afe704397eba5e7a"
+MODES = ("auto", "all", "off")
+
+
+def cache_dir() -> Path:
+    """Where downloaded models are kept: SEFER_OCR_CACHE (or the older
+    PRESERVED_TRANSLATIONS_CACHE), else %LOCALAPPDATA% on Windows,
+    ~/Library/Caches on macOS, $XDG_CACHE_HOME or ~/.cache elsewhere."""
+    env = os.environ.get("SEFER_OCR_CACHE") or os.environ.get("PRESERVED_TRANSLATIONS_CACHE")
+    if env:
+        base = Path(env)
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "SeferOCR"
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Caches" / "SeferOCR"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "sefer-ocr"
+    return base / "tessdata"
+
+
+def _sha(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ensure_model(tessdata: str | Path | None = None) -> Path:
+    """The folder holding DictaRashi.traineddata. A copy already in
+    `tessdata` (e.g. --tessdata-dir) is used as it is; otherwise the model is
+    downloaded once into cache_dir() and checked against its SHA-256."""
+    if tessdata and (Path(tessdata) / f"{MODEL}.traineddata").exists():
+        return Path(tessdata)
+    d = cache_dir()
+    f = d / f"{MODEL}.traineddata"
+    if f.exists() and _sha(f) == SHA256:
+        return d
+    d.mkdir(parents=True, exist_ok=True)
+    print(f"downloading the {MODEL} Rashi-script model (3 MB, CC BY-NC 4.0, Dicta) to {d}", flush=True)
+    tmp = f.with_suffix(".part")
+    with urllib.request.urlopen(URL, timeout=120) as r, open(tmp, "wb") as out:
+        while chunk := r.read(1 << 20):
+            out.write(chunk)
+    got = _sha(tmp)
+    if got != SHA256:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"{MODEL} download is corrupt (sha256 {got}, expected {SHA256})")
+    tmp.replace(f)
+    return d
+
+
+def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
+    """A line with a margin of white round it, scaled up so letter bodies are
+    about 30 px high (photos of a whole daf give Rashi letters of 10-20 px,
+    well under the 300 dpi scans the model was trained on)."""
+    x0, y0, x1, y1 = bbox
+    h = max(1, y1 - y0)
+    pad = max(4, int(0.25 * h))
+    c = im.crop((max(0, x0 - pad), max(0, y0 - pad), min(im.width, x1 + pad), min(im.height, y1 + pad))).convert("L")
+    scale = min(4.0, max(1.0, 30.0 / max(body or h * 0.6, 1)))
+    if scale > 1.05:
+        c = c.resize((round(c.width * scale), round(c.height * scale)), Image.LANCZOS)
+    return c
+
+
+def read_lines(im: Image.Image, lines: list[dict], model_dir: Path, workers: int | None = None) -> list[tuple[str, float]]:
+    """(text, mean word confidence) for each line dict (bbox, body) of the
+    page image, read with DictaRashi one line at a time."""
+    if not lines:
+        return []
+    workers = workers or max(1, min(4, (os.cpu_count() or 2)))
+    with tempfile.TemporaryDirectory() as d:
+        paths = []
+        for i, ln in enumerate(lines):
+            p = Path(d) / f"l{i:05d}.png"
+            _crop(im, ln["bbox"], ln.get("body", 0)).save(p)
+            paths.append(p)
+        chunks = [list(range(k, len(paths), workers)) for k in range(workers)]
+        chunks = [c for c in chunks if c]
+        res: dict[int, tuple[str, float]] = {}
+
+        def run(ci: int, idx: list[int]):
+            lst = Path(d) / f"list{ci}.txt"
+            lst.write_text("\n".join(str(paths[i]) for i in idx) + "\n")
+            env = dict(os.environ, OMP_THREAD_LIMIT="1")
+            out = subprocess.run(["tesseract", str(lst), "-", "--psm", "13", "--tessdata-dir", str(model_dir),
+                                  "-l", MODEL, "-c", "tessedit_create_tsv=1", "-c", "tessedit_create_txt=0"], capture_output=True, text=True, env=env, timeout=1800).stdout
+            words: dict[int, list] = {}
+            for r in csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE):
+                t = (r.get("text") or "").strip()
+                if r.get("level") == "5" and t:
+                    words.setdefault(int(r["page_num"]) - 1, []).append((t, float(r["conf"])))
+            for k, i in enumerate(idx):
+                ws = words.get(k, [])
+                res[i] = (" ".join(w for w, _ in ws), sum(c for _, c in ws) / len(ws) if ws else 0.0)
+
+        with ThreadPoolExecutor(len(chunks)) as ex:
+            list(ex.map(lambda a: run(*a), enumerate(chunks)))
+    return [res[i] for i in range(len(lines))]
+
+
+_PLAIN = re.compile(r"[\u05d0-\u05ea'\"\u05f3\u05f4.,:;()\[\]\-]")
+
+
+def score(text: str, conf: float) -> float:
+    """How much to trust a reading of a line of Hebrew: tesseract's
+    confidence, cut down by the share of characters that cannot be in a
+    line of Rashi (digits, Latin, '₪'...): `heb` reads Rashi-script
+    aleph and shin as '6' and '5' and is often sure of it."""
+    ch = [c for c in text if not c.isspace()]
+    if not ch:
+        return 0.0
+    junk = sum(1 for c in ch if not _PLAIN.match(c)) / len(ch)
+    return conf * max(0.0, 1 - 3 * junk)
+
+
+def fix_mirrored_brackets(text: str) -> str:
+    """Tesseract sometimes returns the brackets of a right-to-left line
+    mirrored, ')יומא דף ב(' for '(יומא דף ב)'. Mirror them only when the
+    brackets then balance better (the same rule as the ShuirimTranslator
+    extractor)."""
+    def bad(t: str) -> int:
+        v = depth = 0
+        for ch in t:
+            if ch in "([":
+                depth += 1
+            elif ch in ")]":
+                if depth == 0:
+                    v += 1
+                else:
+                    depth -= 1
+        return v + depth
+    swapped = text.translate(str.maketrans("()[]", ")(]["))
+    return swapped if bad(swapped) < bad(text) else text
+
+
+def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str = "auto",
+          tessdata: str | Path | None = None) -> int:
+    """Re-read lines with DictaRashi and update the segments' line and
+    segment texts in place. mode 'auto': lines of commentary streams (any
+    stream below the main text: Rashi, Tosafot, margin notes), taken unless
+    the old reading scores clearly better (score()); 'all': every line of
+    every source-text segment, always taken. Returns the lines changed."""
+    if mode == "off":
+        return 0
+    level = {st["id"]: st["level"] for st in streams}
+    todo = [sg for sg in segments if sg["kind"] == "text" and sg.get("lines")
+            and (mode == "all" or level.get(sg.get("stream"), 0) >= 1)]
+    lines = [ln for sg in todo for ln in sg["lines"]]
+    if not lines:
+        return 0
+    got = read_lines(im, lines, ensure_model(tessdata))
+    changed = 0
+    for ln, (text, conf) in zip(lines, got):
+        if not text:
+            continue
+        # the model is made for this script: its reading wins unless the
+        # old one is clearly better
+        if mode == "all" or score(text, conf) + 10 >= score(ln.get("text", ""), ln.get("conf", 0)):
+            ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
+            changed += 1
+    for sg in todo:
+        sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+    return changed
