@@ -265,6 +265,8 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
 
 
 SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
+SQUARE_TWO_WAY_WORDS = 5000   # words read before a pair is trusted both ways ...
+SQUARE_TWO_WAY_RATE = 0.004   # ... each way fixing this share of the letter
 # square letters that differ by a small stroke, which a worn face or a
 # blurred scan loses or adds; other pairs that "fix" words are chance
 # (a modern book's words the word list does not know)
@@ -303,8 +305,15 @@ def fix_square(layouts: list[Path]) -> int:
     # a pair learned both ways (ר->ד and ד->ר) is the word list's own
     # spelling noise, not a worn letter: the swap would turn known
     # abbreviations and names into other words (הרבש"ע -> הדבש"ע)
+    # ... unless both ways are frequent in a book long enough to tell: a worn
+    # face that swaps ד and ר (or ב and כ) both ways all through (Krakow 1580)
+    rate = {(a, b): r for a, al in learned.items() for b, r in al}
+
+    def two_way_ok(a, b):
+        return (sum(words.values()) >= SQUARE_TWO_WAY_WORDS and rate[(a, b)] >= SQUARE_TWO_WAY_RATE
+                and rate[(b, a)] >= SQUARE_TWO_WAY_RATE)
     pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE
-                                      and (b, a) not in both])
+                                      and ((b, a) not in both or two_way_ok(a, b))])
                                  for a, al in learned.items()) if al}
     if not pairs:
         return 0
