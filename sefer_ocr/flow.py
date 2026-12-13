@@ -745,6 +745,58 @@ def cut_at_channels(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: f
     return out
 
 
+def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[list[int]]:
+    """Cut a line where the lines above AND below it stand in two columns:
+    three or more of them end at one x and three or more start a little
+    further on, and none runs across the white between. The line was read
+    across that white because something small fills it: on a Talmud page
+    the Torah Or references (במדבר ו) printed in the gutter beside a Gemara
+    line tie it to the Rashi line beside it. What sits in the gutter
+    becomes a piece of its own."""
+    out = []
+    for p in boxes:
+        x0, y0, x1, y1 = p
+        if x1 - x0 < 6 * xh:
+            out.append(p)
+            continue
+        cy = (y0 + y1) / 2
+        near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 4 * pitch
+                and min(o[2], x1) - max(o[0], x0) > 0]
+        ends = [o[2] for o in near if x0 + 3 * xh < o[2] < x1 - 3 * xh]
+        cuts = []
+        for r in sorted(set(ends)):
+            if cuts and r < cuts[-1][1]:
+                continue
+            at_r = [o for o in near if abs(o[2] - r) <= 0.5 * xh]
+            starts = [o[0] for o in near if r + 0.4 * xh <= o[0] <= r + 4 * xh]
+            if len(at_r) < 3 or len(starts) < 3:
+                continue
+            l = int(np.median(starts))
+            at_l = [o for o in near if abs(o[0] - l) <= 0.5 * xh]
+            if len(at_l) < 3 or l - r < 0.4 * xh:
+                continue
+            ab = [o for o in at_r + at_l if (o[1] + o[3]) / 2 < cy]
+            if len(ab) < 2 or len(at_r) + len(at_l) - len(ab) < 2:
+                continue   # (the columns on one side only: a heading over them)
+            if any(o[0] < r - xh and o[2] > l + xh for o in near):
+                continue   # a line nearby runs through: not a gutter
+            cuts.append((int(r) + 1, int(l) - 1))
+        if not cuts:
+            out.append(p)
+            continue
+        edges = [x0] + [c for g in cuts for c in g] + [x1]
+        pieces = list(zip(edges[::2], edges[1::2])) + list(cuts)
+        for q0, q1 in pieces:
+            if q1 <= q0:
+                continue
+            sub = ink[y0:y1, q0:q1]
+            c = np.nonzero(sub.any(0))[0]
+            rws = np.nonzero(sub.any(1))[0]
+            if len(c):
+                out.append([q0 + int(c[0]), y0 + int(rws[0]), q0 + int(c[-1]) + 1, y0 + int(rws[-1]) + 1])
+    return out
+
+
 def clean_ink(ink: np.ndarray, gray: np.ndarray) -> np.ndarray:
     """Drop what the threshold found that is not print: faint marks (the
     edge of the paper, the shadow of the next page, show-through) and long
@@ -824,6 +876,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     boxes = join_pieces(boxes, pitch, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
     boxes = cut_at_channels(boxes, ink, pitch, xh)
+    boxes = cut_at_column_edges(boxes, ink, pitch, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
