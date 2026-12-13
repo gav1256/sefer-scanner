@@ -77,6 +77,8 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
 * every image's page number under `page_numbers`, marked `assumed` where it
   was not read on the page but counted from the pages around it (a chapter
   title page, a number cut off at the foot), for the person to double-check.
+  A number the person types goes in `work/page_numbers.json` (`{"p012": 203}`,
+  or `"p012:1"` for the second page of a spread) and is used as read (`typed`).
 
 The page number is also read on its own at the foot (or head) centre of the
 page, with its frame, oval or lace border taken away, so a number the page's
