@@ -56,8 +56,10 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/extract.py` | the extractors (1, 2, 3 = default), tesseract runs, `extract()` and `write_links()` |
 | `sefer_ocr/flow.py` | lines, columns and gutters, streams (Talmud: Gemara, Rashi, Tosafot, margin notes), reading order in either direction, paragraph breaks, page-to-page links |
 | `sefer_ocr/layout.py` | low-level line and block geometry |
-| `sefer_ocr/rashi.py` | re-reads Rashi-script commentary with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
+| `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
+| `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
+| `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
 | `tools/eval_ocr.py` | scores the extractor against hand-checked reference text (a manifest you keep outside this repo) |
 | `tools/layout_corpus/` | builds a 68-page sefer test corpus from Sefaria text with exact ground truth, and scores lines, streams, order, paragraphs, links, roles and OCR on it |
 
