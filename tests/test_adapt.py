@@ -76,3 +76,21 @@ def test_fix_square_leaves_abbreviations_and_two_way_pairs(tmp_path, monkeypatch
     adapt.fix_square([lp])
     out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"][0]["text"].split()
     assert out == ["רבר", "אמד", "מן", "ואומר", "הרבש\"ע"]
+
+
+def test_fix_split_chet_reads_two_zayins_as_chet(tmp_path, monkeypatch):
+    import json
+    from sefer_ocr import adapt, lexicon
+    lex = {w: 1000 for w in ("חכמה", "חילא", "רוחא", "רוח", "משח", "מוחין", "פתח", "ברחמי", "דא", "תא")}
+    monkeypatch.setattr(lexicon, "load", lambda: lex)
+    lines = ["זזכמה דא זזילא", "רוזזא תא רוזז", "משזז מוֹזוִין פתזו", "ברוזמי דא"]
+    lay = {"extractor": 3, "segments": [{"text": "", "lines": [{"text": t} for t in lines]}]}
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    assert adapt.fix_split_chet([lp]) == 4
+    got = [ln["text"] for ln in json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"]]
+    assert got == ["חכמה דא חילא", "רוחא תא רוח", "משח מוֹחִין פתח", "ברחמי דא"]
+    # a book without the two-zayin face (Yiddish אזוי, a name) is left alone
+    lay["segments"][0]["lines"] = [{"text": t} for t in ("אזוי פוז", "זומ מוז")]
+    lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    assert adapt.fix_split_chet([lp]) == 0
