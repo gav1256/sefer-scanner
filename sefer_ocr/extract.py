@@ -55,15 +55,49 @@ HEB = re.compile(r"[֐-׿]")
 LAT = re.compile(r"[A-Za-z]")
 
 
-def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = None) -> list[Path]:
+MAX_SCAN_DPI = 450
+
+
+def scan_dpi(page, dpi: int) -> int:
+    """The resolution to render a PDF page at. A page that is one scanned
+    image (HebrewBooks, archive scans: often 300-600 ppi, bitonal) is
+    rendered at the image's own resolution, so no pixel is resampled and
+    small type keeps its detail; at most MAX_SCAN_DPI (a 600 ppi scan is
+    halved exactly). Scans coarser than `dpi` (phone photos saved as PDF)
+    are still rendered at `dpi`, as before."""
+    try:
+        infos = page.get_image_info()
+    except Exception:
+        return dpi
+    area = abs(page.rect)
+    if not infos or area <= 0:
+        return dpi
+    big = max(infos, key=lambda x: abs(pymupdf.Rect(x["bbox"])))
+    box = pymupdf.Rect(big["bbox"])
+    if abs(box & page.rect) < 0.6 * area or box.width <= 0:
+        return dpi
+    native = big["width"] / (box.width / 72)
+    if native <= dpi * 1.1:
+        return dpi
+    k = 1
+    while native / k > MAX_SCAN_DPI:
+        k += 1
+    return max(dpi, int(round(native / k)))
+
+
+def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = None,
+               pages: set[int] | None = None) -> list[Path]:
+    """One PNG per page (or per page in `pages`, counted from 1)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     prefix = prefix or re.sub(r"\W+", "_", pdf.stem.strip()).strip("_").lower()
     paths = []
     with pymupdf.open(pdf) as doc:
         for i, page in enumerate(doc, 1):
+            if pages and i not in pages:
+                continue
             p = out_dir / f"{prefix}_{i:03d}.png"
             if not p.exists():
-                page.get_pixmap(dpi=dpi).save(p)
+                page.get_pixmap(dpi=scan_dpi(page, dpi)).save(p)
             paths.append(p)
     return paths
 
