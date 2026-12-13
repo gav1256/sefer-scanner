@@ -93,7 +93,7 @@ def ensure_model(tessdata: str | Path | None = None) -> Path:
         return d
     d.mkdir(parents=True, exist_ok=True)
     print(f"downloading the {MODEL} Rashi-script model (3 MB, CC BY-NC 4.0, Dicta) to {d}", flush=True)
-    tmp = f.with_suffix(".part")
+    tmp = f.with_suffix(f".{os.getpid()}.part")
     with urllib.request.urlopen(URL, timeout=120) as r, open(tmp, "wb") as out:
         while chunk := r.read(1 << 20):
             out.write(chunk)
