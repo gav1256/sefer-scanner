@@ -173,6 +173,24 @@ def _split_tall(ink: np.ndarray, box, pitch: float) -> list[list[int]]:
     return out
 
 
+def _absorb_inside(boxes: list[list[int]]) -> list[list[int]]:
+    """A piece left on its own inside a line's box (a word whose ascender
+    or descender reached into the line beside it, so it never joined its
+    own) would be read twice: once in the line's crop, once on its own.
+    Fold it into the line whose row it shares."""
+    boxes = sorted((list(b) for b in boxes), key=lambda b: b[0] - b[2])  # widest first
+    out: list[list[int]] = []
+    for b in boxes:
+        h = b[3] - b[1]
+        home = next((o for o in out if o[0] <= b[0] and b[2] <= o[2]
+                     and min(o[3], b[3]) - max(o[1], b[1]) >= 0.6 * min(h, o[3] - o[1])), None)
+        if home is None:
+            out.append(b)
+        else:
+            home[1], home[3] = min(home[1], b[1]), max(home[3], b[3])
+    return out
+
+
 def _split_gaps(ink: np.ndarray, box, gap: int) -> list[list[int]]:
     """Cut a box at every run of empty columns wider than gap."""
     x0, y0, x1, y1 = box
@@ -677,6 +695,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     boxes = [b for b in boxes if b[2] - b[0] >= 1.2 * xh and b[3] - b[1] < 4 * pitch]
     boxes = join_pieces(boxes, pitch, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
+    boxes = _absorb_inside(boxes)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
     lines.sort(key=lambda l: (l.bbox[1], l.bbox[0]))
     return lines, rules, xh
