@@ -607,3 +607,15 @@ def test_a_pointed_verse_is_not_scored_as_junk_and_stays_square_type():
     assert rashi._pointed(verse)
     # a stray mark or two on an unpointed Rashi line does not count
     assert not rashi._pointed("ויש לדקדק בהנך תלת בבי חלוקות דנקיט ְ ָ ִ")
+
+
+def test_a_piece_reaching_past_a_line_or_holding_its_first_word_is_folded_in():
+    # Dicta 004_p2: a piece 2 px past the line's end; 002_p6: a piece with
+    # the line's first word, which the line's box lost
+    line = [101, 1626, 755, 1657]
+    assert flow._absorb_inside([line, [588, 1627, 757, 1656]]) == [[101, 1626, 757, 1657]]
+    line = [878, 1678, 1553, 1723]
+    assert flow._absorb_inside([line, [1505, 1679, 1616, 1715]]) == [[878, 1678, 1616, 1723]]
+    # a line of the next column in the same row stays apart
+    other = [92, 1679, 838, 1726]
+    assert sorted(flow._absorb_inside([line, other])) == [other, line]
