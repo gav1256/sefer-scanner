@@ -802,7 +802,7 @@ def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, x
     return out
 
 
-def clean_ink(ink: np.ndarray, gray: np.ndarray) -> np.ndarray:
+def clean_ink(ink: np.ndarray, gray: np.ndarray, vrules: list | None = None) -> np.ndarray:
     """Drop what the threshold found that is not print: faint marks (the
     edge of the paper, the shadow of the next page, show-through) and long
     thin upright strokes (page edges, column rules), which would otherwise
@@ -823,11 +823,42 @@ def clean_ink(ink: np.ndarray, gray: np.ndarray) -> np.ndarray:
     keep[0] = False
     keep[1:] &= darkest[1:] <= cut
     w, h = st[:, cv2.CC_STAT_WIDTH], st[:, cv2.CC_STAT_HEIGHT]
-    keep[1:] &= ~((h[1:] > 8 * xh) & (w[1:] < 0.6 * xh))
+    upright = np.zeros(n, bool)
+    upright[1:] = (h[1:] > 8 * xh) & (w[1:] < 0.6 * xh)
+    keep &= ~upright
+    if vrules is not None:
+        # column rules (dark, not page edges): lines must not run across them
+        for i in np.nonzero(upright & (darkest <= cut))[0]:
+            x, y = st[i, cv2.CC_STAT_LEFT], st[i, cv2.CC_STAT_TOP]
+            vrules.append([int(x), int(y), int(x + w[i]), int(y + h[i])])
     return np.where(keep[lab], ink, 0).astype(ink.dtype)
 
 
-def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], list[list[int]], float]:
+def cut_at_rules(boxes: list[list[int]], vrules: list[list[int]], ink: np.ndarray) -> list[list[int]]:
+    """A line box that runs across a printed column rule is two lines, one
+    each side (Mikraot Gedolot rules off the verses from Onkelos)."""
+    out = []
+    for b in boxes:
+        parts = [b]
+        for r in vrules:
+            nxt = []
+            for p in parts:
+                rx = (r[0] + r[2]) / 2
+                h = p[3] - p[1]
+                if p[0] + h < rx < p[2] - h and _ov(p[1], p[3], r[1], r[3]) > 0.5 * h:
+                    for q in ([p[0], p[1], int(r[0]), p[3]], [int(r[2]), p[1], p[2], p[3]]):
+                        cols = np.nonzero(ink[q[1]:q[3], q[0]:q[2]].any(0))[0]
+                        if len(cols):
+                            nxt.append([q[0] + int(cols[0]), q[1], q[0] + int(cols[-1]) + 1, q[3]])
+                else:
+                    nxt.append(p)
+            parts = nxt
+        out += parts
+    return out
+
+
+def find_lines(ink: np.ndarray, xh: float | None = None,
+               vrules: list | None = None) -> tuple[list[Line], list[list[int]], float]:
     """Text lines of a binarised page (ink = 255). Returns (lines, rules, xh):
     rules are thin horizontal strokes (separators above footnotes, ornaments)."""
     xh = xh or letter_height(ink)
@@ -847,7 +878,9 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
             # end, a word space from it (לי, חי, פ' צ'): _attach_small
             small.append([int(x), int(y), int(x + w), int(y + h)])
             continue
-        if h < 0.45 * xh and w > 4 * xh:
+        # a long rule printed a hair askew is taller than it is thick: its
+        # ink per column is what tells it from a line of text
+        if w > 4 * xh and (h < 0.45 * xh or (h < 1.5 * xh and w > 15 * xh and area < 0.35 * xh * w)):
             rules.append([int(x), int(y), int(x + w), int(y + h)])
             continue
         fill = (ink[y:y + h, x:x + w] > 0).mean()
@@ -879,6 +912,8 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
             boxes.append(b)
     boxes = [b for b in boxes if b[2] - b[0] >= 1.2 * xh and b[3] - b[1] < 4 * pitch]
     boxes = join_pieces(boxes, pitch, ink)
+    if vrules:
+        boxes = cut_at_rules(boxes, vrules, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
     boxes = cut_at_channels(boxes, ink, pitch, xh)
     boxes = cut_at_column_edges(boxes, ink, pitch, xh)
@@ -897,6 +932,7 @@ class Block:
     level: int = -1
     lane: str = ""
     role: str = ""       # head / foot / heading
+    band: int = 0        # stacked bands of a page split by rules (_bands)
 
     @property
     def bbox(self):
@@ -977,6 +1013,10 @@ def build_blocks(lines: list[Line]) -> list[Block]:
             # a short lone line (a running head, a title) joins only text set
             # close under it; otherwise the usual line spacing
             lone_short = len(b.lines) == 1 and (last.bbox[2] - last.bbox[0]) < 0.6 * (x1 - x0)
+            if lone_short and (last.bbox[2] - last.bbox[0]) < 0.4 * (x1 - x0) and _centred_in(last, x0, x1):
+                continue  # a title centred over the column (Rashi, Ibn Ezra)
+            if len(b.lines) == 1 and last.body > 1.12 * ln.body and _centred_in(last, x0 - ln.height, x1 + ln.height):
+                continue  # a title in larger type over a poem or hymn
             limit = 0.8 * h if lone_short else 1.3 * h
             if gap < -0.4 * h or gap > limit:
                 continue
@@ -1051,7 +1091,7 @@ def _levels(blocks: list[Block]) -> list[float]:
     return [size_of(g) for g in keep][::-1]
 
 
-def mark_head_foot(blocks: list[Block], H: int) -> None:
+def mark_head_foot(blocks: list[Block], H: int, rules: list[list[int]] | None = None) -> None:
     """Running head: short blocks above the text near the top of the page;
     foot: one line under it near the bottom. Not a head, though above the
     first block of three lines: the first line of a column (it sits a line
@@ -1064,6 +1104,18 @@ def mark_head_foot(blocks: list[Block], H: int) -> None:
     bot = max(b.bbox[3] for b in body)
     size = float(np.median([l.body for b in body for l in b.lines]))
     cands = [b for b in blocks if len(b.lines) <= 2 and b.bbox[3] <= top + 2 and b.bbox[1] < 0.15 * H]
+    # a rule drawn under the head row: what is under it is text (the first
+    # short lines of a poem), whatever their length
+    x0s, x1s = min(b.bbox[0] for b in blocks), max(b.bbox[2] for b in blocks)
+    head_rules = [r[3] for r in rules or [] if r[2] - r[0] > 0.6 * (x1s - x0s) and r[1] < 0.15 * H
+                  and any(b.bbox[3] <= r[1] + 2 for b in cands)]
+    if head_rules:
+        ry = min(head_rules)
+
+        def side_by_side(b):  # column titles: two or more in one row
+            return any(o is not b and _ov(o.bbox[1], o.bbox[3], b.bbox[1], b.bbox[3]) > 0
+                       and _ov(o.bbox[0], o.bbox[2], b.bbox[0], b.bbox[2]) < 0 for o in cands)
+        cands = [b for b in cands if b.bbox[3] <= ry + 2 or side_by_side(b)]
     row0 = min((b.bbox[1] for b in cands), default=0)
     for b in blocks:
         if len(b.lines) > 2:
@@ -1235,13 +1287,165 @@ def _centred_in(l: Line, c0: float, c1: float) -> bool:
     return lx1 - lx0 <= 0.6 * cw and min(ml, mr) >= 0.12 * cw and abs(ml - mr) <= 0.08 * cw + l.height
 
 
-def assign_streams(blocks: list[Block], direction: str) -> str:
+def _bands(body: list[Block], rules: list[list[int]]) -> list[list[Block]]:
+    """Stacked bands: rules drawn across the whole text width split the page
+    into bands that hold different texts, as Mikraot Gedolot sets the verses
+    and Onkelos, then Rashi, then other commentaries one under the other,
+    and as Be'er Hetev sits under a rule at the foot of a Shulchan Aruch
+    page. A rule over all the text (under the running head) or one with
+    under three lines of text below it does not count. Returns the blocks
+    band by band, top first (one band: no such rules)."""
+    if not body or not rules:
+        return [body]
+    x0 = min(b.bbox[0] for b in body)
+    x1 = max(b.bbox[2] for b in body)
+    top = min(b.bbox[1] for b in body)
+    cuts = []
+    for r in sorted(rules, key=lambda r: r[1]):
+        ry = (r[1] + r[3]) / 2
+        if r[2] - r[0] < 0.6 * (x1 - x0) or ry <= top:
+            continue
+        below = sum(len(b.lines) for b in body if (b.bbox[1] + b.bbox[3]) / 2 > ry)
+        if below < 3:
+            continue
+        # a rule that runs through a block (a ruled table, a struck line) is
+        # not between bands
+        if any(b.bbox[1] < ry - 2 and b.bbox[3] > ry + 2 and len(b.lines) >= 2
+               and _ov(b.bbox[0], b.bbox[2], r[0], r[2]) > 0 for b in body):
+            continue
+        cuts.append(ry)
+    if not cuts:
+        return [body]
+    bands: list[list[Block]] = [[] for _ in range(len(cuts) + 1)]
+    for b in body:
+        cy = (b.bbox[1] + b.bbox[3]) / 2
+        bands[sum(1 for c in cuts if c < cy)].append(b)
+    return [bb for bb in bands if bb]
+
+
+def _title_over(side: list[Block]) -> Block | None:
+    """A one-line block, short and centred over the text of `side`, above
+    it: the name of the commentary set under it."""
+    txt = [b for b in side if len(b.lines) >= 2]
+    if not txt:
+        return None
+    c0 = min(b.edges()[0] for b in txt)
+    c1 = max(b.edges()[1] for b in txt)
+    ytop = min(b.bbox[1] for b in txt)
+    for b in side:
+        if len(b.lines) == 1 and b.bbox[3] <= ytop + 2 and _centred_in(b.lines[0], c0, c1):
+            return b
+    return None
+
+
+def _split_sides(band: list[Block]) -> bool:
+    """Two columns side by side in a band that are different texts: verses
+    beside Onkelos (different type sizes), or two commentaries each under
+    its own title (Ibn Ezra beside Sforno). Two columns under one title, or
+    with none, in the same type are one text running from column to
+    column. Column titles get role 'head'. Returns True when split."""
+    cols = [b for b in band if len(b.lines) >= 2]
+    if len(cols) < 2:
+        return False
+    # a vertical white channel that no block crosses
+    spans = sorted((b.bbox[0], b.bbox[2]) for b in cols)
+    reach, split = spans[0][1], None
+    for a, b in spans[1:]:
+        if a > reach:
+            split = (reach + a) / 2
+            break
+        reach = max(reach, b)
+    if split is None:
+        return False
+    right = [b for b in band if b.bbox[0] >= split]
+    left = [b for b in band if b.bbox[2] <= split]
+    if len(right) + len(left) < len(band) or not right or not left:
+        return False  # something runs across the channel
+
+    tr, tl = _title_over(right), _title_over(left)
+    size_r = float(np.median([l.body for b in right if len(b.lines) >= 2 for l in b.lines]))
+    size_l = float(np.median([l.body for b in left if len(b.lines) >= 2 for l in b.lines]))
+    if max(size_r, size_l) / min(size_r, size_l) > 1.12:
+        big, small = (right, left) if size_r > size_l else (left, right)
+        for b in big:
+            b.level, b.lane = 0, ""
+        for b in small:
+            b.level, b.lane = 1, ""
+    elif tr is not None and tl is not None:
+        for b in right:
+            b.level, b.lane = 0, "right"
+        for b in left:
+            b.level, b.lane = 0, "left"
+    else:
+        return False
+    for t in (tr, tl):
+        if t is not None:
+            t.role = "head"
+    return True
+
+
+def assign_streams(blocks: list[Block], direction: str, rules: list[list[int]] | None = None) -> str:
     """Give each block a level (type size rank, 0 = largest running text) and
     a lane ('' or the side, 'right'/'left', when one size sits on both sides
-    of larger type, as commentaries do round the Gemara)."""
+    of larger type, as commentaries do round the Gemara). A page split into
+    stacked bands by rules (_bands) is assigned band by band; the blocks'
+    band numbers keep the bands' texts apart."""
     body = [b for b in blocks if not b.role]
-    if talmud_streams(body):
+    bands = _bands(body, rules or [])
+    if talmud_streams(body if len(bands) == 1 else [b for bb in bands[:-1] for b in bb]):
+        if len(bands) > 1:
+            # a band under the commentaries (Be'er Hetev under Shulchan Aruch)
+            foot = bands[-1]
+            _assign_plain(foot)
+            if not _split_sides(foot):
+                t = _title_over(foot)
+                if t is not None:
+                    t.role = "head"
+            for b in foot:
+                b.band = 1
+                if b.level >= 0:
+                    b.level += 1
         return "talmud"
+    if len(bands) > 1:
+        for k, band in enumerate(bands):
+            _assign_plain(band)
+            if not _split_sides(band) and k:
+                t = _title_over(band)
+                if t is not None and t.lines[0].bbox[2] - t.lines[0].bbox[0] < 0.25 * (
+                        max(b.bbox[2] for b in band) - min(b.bbox[0] for b in band)):
+                    t.role = "head"
+            for b in band:
+                b.band = k
+                if k and b.level >= 0:
+                    b.level += 1  # under the first band: commentary
+        return "bands"
+    return _assign_plain(body)
+
+
+def _verse_headings(body: list[Block], levels: list[float]) -> None:
+    """On a page of verse every line is short and many are centred, so the
+    rules for headings by position mislead: there a heading is a line or
+    two in clearly larger type than the verse (a poem's title), and
+    nothing else."""
+    main = [b for b in body if b.level == 0]
+    if not main or not levels:
+        return
+    lines = [l for b in main for l in b.lines]
+    cx = float(np.median([(b.bbox[0] + b.bbox[2]) / 2 for b in main]))
+    if not all(b.bbox[0] < cx < b.bbox[2] for b in main) or not verse_lines(lines):
+        return
+    size = float(np.median([l.body for l in lines]))
+    for b in main:
+        big = len(b.lines) <= 2 and b.size >= 1.12 * size
+        if b.role == "heading" and not big:
+            b.role = ""
+        elif big and not b.role:
+            b.role = "heading"
+
+
+def _assign_plain(body: list[Block]) -> str:
+    """assign_streams for a page (or band) of plain running text."""
+    body = [b for b in body if not b.role]
     levels = _levels(body)
     if not levels:
         return "plain"
@@ -1281,6 +1485,7 @@ def assign_streams(blocks: list[Block], direction: str) -> str:
         core = np.median([(b.bbox[0] + b.bbox[2]) / 2 for b in bigger])
         for b in mine:
             b.lane = "right" if (b.bbox[0] + b.bbox[2]) / 2 > core else "left"
+    _verse_headings(body, levels)
     # headings belong to the stream of the text right under them
     for h in [b for b in body if b.role == "heading"]:
         hx0, hy0, hx1, hy1 = h.bbox
@@ -1362,6 +1567,24 @@ def order_blocks(blocks: list[Block], direction: str) -> list[Block]:
 
 # ---------------------------------------------------------------- paragraphs
 
+def verse_lines(lines: list[Line], direction: str = "rtl") -> bool:
+    """Lines of verse set centred (a poem, a hymn in a siddur): four or
+    more lines, many of them well short of the measure with about as much
+    white on either side. Each line is then a line of its own."""
+    n = len(lines)
+    if n < 4:
+        return False
+    h = float(np.median([l.height for l in lines]))
+    x0 = float(np.percentile([l.bbox[0] for l in lines], 5))
+    x1 = float(np.percentile([l.bbox[2] for l in lines], 95))
+    if x1 - x0 < 8 * h:
+        return False
+    centred = 0
+    for l in lines:
+        ml, mr = l.bbox[0] - x0, x1 - l.bbox[2]
+        centred += min(ml, mr) > 1.0 * h and abs(ml - mr) < 0.1 * (x1 - x0) + h
+    return centred >= 0.4 * n
+
 def _line_flags(block: Block, direction: str):
     """Per line: (indented at the start, ends short, extra space above)."""
     out = []
@@ -1398,6 +1621,17 @@ def paragraphs(stream_blocks: list[Block], direction: str,
     stops that close a paragraph in this kind of book when they end a line
     (':' in Hebrew Torah literature), read from the OCR text."""
     paras: list[list[tuple[Block, Line]]] = []
+    text_blocks = [b for b in stream_blocks if b.role != "heading"]
+    cx = float(np.median([(b.bbox[0] + b.bbox[2]) / 2 for b in text_blocks])) if text_blocks else 0.0
+    one_column = all(b.bbox[0] < cx < b.bbox[2] for b in text_blocks)
+    if one_column and verse_lines([l for b in text_blocks for l in b.lines], direction):
+        # a page of verse: each line on its own (headings as they are)
+        for b in stream_blocks:
+            if b.role == "heading":
+                paras.append([(b, l) for l in b.lines])
+            else:
+                paras += [[(b, l)] for l in b.lines]
+        return paras
     prev_short = True
     prev_open = False
     for b in stream_blocks:
@@ -1591,21 +1825,21 @@ def orphan_lines(ink: np.ndarray, lines: list[Line], words: list[dict], directio
 
 def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script: re.Pattern,
                  keep_script: re.Pattern, x_offset: int = 0, page: int = 0,
-                 end_marks: tuple = ()) -> dict:
+                 end_marks: tuple = (), vrules: list | None = None) -> dict:
     """Streams, paragraphs and segments of ONE page (a half of a spread is
     passed on its own). Boxes are shifted by x_offset into photo coordinates."""
     H, W = ink.shape
-    lines, rules, xh = find_lines(ink)
+    lines, rules, xh = find_lines(ink, vrules=vrules)
     attach_words(lines, words, direction)
     lines += orphan_lines(ink, lines, words, direction)
     blocks = build_blocks(lines)
-    mark_head_foot(blocks, H)
-    page_kind = assign_streams(blocks, direction)
+    mark_head_foot(blocks, H, rules)
+    page_kind = assign_streams(blocks, direction, rules)
     streams: dict[tuple, list[Block]] = {}
     for b in blocks:
         if b.role in ("head", "foot") or b.level < 0:
             continue
-        streams.setdefault((b.level, b.lane), []).append(b)
+        streams.setdefault((b.band, b.level, b.lane), []).append(b)
 
     def sh(box):
         return [box[0] + x_offset, box[1], box[2] + x_offset, box[3]]
@@ -1633,15 +1867,16 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
 
     segments, paras_out, stream_out = [], [], []
     # streams in reading order: larger type first, then by side in reading direction
-    keys = sorted(streams, key=lambda k: (k[0], {"right": 0, "left": 1, "": 0}[k[1]] if direction == "rtl"
-                                          else {"left": 0, "right": 1, "": 0}[k[1]]))
-    for (lv, lane) in keys:
-        sid = f"{page}:{lv}{lane[:1]}"
-        ordered = order_blocks(streams[(lv, lane)], direction)
-        st = {"id": sid, "page": page, "level": lv, "lane": lane,
+    keys = sorted(streams, key=lambda k: (k[0], k[1], {"right": 0, "left": 1, "": 0}[k[2]] if direction == "rtl"
+                                          else {"left": 0, "right": 1, "": 0}[k[2]]))
+    for key in keys:
+        band, lv, lane = key
+        sid = f"{page}:{lv}{lane[:1]}" if not band else f"{page}:{band}.{lv}{lane[:1]}"
+        ordered = order_blocks(streams[key], direction)
+        st = {"id": sid, "page": page, "level": lv, "lane": lane, "band": band,
               "label": stream_label(page_kind, lv, lane),
-              "size": round(float(np.median([l.body for b in streams[(lv, lane)] for l in b.lines])), 1),
-              "pitch": round(float(np.median([b.pitch for b in streams[(lv, lane)]])), 1),
+              "size": round(float(np.median([l.body for b in streams[key] for l in b.lines])), 1),
+              "pitch": round(float(np.median([b.pitch for b in streams[key]])), 1),
               "paragraphs": []}
         for para in paragraphs(ordered, direction, end_marks):
             pid = f"p{len(paras_out) + 1}"
@@ -1797,6 +2032,10 @@ def _match_stream(st: dict, cands: list[dict]) -> dict | None:
         if st["size"] <= 0 or c["size"] <= 0:
             continue
         r = abs(np.log(c["size"] / st["size"]))
+        # in a page of stacked bands, texts of one size (Rashi, Ibn Ezra)
+        # are told apart by their band
+        if st.get("band", 0) != c.get("band", 0):
+            r += 0.15
         if st["lane"] and c["lane"] and c["lane"] != mirror[st["lane"]]:
             continue
         # a side column (commentary) does not run on into the central text

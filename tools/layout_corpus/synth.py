@@ -47,11 +47,38 @@ def font(name, size):
     k = (name, size)
     if k not in _fc:
         _fc[k] = ImageFont.truetype(str(FONTS[name]), size)
+        _fc[k]._fallback = font("frank_b" if name.endswith("_b") else "frank", size) if name.startswith("rashi") else None
     return _fc[k]
 
 
+def _runs(word, f):
+    """Noto Rashi Hebrew has Hebrew letters only: punctuation (quotes,
+    brackets, stops) is set in Frank Ruehl at the same size, as the
+    printers' Rashi fonts carry it. Returns [(text, font)] in logical
+    order."""
+    if getattr(f, "_fallback", None) is None:
+        return [(word, f)]
+    out = []
+    for ch in word:
+        g = f if "\u0590" <= ch <= "\u05ff" or "\ufb1d" <= ch <= "\ufb4f" else f._fallback
+        if out and out[-1][1] is g:
+            out[-1] = (out[-1][0] + ch, g)
+        else:
+            out.append((ch, g))
+    return out
+
+
 def wlen(word, f):
-    return f.getlength(word, direction="rtl")
+    return sum(g.getlength(t, direction="rtl") for t, g in _runs(word, f))
+
+
+def draw_word(d, x_right, y, word, f):
+    """Draw a word right to left ending at x_right (its right edge)."""
+    x = x_right
+    for t, g in _runs(word, f):
+        w = g.getlength(t, direction="rtl")
+        d.text((x - w, y), t, font=g, fill=0, direction="rtl", anchor="ls")
+        x -= w
 
 
 class Page:
@@ -81,12 +108,13 @@ class Page:
             x = x1
         right = x
         for w, f, ww in zip(words, fs, ws):
-            self.d.text((x - ww, y), w, font=f, fill=0, direction="rtl", anchor="ls")
+            draw_word(self.d, x, y, w, f)
             x -= ww + gap
         left = x + gap
         asc = int(0.78 * size)
         self.lines.append({"text": " ".join(words), "bbox": [int(left), int(y - asc), int(right), int(y + 0.28 * size)],
-                           "stream": stream, "para": para, "role": role, "size": size})
+                           "stream": stream, "para": para, "role": role, "size": size,
+                           "font": fname})
 
     def save(self, out: Path):
         rng = self.rng

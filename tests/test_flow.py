@@ -710,3 +710,58 @@ def test_stop_read_as_a_stray_bracket_closes_the_line():
     assert flow.closes("ממקום הנחה[]")
     assert not flow.closes('ראה [פ"נ]')
     assert not flow.closes("(שבת דף ב.)")
+
+
+def test_rule_across_the_text_splits_the_page_into_bands():
+    """Mikraot Gedolot: a rule drawn across the text width under the verses
+    starts a new band; a rule above all the text (under the running head)
+    and a rule with under three lines below it do not."""
+    top = _blocks_of(100, 1000, 100, 36, [6])
+    low = _blocks_of(100, 1000, 400, 36, [8])
+    body = top + low
+    assert flow._bands(body, [[100, 360, 1000, 362]]) == [top, low]
+    assert flow._bands(body, [[100, 80, 1000, 82]]) == [body]
+    assert flow._bands(body, [[100, 650, 1000, 652]]) == [body]
+    # a short rule (a footnote separator) is not across the text
+    assert flow._bands(body, [[700, 360, 1000, 362]]) == [body]
+
+
+def test_columns_of_different_size_or_each_under_a_title_are_split():
+    """Verses beside Onkelos (different type sizes) are two levels; two
+    commentaries each under its own title are two lanes, titles marked as
+    heads; two untitled columns of one size are one text."""
+    verses = _blocks_of(560, 1000, 100, 40, [6], body=18.0)
+    onkelos = _blocks_of(100, 500, 100, 40, [6], body=14.0)
+    assert flow._split_sides(verses + onkelos)
+    assert verses[0].level == 0 and onkelos[0].level == 1
+
+    def titled(x0, x1):
+        t = flow.Block([flow.Line([x0 + 120, 60, x1 - 120, 88], 14.0, 28)])
+        return [t] + _blocks_of(x0, x1, 100, 36, [6])
+    right, left = titled(560, 1000), titled(100, 500)
+    assert flow._split_sides(right + left)
+    assert right[1].lane == "right" and left[1].lane == "left"
+    assert right[0].role == "head" and left[0].role == "head"
+
+    assert not flow._split_sides(_blocks_of(560, 1000, 100, 36, [6]) + _blocks_of(100, 500, 100, 36, [6]))
+
+
+def test_centred_lines_of_verse_are_found_but_prose_is_not():
+    def ln(x0, x1, i):
+        return flow.Line([x0, 100 + 40 * i, x1, 128 + 40 * i], 14.0, 28)
+    poem = [ln(300 + 20 * (i % 3), 800 - 20 * (i % 3), i) for i in range(8)]
+    poem[0] = ln(100, 1000, 0)
+    assert flow.verse_lines(poem)
+    prose = [ln(100, 1000, i) for i in range(7)] + [ln(600, 1000, 7)]
+    assert not flow.verse_lines(prose)
+    assert not flow.verse_lines(poem[:3])
+
+
+def test_line_across_a_column_rule_is_cut_in_two():
+    ink = np.zeros((300, 1100), np.uint8)
+    ink[100:120, 100:490] = 255
+    ink[100:120, 510:1000] = 255
+    out = flow.cut_at_rules([[100, 98, 1000, 122]], [[498, 50, 502, 250]], ink)
+    assert out == [[100, 98, 490, 122], [510, 98, 1000, 122]]
+    # a box that only touches the rule at its end is kept whole
+    assert flow.cut_at_rules([[100, 98, 510, 122]], [[498, 50, 502, 250]], ink) == [[100, 98, 510, 122]]

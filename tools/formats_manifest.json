@@ -1,0 +1,1030 @@
+{
+ "note": "Real scans (Wikimedia Commons, printed before 1929) for tools/eval_formats.py. Images are not in this repository: fetch the pages named here (commons file, pdf_page) into one folder with these file names. streams: Sefaria refs, {c} = each of chapters.",
+ "families": {
+  "mishnah": [
+   {
+    "file": "mishnah_moed_p0200.jpg",
+    "covers": "Mishnah Eruvin 8",
+    "chapters": [
+     7,
+     8,
+     9
+    ],
+    "streams": {
+     "mishnah": "Mishnah Eruvin {c}",
+     "bartenura": "Bartenura on Mishnah Eruvin {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Eruvin {c}",
+     "yachin": "Yachin on Mishnah Eruvin {c}",
+     "boaz": "Boaz on Mishnah Eruvin {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Eruvin {c}",
+     "rambam_commentary": "Rambam on Mishnah Eruvin {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Eruvin {c}"
+    },
+    "commons": "Mishnah-B-Moed1-Vilna.pdf",
+    "pdf_page": 200
+   },
+   {
+    "file": "mishnah_moed_p0260.jpg",
+    "covers": "Mishnah Pesachim 7",
+    "chapters": [
+     6,
+     7,
+     8
+    ],
+    "streams": {
+     "mishnah": "Mishnah Pesachim {c}",
+     "bartenura": "Bartenura on Mishnah Pesachim {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Pesachim {c}",
+     "yachin": "Yachin on Mishnah Pesachim {c}",
+     "boaz": "Boaz on Mishnah Pesachim {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Pesachim {c}",
+     "rambam_commentary": "Rambam on Mishnah Pesachim {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Pesachim {c}"
+    },
+    "commons": "Mishnah-B-Moed1-Vilna.pdf",
+    "pdf_page": 260
+   },
+   {
+    "file": "mishnah_moed_p0320.jpg",
+    "covers": "Mishnah Shekalim 8",
+    "chapters": [
+     7,
+     8,
+     9
+    ],
+    "streams": {
+     "mishnah": "Mishnah Shekalim {c}",
+     "bartenura": "Bartenura on Mishnah Shekalim {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Shekalim {c}",
+     "yachin": "Yachin on Mishnah Shekalim {c}",
+     "boaz": "Boaz on Mishnah Shekalim {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Shekalim {c}",
+     "rambam_commentary": "Rambam on Mishnah Shekalim {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Shekalim {c}"
+    },
+    "commons": "Mishnah-B-Moed1-Vilna.pdf",
+    "pdf_page": 320
+   },
+   {
+    "file": "mishnah_zeraim_p0200.jpg",
+    "covers": "Mishnah Demai 4",
+    "chapters": [
+     3,
+     4,
+     5
+    ],
+    "streams": {
+     "mishnah": "Mishnah Demai {c}",
+     "bartenura": "Bartenura on Mishnah Demai {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Demai {c}",
+     "yachin": "Yachin on Mishnah Demai {c}",
+     "boaz": "Boaz on Mishnah Demai {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Demai {c}",
+     "rambam_commentary": "Rambam on Mishnah Demai {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Demai {c}"
+    },
+    "commons": "Mishnah-A-Zeraim1-Vilna.pdf",
+    "pdf_page": 200
+   },
+   {
+    "file": "mishnah_zeraim_p0260.jpg",
+    "covers": "Mishnah Kilayim 2",
+    "chapters": [
+     1,
+     2,
+     3
+    ],
+    "streams": {
+     "mishnah": "Mishnah Kilayim {c}",
+     "bartenura": "Bartenura on Mishnah Kilayim {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Kilayim {c}",
+     "yachin": "Yachin on Mishnah Kilayim {c}",
+     "boaz": "Boaz on Mishnah Kilayim {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Kilayim {c}",
+     "rambam_commentary": "Rambam on Mishnah Kilayim {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Kilayim {c}"
+    },
+    "commons": "Mishnah-A-Zeraim1-Vilna.pdf",
+    "pdf_page": 260
+   },
+   {
+    "file": "mishnah_zeraim_p0320.jpg",
+    "covers": "Mishnah Kilayim 9",
+    "chapters": [
+     8,
+     9,
+     10
+    ],
+    "streams": {
+     "mishnah": "Mishnah Kilayim {c}",
+     "bartenura": "Bartenura on Mishnah Kilayim {c}",
+     "tosafot_yom_tov": "Tosafot Yom Tov on Mishnah Kilayim {c}",
+     "yachin": "Yachin on Mishnah Kilayim {c}",
+     "boaz": "Boaz on Mishnah Kilayim {c}",
+     "melekhet_shelomoh": "Melekhet Shelomoh on Mishnah Kilayim {c}",
+     "rambam_commentary": "Rambam on Mishnah Kilayim {c}",
+     "ikar_tosafot_yom_tov": "Ikar Tosafot Yom Tov on Mishnah Kilayim {c}"
+    },
+    "commons": "Mishnah-A-Zeraim1-Vilna.pdf",
+    "pdf_page": 320
+   }
+  ],
+  "rambam": [
+   {
+    "file": "rambam_p0110.jpg",
+    "covers": "Mishneh Torah, Foreign Worship and Customs of the Nations 10",
+    "chapters": [
+     9,
+     10,
+     11
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Foreign Worship and Customs of the Nations {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Foreign Worship and Customs of the Nations {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 110
+   },
+   {
+    "file": "rambam_p0150.jpg",
+    "covers": "Mishneh Torah, Reading the Shema 3",
+    "chapters": [
+     2,
+     3,
+     4
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Reading the Shema {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Reading the Shema {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Reading the Shema {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Reading the Shema {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Reading the Shema {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Reading the Shema {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Reading the Shema {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 150
+   },
+   {
+    "file": "rambam_p0190.jpg",
+    "covers": "Mishneh Torah, Prayer and the Priestly Blessing 12",
+    "chapters": [
+     11,
+     12,
+     13
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Prayer and the Priestly Blessing {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Prayer and the Priestly Blessing {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 190
+   },
+   {
+    "file": "rambam_p0230.jpg",
+    "covers": "Mishneh Torah, Fringes 1",
+    "chapters": [
+     1,
+     2
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Fringes {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Fringes {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Fringes {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Fringes {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Fringes {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Fringes {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Fringes {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 230
+   },
+   {
+    "file": "rambam_p0250.jpg",
+    "covers": "Mishneh Torah, Blessings 4",
+    "chapters": [
+     3,
+     4,
+     5
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Blessings {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Blessings {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Blessings {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Blessings {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Blessings {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Blessings {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Blessings {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 250
+   },
+   {
+    "file": "rambam_p0270.jpg",
+    "covers": "Mishneh Torah, Blessings 9",
+    "chapters": [
+     8,
+     9,
+     10
+    ],
+    "streams": {
+     "mishneh_torah": "Mishneh Torah, Blessings {c}",
+     "kesef_mishneh": "Kessef Mishneh on Mishneh Torah, Blessings {c}",
+     "raavad": "Hasagot HaRaavad on Mishneh Torah, Blessings {c}",
+     "lechem_mishneh": "Lechem Mishneh on Mishneh Torah, Blessings {c}",
+     "maggid_mishneh": "Maggid Mishneh on Mishneh Torah, Blessings {c}",
+     "mishneh_lamelech": "Mishneh LaMelech on Mishneh Torah, Blessings {c}",
+     "migdal_oz": "Migdal Oz on Mishneh Torah, Blessings {c}"
+    },
+    "commons": "משנה_תורה_דפוס_ווארשא-ווילנא_כרך_ראשון_1.pdf",
+    "pdf_page": 270
+   }
+  ],
+  "shulchan_aruch": [
+   {
+    "file": "shulchan_aruch_p0120.jpg",
+    "covers": "Orach Chaim 78",
+    "chapters": [
+     76,
+     77,
+     78,
+     79,
+     80
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 120
+   },
+   {
+    "file": "shulchan_aruch_p0150.jpg",
+    "covers": "Orach Chaim 110",
+    "chapters": [
+     108,
+     109,
+     110,
+     111,
+     112
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 150
+   },
+   {
+    "file": "shulchan_aruch_p0180.jpg",
+    "covers": "Orach Chaim 134",
+    "chapters": [
+     132,
+     133,
+     134,
+     135,
+     136
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 180
+   },
+   {
+    "file": "shulchan_aruch_p0210.jpg",
+    "covers": "Orach Chaim 155",
+    "chapters": [
+     153,
+     154,
+     155,
+     156,
+     157
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 210
+   },
+   {
+    "file": "shulchan_aruch_p0240.jpg",
+    "covers": "Orach Chaim 168",
+    "chapters": [
+     166,
+     167,
+     168,
+     169,
+     170
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 240
+   },
+   {
+    "file": "shulchan_aruch_p0270.jpg",
+    "covers": "Orach Chaim 191",
+    "chapters": [
+     189,
+     190,
+     191,
+     192,
+     193
+    ],
+    "streams": {
+     "shulchan_aruch": "Shulchan Arukh, Orach Chayim {c}",
+     "magen_avraham": "Magen Avraham {c}",
+     "taz": "Turei Zahav on Shulchan Arukh, Orach Chayim {c}",
+     "beer_hagolah": "Be'er HaGolah on Shulchan Arukh, Orach Chayim {c}",
+     "machatzit_hashekel": "Machatzit HaShekel on Orach Chayim {c}",
+     "eshel_avraham": "Eshel Avraham on Shulchan Arukh, Orach Chayim {c}"
+    },
+    "commons": "שולחן_ערוך_אורח_חיים_חלק_ראשון.pdf",
+    "pdf_page": 270
+   }
+  ],
+  "mikraot_gedolot": [
+   {
+    "file": "mikraot_gedolot_p0150.jpg",
+    "covers": "Genesis [25, 26, 27, 28]",
+    "chapters": [
+     25,
+     26,
+     27,
+     28
+    ],
+    "streams": {
+     "verses": "Genesis {c}",
+     "onkelos": "Onkelos Genesis {c}",
+     "rashi": "Rashi on Genesis {c}",
+     "ramban": "Ramban on Genesis {c}",
+     "ibn_ezra": "Ibn Ezra on Genesis {c}",
+     "sforno": "Sforno on Genesis {c}",
+     "kli_yakar": "Kli Yakar on Genesis {c}",
+     "baal_haturim": "Ba'al HaTurim on Genesis {c}",
+     "or_hachaim": "Or HaChaim on Genesis {c}",
+     "rashbam": "Rashbam on Genesis {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Genesis {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 150
+   },
+   {
+    "file": "mikraot_gedolot_p0180.jpg",
+    "covers": "Genesis [31, 32, 33]",
+    "chapters": [
+     31,
+     32,
+     33
+    ],
+    "streams": {
+     "verses": "Genesis {c}",
+     "onkelos": "Onkelos Genesis {c}",
+     "rashi": "Rashi on Genesis {c}",
+     "ramban": "Ramban on Genesis {c}",
+     "ibn_ezra": "Ibn Ezra on Genesis {c}",
+     "sforno": "Sforno on Genesis {c}",
+     "kli_yakar": "Kli Yakar on Genesis {c}",
+     "baal_haturim": "Ba'al HaTurim on Genesis {c}",
+     "or_hachaim": "Or HaChaim on Genesis {c}",
+     "rashbam": "Rashbam on Genesis {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Genesis {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 180
+   },
+   {
+    "file": "mikraot_gedolot_p0210.jpg",
+    "covers": "Genesis [37, 38, 39, 40]",
+    "chapters": [
+     37,
+     38,
+     39,
+     40
+    ],
+    "streams": {
+     "verses": "Genesis {c}",
+     "onkelos": "Onkelos Genesis {c}",
+     "rashi": "Rashi on Genesis {c}",
+     "ramban": "Ramban on Genesis {c}",
+     "ibn_ezra": "Ibn Ezra on Genesis {c}",
+     "sforno": "Sforno on Genesis {c}",
+     "kli_yakar": "Kli Yakar on Genesis {c}",
+     "baal_haturim": "Ba'al HaTurim on Genesis {c}",
+     "or_hachaim": "Or HaChaim on Genesis {c}",
+     "rashbam": "Rashbam on Genesis {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Genesis {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 210
+   },
+   {
+    "file": "mikraot_gedolot_p0240.jpg",
+    "covers": "Genesis [43, 44, 45]",
+    "chapters": [
+     43,
+     44,
+     45
+    ],
+    "streams": {
+     "verses": "Genesis {c}",
+     "onkelos": "Onkelos Genesis {c}",
+     "rashi": "Rashi on Genesis {c}",
+     "ramban": "Ramban on Genesis {c}",
+     "ibn_ezra": "Ibn Ezra on Genesis {c}",
+     "sforno": "Sforno on Genesis {c}",
+     "kli_yakar": "Kli Yakar on Genesis {c}",
+     "baal_haturim": "Ba'al HaTurim on Genesis {c}",
+     "or_hachaim": "Or HaChaim on Genesis {c}",
+     "rashbam": "Rashbam on Genesis {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Genesis {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 240
+   },
+   {
+    "file": "mikraot_gedolot_p0400.jpg",
+    "covers": "Exodus [10, 11, 12, 13]",
+    "chapters": [
+     10,
+     11,
+     12,
+     13
+    ],
+    "streams": {
+     "verses": "Exodus {c}",
+     "onkelos": "Onkelos Exodus {c}",
+     "rashi": "Rashi on Exodus {c}",
+     "ramban": "Ramban on Exodus {c}",
+     "ibn_ezra": "Ibn Ezra on Exodus {c}",
+     "sforno": "Sforno on Exodus {c}",
+     "kli_yakar": "Kli Yakar on Exodus {c}",
+     "baal_haturim": "Ba'al HaTurim on Exodus {c}",
+     "or_hachaim": "Or HaChaim on Exodus {c}",
+     "rashbam": "Rashbam on Exodus {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Exodus {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 400
+   },
+   {
+    "file": "mikraot_gedolot_p0450.jpg",
+    "covers": "Exodus [19, 20, 21]",
+    "chapters": [
+     19,
+     20,
+     21
+    ],
+    "streams": {
+     "verses": "Exodus {c}",
+     "onkelos": "Onkelos Exodus {c}",
+     "rashi": "Rashi on Exodus {c}",
+     "ramban": "Ramban on Exodus {c}",
+     "ibn_ezra": "Ibn Ezra on Exodus {c}",
+     "sforno": "Sforno on Exodus {c}",
+     "kli_yakar": "Kli Yakar on Exodus {c}",
+     "baal_haturim": "Ba'al HaTurim on Exodus {c}",
+     "or_hachaim": "Or HaChaim on Exodus {c}",
+     "rashbam": "Rashbam on Exodus {c}",
+     "siftei_chakhamim": "Siftei Chakhamim, Exodus {c}"
+    },
+    "commons": "MG1864-Warsaw-01-02-1885-Bereshit-Shemot.pdf",
+    "pdf_page": 450
+   }
+  ],
+  "tanakh_nikkud": [
+   {
+    "file": "tanakh_nikkud_p0310.jpg",
+    "covers": "Psalms [138, 139, 140, 141]",
+    "chapters": [
+     138,
+     139,
+     140,
+     141
+    ],
+    "streams": {
+     "tanakh": "Psalms {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 310
+   },
+   {
+    "file": "tanakh_nikkud_p0330.jpg",
+    "covers": "Psalms [105, 106, 107]",
+    "chapters": [
+     105,
+     106,
+     107
+    ],
+    "streams": {
+     "tanakh": "Psalms {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 330
+   },
+   {
+    "file": "tanakh_nikkud_p0350.jpg",
+    "covers": "Psalms [76, 77, 78, 79]",
+    "chapters": [
+     76,
+     77,
+     78,
+     79
+    ],
+    "streams": {
+     "tanakh": "Psalms {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 350
+   },
+   {
+    "file": "tanakh_nikkud_p1340.jpg",
+    "covers": "Genesis [29, 30, 31]",
+    "chapters": [
+     29,
+     30,
+     31
+    ],
+    "streams": {
+     "tanakh": "Genesis {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 1340
+   },
+   {
+    "file": "tanakh_nikkud_p1355.jpg",
+    "covers": "Genesis [22, 23, 24, 25]",
+    "chapters": [
+     22,
+     23,
+     24,
+     25
+    ],
+    "streams": {
+     "tanakh": "Genesis {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 1355
+   },
+   {
+    "file": "tanakh_nikkud_p1370.jpg",
+    "covers": "Genesis [12, 13, 14, 15]",
+    "chapters": [
+     12,
+     13,
+     14,
+     15
+    ],
+    "streams": {
+     "tanakh": "Genesis {c}"
+    },
+    "commons": "Letteris-1882.pdf",
+    "pdf_page": 1370
+   }
+  ],
+  "midrash_rabbah": [
+   {
+    "file": "midrash_rabbah_p0060.jpg",
+    "covers": "Bereshit Rabbah [23, 24, 25, 26]",
+    "chapters": [
+     23,
+     24,
+     25,
+     26
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 60
+   },
+   {
+    "file": "midrash_rabbah_p0090.jpg",
+    "covers": "Bereshit Rabbah [38, 39, 40]",
+    "chapters": [
+     38,
+     39,
+     40
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 90
+   },
+   {
+    "file": "midrash_rabbah_p0120.jpg",
+    "covers": "Bereshit Rabbah [48, 49, 50, 51]",
+    "chapters": [
+     48,
+     49,
+     50,
+     51
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 120
+   },
+   {
+    "file": "midrash_rabbah_p0150.jpg",
+    "covers": "Bereshit Rabbah [62, 63, 64]",
+    "chapters": [
+     62,
+     63,
+     64
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 150
+   },
+   {
+    "file": "midrash_rabbah_p0180.jpg",
+    "covers": "Bereshit Rabbah [73, 74, 75]",
+    "chapters": [
+     73,
+     74,
+     75
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 180
+   },
+   {
+    "file": "midrash_rabbah_p0210.jpg",
+    "covers": "Bereshit Rabbah [86, 87, 88, 89]",
+    "chapters": [
+     86,
+     87,
+     88,
+     89
+    ],
+    "streams": {
+     "midrash": "Bereshit Rabbah {c}",
+     "matnot_kehunah": "Matnot Kehunah on Bereshit Rabbah {c}",
+     "rashi": "Rashi on Bereshit Rabbah {c}",
+     "chiddushei_haradal": "Chiddushei HaRadal on Bereshit Rabbah {c}"
+    },
+    "commons": "Midrash-Rabbah-1-Vilna-1878-HB14385.pdf",
+    "pdf_page": 210
+   }
+  ],
+  "responsa": [
+   {
+    "file": "responsa_p0190.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 28",
+    "chapters": [
+     26,
+     27,
+     28,
+     29,
+     30
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 190
+   },
+   {
+    "file": "responsa_p0210.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 33",
+    "chapters": [
+     31,
+     32,
+     33,
+     34,
+     35
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 210
+   },
+   {
+    "file": "responsa_p0230.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 43",
+    "chapters": [
+     41,
+     42,
+     43,
+     44,
+     45
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 230
+   },
+   {
+    "file": "responsa_p0270.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 61",
+    "chapters": [
+     59,
+     60,
+     61,
+     62,
+     63
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 270
+   },
+   {
+    "file": "responsa_p0290.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 72",
+    "chapters": [
+     70,
+     71,
+     72,
+     73,
+     74
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 290
+   },
+   {
+    "file": "responsa_p0310.jpg",
+    "covers": "Noda BiYehudah I, Even HaEzer 78",
+    "chapters": [
+     76,
+     77,
+     78,
+     79,
+     80
+    ],
+    "streams": {
+     "responsa": "Noda BiYehudah I, Even HaEzer {c}"
+    },
+    "commons": "ספר_נודע_ביהודה_מהדורא_קמא_חלק_אורח_חיים.pdf",
+    "pdf_page": 310
+   }
+  ],
+  "siddur": [
+   {
+    "file": "siddur_p0300.jpg",
+    "covers": "Pirkei Avot 4",
+    "chapters": [
+     3,
+     4,
+     5
+    ],
+    "streams": {
+     "avot": "Pirkei Avot {c}"
+    },
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 300
+   },
+   {
+    "file": "siddur_p0380.jpg",
+    "covers": "Birkat Kohanim",
+    "chapters": [],
+    "streams": {},
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 380
+   },
+   {
+    "file": "siddur_p0460.jpg",
+    "covers": "unclear",
+    "chapters": [],
+    "streams": {},
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 460
+   },
+   {
+    "file": "siddur_p0540.jpg",
+    "covers": "Maamad, fourth day",
+    "chapters": [],
+    "streams": {},
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 540
+   },
+   {
+    "file": "siddur_p0620.jpg",
+    "covers": "Fast day selichot",
+    "chapters": [],
+    "streams": {},
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 620
+   },
+   {
+    "file": "siddur_p0700.jpg",
+    "covers": "Krovot",
+    "chapters": [],
+    "streams": {},
+    "commons": "Avodat-Yisrael-Baer-1901-1.pdf",
+    "pdf_page": 700
+   }
+  ],
+  "rashi_script_book": [
+   {
+    "file": "rashi_script_book_p0050.jpg",
+    "covers": "Levush, Orach Chaim: Hil. Keriat Shema",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 50
+   },
+   {
+    "file": "rashi_script_book_p0060.jpg",
+    "covers": "Levush, Orach Chaim: Hil. Tefillah",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 60
+   },
+   {
+    "file": "rashi_script_book_p0070.jpg",
+    "covers": "Levush, Orach Chaim: Hil. Tefillah",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 70
+   },
+   {
+    "file": "rashi_script_book_p0080.jpg",
+    "covers": "Levush, Orach Chaim: Hil. Tefillah?",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 80
+   },
+   {
+    "file": "rashi_script_book_p0090.jpg",
+    "covers": "Levush, Orach Chaim: Hil. BaHaB",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 90
+   },
+   {
+    "file": "rashi_script_book_p0100.jpg",
+    "covers": "Levush, Orach Chaim: Hil. Netilat Yadayim",
+    "chapters": [],
+    "streams": {},
+    "commons": "Levush-OH1-Berditchev-1818.pdf",
+    "pdf_page": 100
+   }
+  ],
+  "modern_prose": [
+   {
+    "file": "modern_prose_p0100.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: Shtei Reshuyot",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 100,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   },
+   {
+    "file": "modern_prose_p0130.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: Avdut be-Tokh Herut",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 130,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   },
+   {
+    "file": "modern_prose_p0160.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: Sovlanut",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 160,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   },
+   {
+    "file": "modern_prose_p0190.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: R. Mordechai Eliasberg",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 190,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   },
+   {
+    "file": "modern_prose_p0220.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: Maamar Rishon",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 220,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   },
+   {
+    "file": "modern_prose_p0250.jpg",
+    "covers": "Ahad Ha'am, Al Parashat Derakhim: Maamar Sheni",
+    "chapters": [],
+    "streams": {},
+    "commons": "Ehad_HaAm._Al_parashat_derakhim._1921.djvu",
+    "pdf_page": 250,
+    "benyehuda": [
+     933,
+     8251,
+     2977,
+     1153,
+     7415,
+     548
+    ]
+   }
+  ]
+ }
+}
