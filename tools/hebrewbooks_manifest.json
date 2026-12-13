@@ -1,0 +1,940 @@
+{
+ "note": "HebrewBooks.org single-page PDFs (private repo gav1256/ocr-test-scans, branch hebrewbooks-sample, folder hebrewbooks/). Pages may name Sefaria refs (streams+chapters or refs) for a CER score.",
+ "books": [
+  {
+   "id": 14,
+   "title": "אחי וראש  --  חיים יהודה אברהם",
+   "year": 1851,
+   "place": "Izmir",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 41
+    },
+    {
+     "page": 82
+    },
+    {
+     "page": 123
+    },
+    {
+     "page": 164
+    }
+   ]
+  },
+  {
+   "id": 291,
+   "title": "מבית מאיר - ג\"ח  --  סטאלעוויץ, מאיר בן אברהם",
+   "year": 1909,
+   "place": "Warsaw",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 102
+    },
+    {
+     "page": 204
+    },
+    {
+     "page": 307
+    },
+    {
+     "page": 409
+    }
+   ]
+  },
+  {
+   "id": 568,
+   "title": "אבני שהם - חלק ג  --  טאמאשאוו, משה בנימין בן אלכסנדר יהושע",
+   "year": 1959,
+   "place": "Brooklyn",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 39
+    },
+    {
+     "page": 79
+    },
+    {
+     "page": 118
+    },
+    {
+     "page": 158
+    }
+   ]
+  },
+  {
+   "id": 845,
+   "title": "שו\"ת מהרי\"א (יהודה יעלה) חלק א-ב  --  אסאד, יהודה בן ישראל, 1794-1866",
+   "year": 1873,
+   "place": "Lvov",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 79
+    },
+    {
+     "page": 159
+    },
+    {
+     "page": 238
+    },
+    {
+     "page": 318
+    }
+   ]
+  },
+  {
+   "id": 916,
+   "title": "Igrot Moshe, vol1 OC, nd",
+   "year": null,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 40
+    },
+    {
+     "page": 42
+    }
+   ]
+  },
+  {
+   "id": 918,
+   "title": "Igrot Moshe, vol4 CM OC2 EH2, nd",
+   "year": null,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 97
+    },
+    {
+     "page": 193
+    },
+    {
+     "page": 289
+    }
+   ]
+  },
+  {
+   "id": 1122,
+   "title": "בנין ציון החדשות  --  אטלינגר, יעקב יוקב בן אהרן (ערוך לנר) 1798-1871",
+   "year": 1878,
+   "place": "Vilnius",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 20
+    },
+    {
+     "page": 40
+    },
+    {
+     "page": 60
+    },
+    {
+     "page": 80
+    }
+   ]
+  },
+  {
+   "id": 1399,
+   "title": "שו\"ת רבי גבריאל אשכנזי חלק א  --  גבריאל בן רחמים אשכנזי",
+   "year": 1985,
+   "place": "Jerusalem",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 55
+    },
+    {
+     "page": 110
+    },
+    {
+     "page": 166
+    },
+    {
+     "page": 221
+    }
+   ]
+  },
+  {
+   "id": 1676,
+   "title": "מגדל השן  --  גסנבויר, שמואל נחום",
+   "year": 1884,
+   "place": "Lvov",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 35
+    },
+    {
+     "page": 71
+    },
+    {
+     "page": 106
+    },
+    {
+     "page": 142
+    }
+   ]
+  },
+  {
+   "id": 1953,
+   "title": "שו\"ת הרדב\"ז - חלק ח  --  זמרא, דוד בן שלמה אבן",
+   "year": 1982,
+   "place": "Bnei Brak",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 40
+    },
+    {
+     "page": 80
+    },
+    {
+     "page": 120
+    },
+    {
+     "page": 160
+    }
+   ]
+  },
+  {
+   "id": 2230,
+   "title": "דרש אב - ויקרא  --  יודלביץ, אברהם אהרן, 1850-1930",
+   "year": 1921,
+   "place": "New York",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 47
+    },
+    {
+     "page": 93
+    },
+    {
+     "page": 140
+    },
+    {
+     "page": 186
+    }
+   ]
+  },
+  {
+   "id": 2507,
+   "title": "נחלת אהרן  --  מילבסקי, אהרן בן משה אריה",
+   "year": 1951,
+   "place": "Monvtevideo",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 16
+    },
+    {
+     "page": 32
+    },
+    {
+     "page": 48
+    },
+    {
+     "page": 64
+    }
+   ]
+  },
+  {
+   "id": 3338,
+   "title": "קונטרס הבכורים  --  נוסבוים, ברוך",
+   "year": 1960,
+   "place": "Toronto",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 14
+    },
+    {
+     "page": 28
+    },
+    {
+     "page": 41
+    },
+    {
+     "page": 55
+    }
+   ]
+  },
+  {
+   "id": 3615,
+   "title": "כתר היהודי  --  יעקב יצחק בן אשר, מפרשיסחה, 1766-1813",
+   "year": 1929,
+   "place": "Jerusalem",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 13
+    },
+    {
+     "page": 25
+    },
+    {
+     "page": 38
+    },
+    {
+     "page": 50
+    }
+   ]
+  },
+  {
+   "id": 3892,
+   "title": "Esh Kodesh, Jerusalem 1960",
+   "year": 1960,
+   "source": "chosen",
+   "pages": [
+    {
+     "page": 20
+    },
+    {
+     "page": 40
+    },
+    {
+     "page": 60
+    }
+   ],
+   "sefaria": [
+    [
+     "Esh Kodesh",
+     "Jerusalem, 1960"
+    ]
+   ]
+  },
+  {
+   "id": 4169,
+   "title": "טהרת יום טוב - חלק יד  --  דיטש, חנניה יום טוב ליפה",
+   "year": 1966,
+   "place": "New York",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 87
+    },
+    {
+     "page": 174
+    },
+    {
+     "page": 260
+    },
+    {
+     "page": 347
+    }
+   ]
+  },
+  {
+   "id": 4446,
+   "title": "קונטרס משנת הישיבה א  --  מנשה קליין",
+   "year": null,
+   "place": "?",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 5
+    },
+    {
+     "page": 9
+    },
+    {
+     "page": 14
+    },
+    {
+     "page": 18
+    }
+   ]
+  },
+  {
+   "id": 5000,
+   "title": "רינון יצחק  --  מלר, יצחק בן אליהו",
+   "year": 1805,
+   "place": "Zholkva",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 20
+    },
+    {
+     "page": 39
+    },
+    {
+     "page": 59
+    },
+    {
+     "page": 78
+    }
+   ]
+  },
+  {
+   "id": 5554,
+   "title": "אמירה נעימה  --  בלוך, חיים גבריאל בן יוסף",
+   "year": 1803,
+   "place": "Pod Brezitz",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 27
+    },
+    {
+     "page": 55
+    },
+    {
+     "page": 82
+    },
+    {
+     "page": 110
+    }
+   ]
+  },
+  {
+   "id": 5831,
+   "title": "זה ספר ויזרע יצחק  --  לניאדו, יצחק אליהו",
+   "year": 1928,
+   "place": "Aleppo",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 32
+    },
+    {
+     "page": 64
+    },
+    {
+     "page": 95
+    },
+    {
+     "page": 127
+    }
+   ]
+  },
+  {
+   "id": 6385,
+   "title": "צדה לדרך  --  צדיקוב, שלום בצלאל",
+   "year": 1896,
+   "place": "Baltimore",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 9
+    },
+    {
+     "page": 19
+    },
+    {
+     "page": 28
+    },
+    {
+     "page": 38
+    }
+   ]
+  },
+  {
+   "id": 8047,
+   "title": "באר יעקב  --  וילנצ’יק, יעקב",
+   "year": 1880,
+   "place": "Vilnius",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 7
+    },
+    {
+     "page": 13
+    },
+    {
+     "page": 20
+    },
+    {
+     "page": 26
+    }
+   ]
+  },
+  {
+   "id": 8324,
+   "title": "שבילי דוד - חושן משפט  --  זילבערשטיין, דוד יהודה בן אהרן ליפניק, נפ’ 1884",
+   "year": 1873,
+   "place": "Jerusalem",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 43
+    },
+    {
+     "page": 86
+    },
+    {
+     "page": 130
+    },
+    {
+     "page": 173
+    }
+   ]
+  },
+  {
+   "id": 9155,
+   "title": "שער המפקד - אורח חיים  --  בן שמעון, רפאל אהרן בן דוד, 1848-1928",
+   "year": 1908,
+   "place": "Alexandria",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 64
+    },
+    {
+     "page": 127
+    },
+    {
+     "page": 191
+    },
+    {
+     "page": 254
+    }
+   ]
+  },
+  {
+   "id": 9709,
+   "title": "פרי עץ הדר  --  הארפענעס, ישראל דוד בן מנחם נחום",
+   "year": 1986,
+   "place": "Brooklyn",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 32
+    },
+    {
+     "page": 64
+    },
+    {
+     "page": 96
+    },
+    {
+     "page": 128
+    }
+   ]
+  },
+  {
+   "id": 10540,
+   "title": "הגדה של פסח עם העתקת עברי טייטש עם פירוש ר' יעקב קראנץ  --",
+   "year": null,
+   "place": "Vilna",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 11
+    },
+    {
+     "page": 22
+    },
+    {
+     "page": 33
+    },
+    {
+     "page": 44
+    }
+   ]
+  },
+  {
+   "id": 10817,
+   "title": "הגדה של פסח מבוארה עם חמשה עשר באורים: כל בו, אמת ליעקב, ספורי נפלאות עם ציורים ועוד הוספות  --",
+   "year": 1883,
+   "place": "Vilna",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 18
+    },
+    {
+     "page": 35
+    },
+    {
+     "page": 53
+    },
+    {
+     "page": 70
+    }
+   ]
+  },
+  {
+   "id": 11094,
+   "title": "הגדה של פסח חסדי דוד  --  גרינוואלד; אליעזר דוד ב\"ר עמרם",
+   "year": 1931,
+   "place": "Satmar",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 30
+    },
+    {
+     "page": 60
+    },
+    {
+     "page": 89
+    },
+    {
+     "page": 119
+    }
+   ]
+  },
+  {
+   "id": 11550,
+   "title": "Sefer Yuchasin, Krakow 1580",
+   "year": 1580,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 84
+    },
+    {
+     "page": 168
+    },
+    {
+     "page": 252
+    }
+   ]
+  },
+  {
+   "id": 11932,
+   "title": "Terumat HaDeshen, Venice 1519",
+   "year": 1519,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 94
+    },
+    {
+     "page": 188
+    },
+    {
+     "page": 281
+    }
+   ],
+   "sefaria": [
+    [
+     "Terumat HaDeshen",
+     "Warsaw 1882"
+    ]
+   ]
+  },
+  {
+   "id": 14278,
+   "title": "Mishneh Torah Zmanim, Warsaw 1881",
+   "year": 1881,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 16
+    },
+    {
+     "page": 18
+    },
+    {
+     "page": 38
+    },
+    {
+     "page": 40
+    }
+   ],
+   "sefaria": [
+    [
+     "Mishneh Torah, Sabbath",
+     "Torat Emet 363"
+    ],
+    [
+     "Maggid Mishneh on Mishneh Torah, Sabbath",
+     "ToratEmet"
+    ],
+    [
+     "Kessef Mishneh on Mishneh Torah, Sabbath",
+     "Torat Emet 363 "
+    ],
+    [
+     "Lechem Mishneh on Mishneh Torah, Sabbath",
+     "ToratEmet"
+    ],
+    [
+     "Hasagot HaRaavad on Mishneh Torah, Sabbath",
+     "ToratEmet"
+    ],
+    [
+     "Migdal Oz on Mishneh Torah, Sabbath",
+     "Friedberg Edition"
+    ]
+   ]
+  },
+  {
+   "id": 14336,
+   "title": "Chazon Ish Orach Chayim Moed, Jerusalem 1994",
+   "year": 1994,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 141
+    },
+    {
+     "page": 282
+    },
+    {
+     "page": 422
+    }
+   ]
+  },
+  {
+   "id": 15249,
+   "title": "מי באר מים חיים  --  הופמן, משה יוסף בן מיכאל, 1842-1928",
+   "year": null,
+   "place": "New York",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 63
+    },
+    {
+     "page": 126
+    },
+    {
+     "page": 190
+    },
+    {
+     "page": 253
+    }
+   ]
+  },
+  {
+   "id": 16080,
+   "title": "שמועסן מיט קינדער און יוגנד 12  --  מרכז לעניני חינוך",
+   "year": 2003,
+   "place": "New York",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 89
+    },
+    {
+     "page": 179
+    },
+    {
+     "page": 268
+    },
+    {
+     "page": 358
+    }
+   ]
+  },
+  {
+   "id": 19127,
+   "title": "דנא פשרא  --  אליהו בן אברהם שלמה, הכהן, 1659-1729",
+   "year": 1796,
+   "place": "?",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 28
+    },
+    {
+     "page": 57
+    },
+    {
+     "page": 85
+    },
+    {
+     "page": 114
+    }
+   ]
+  },
+  {
+   "id": 19958,
+   "title": "מימיני מיכאל - גיטין  --  קלוגסבלד, מיכאל",
+   "year": 2001,
+   "place": "?",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 84
+    },
+    {
+     "page": 168
+    },
+    {
+     "page": 253
+    },
+    {
+     "page": 337
+    }
+   ]
+  },
+  {
+   "id": 22331,
+   "title": "Even Sapir, vol1, unknown 1722",
+   "year": 1722,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 60
+    },
+    {
+     "page": 119
+    },
+    {
+     "page": 178
+    }
+   ]
+  },
+  {
+   "id": 22728,
+   "title": "קול יהודא  --  עייאש, יהודה בן יצחק",
+   "year": 1793,
+   "place": "Levorno",
+   "source": "random sample",
+   "pages": [
+    {
+     "page": 10
+    },
+    {
+     "page": 20
+    },
+    {
+     "page": 29
+    },
+    {
+     "page": 39
+    }
+   ]
+  },
+  {
+   "id": 30595,
+   "title": "Shem HaGedolim Chida, vol2, unknown 1786",
+   "year": 1786,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 51
+    },
+    {
+     "page": 101
+    },
+    {
+     "page": 151
+    }
+   ]
+  },
+  {
+   "id": 39979,
+   "title": "Mishneh Torah Mada Ahava, Warsaw 1881",
+   "year": 1881,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 96
+    },
+    {
+     "page": 191
+    },
+    {
+     "page": 286
+    }
+   ]
+  },
+  {
+   "id": 44070,
+   "title": "Leshon Limudim, Warsaw 1891",
+   "year": 1891,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 22
+    },
+    {
+     "page": 44
+    },
+    {
+     "page": 65
+    }
+   ]
+  },
+  {
+   "id": 46817,
+   "title": "Seder HaDorot, vol1, unknown nd",
+   "year": null,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 80
+    },
+    {
+     "page": 160
+    },
+    {
+     "page": 240
+    }
+   ],
+   "sefaria": [
+    [
+     "Seder HaDorot",
+     "Warsaw, 1878-1882"
+    ]
+   ]
+  },
+  {
+   "id": 49519,
+   "title": "Pri Megadim Orach Chayim, vol1, Sudylkiv 1819",
+   "year": 1819,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 59
+    },
+    {
+     "page": 118
+    },
+    {
+     "page": 176
+    }
+   ],
+   "sefaria": [
+    [
+     "Peri Megadim on Orach Chayim",
+     "Warsaw, 1877"
+    ]
+   ]
+  },
+  {
+   "id": 51247,
+   "title": "Adir BaMarom HaShalem, Jerusalem 1995",
+   "year": 1995,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 128
+    },
+    {
+     "page": 256
+    },
+    {
+     "page": 383
+    }
+   ]
+  },
+  {
+   "id": 63864,
+   "title": "Razin Genizin Tikkunim Chadashim, Elon Moreh 2019",
+   "year": 2019,
+   "source": "RH project PDFs",
+   "pages": [
+    {
+     "page": 150
+    },
+    {
+     "page": 300
+    },
+    {
+     "page": 449
+    }
+   ]
+  }
+ ]
+}
