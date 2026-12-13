@@ -112,22 +112,54 @@ def _split_tall(ink: np.ndarray, box, pitch: float) -> list[list[int]]:
     tall component: cut it at the emptiest rows, one cut per extra line."""
     x0, y0, x1, y1 = box
     h = y1 - y0
-    n = max(2, int(round(h / pitch)))
     if h < 1.25 * pitch:
         return [box]
     prof = (ink[y0:y1, x0:x1] > 0).sum(1).astype(float)
     prof = np.convolve(prof, np.ones(3) / 3, "same")
-    cuts = []
-    for k in range(1, n):
-        c = int(k * h / n)
-        lo, hi = max(1, c - int(0.3 * pitch)), min(h - 1, c + int(0.3 * pitch))
-        if hi <= lo:
-            continue
-        c = lo + int(np.argmin(prof[lo:hi]))
-        # a real gap between two lines: few pixels of ink on that row (an
-        # ascender or descender), against a full line's worth in the bodies
-        if prof[c] < 0.25 * np.percentile(prof, 75):
-            cuts.append(c)
+    p75 = np.percentile(prof, 75)
+    narrow = x1 - x0 < 3 * pitch
+
+    def cuts_for(n):
+        cuts, ends = [], []
+        for k in range(1, n):
+            c = int(k * h / n)
+            lo, hi = max(1, c - int(0.3 * pitch)), min(h - 1, c + int(0.3 * pitch))
+            if hi <= lo:
+                continue
+            c = lo + int(np.argmin(prof[lo:hi]))
+            # a real gap between two lines: few pixels of ink on that row (an
+            # ascender or descender), against a full line's worth in the bodies
+            # (a word or two at a line end: a descender meeting an ascender
+            # is a large share of so narrow a piece, so judge the row by the
+            # letter bodies on either side of it)
+            thin = 0.25 * p75
+            if narrow:
+                thin = max(thin, 0.25 * min(prof[:c].max(), prof[c:].max()))
+            if prof[c] >= thin:
+                continue
+            # the middle of the thin rows, so that a descender stays with its
+            # own line and an ascender with its own; one cut for each white
+            a, b = c, c
+            while a > 0 and prof[a - 1] < thin:
+                a -= 1
+            while b < h - 1 and prof[b + 1] < thin:
+                b += 1
+            if not cuts or a > ends[-1]:
+                cuts.append((a + b + 1) // 2)
+                ends.append(b)
+        # every slice must hold a line body, not just ascenders or descenders
+        edges = [0] + cuts + [h]
+        if any(prof[a:b].max(initial=0) < 0.5 * p75 for a, b in zip(edges, edges[1:])):
+            return []
+        return cuts
+
+    # lines set tighter than the page's usual pitch (small type in a margin
+    # note, a crowded line end) fit one line more than the height suggests
+    n = max(2, int(round(h / pitch)))
+    cuts = cuts_for(n)
+    more = cuts_for(n + 1)
+    if len(more) > len(cuts):
+        cuts = more
     if not cuts:
         return [box]
     out, a = [], 0
@@ -138,6 +170,24 @@ def _split_tall(ink: np.ndarray, box, pitch: float) -> list[list[int]]:
         if len(cols) and len(rows):
             out.append([x0 + int(cols[0]), y0 + a + int(rows[0]), x0 + int(cols[-1]) + 1, y0 + a + int(rows[-1]) + 1])
         a = c
+    return out
+
+
+def _absorb_inside(boxes: list[list[int]]) -> list[list[int]]:
+    """A piece left on its own inside a line's box (a word whose ascender
+    or descender reached into the line beside it, so it never joined its
+    own) would be read twice: once in the line's crop, once on its own.
+    Fold it into the line whose row it shares."""
+    boxes = sorted((list(b) for b in boxes), key=lambda b: b[0] - b[2])  # widest first
+    out: list[list[int]] = []
+    for b in boxes:
+        h = b[3] - b[1]
+        home = next((o for o in out if o[0] <= b[0] and b[2] <= o[2]
+                     and min(o[3], b[3]) - max(o[1], b[1]) >= 0.6 * min(h, o[3] - o[1])), None)
+        if home is None:
+            out.append(b)
+        else:
+            home[1], home[3] = min(home[1], b[1]), max(home[3], b[3])
     return out
 
 
@@ -645,6 +695,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     boxes = [b for b in boxes if b[2] - b[0] >= 1.2 * xh and b[3] - b[1] < 4 * pitch]
     boxes = join_pieces(boxes, pitch, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
+    boxes = _absorb_inside(boxes)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
     lines.sort(key=lambda l: (l.bbox[1], l.bbox[0]))
     return lines, rules, xh
