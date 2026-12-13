@@ -5,7 +5,7 @@ Google Cloud bucket, against Sefaria's text of the same daf: the Gemara
 (Vilna Edition, public domain; Rashi script). Pages and texts are
 downloaded into the cache folder at run time and never committed here.
 
-    python tools/eval_vilna.py [--work DIR] [--pages N] [--score-only] [extract options]
+    python tools/eval_vilna.py [--edition vilna|bomberg] [--work DIR] [--pages N] [--score-only] [extract options]
 
 The reference is a whole daf per stream, not lines, so the score is order
 free: each extracted line is matched to its best substring in the Gemara,
@@ -58,6 +58,18 @@ PAGES = ["Berakhot 5a", "Berakhot 20b", "Berakhot 40a", "Shabbat 21b", "Shabbat 
          "Kiddushin 30b", "Bava Kamma 30a", "Bava Kamma 80b", "Bava Metzia 21a", "Bava Metzia 60b",
          "Bava Batra 50a", "Sanhedrin 20a", "Sanhedrin 60a", "Avodah Zarah 20a", "Chullin 60b",
          "Chullin 100a", "Menachot 40a"]
+# --edition bomberg: the Venice printing of Daniel Bomberg (1520-23, public
+# domain), an older type and layout; Sefaria keeps high-resolution scans of
+# these five tractates (the others are only 1024 px wide). The text is
+# scored against the same Vilna-based references, so readings where the two
+# printings differ count as errors: compare runs with each other, not with
+# the Vilna figures.
+MANUSCRIPTS = "https://www.sefaria.org/api/manuscripts/"
+BOMBERG_PAGES = ["Yevamot 20a", "Yevamot 45b", "Yevamot 70a", "Yevamot 100b", "Gittin 10b", "Gittin 30a",
+                 "Gittin 55b", "Gittin 75a", "Kiddushin 20a", "Kiddushin 45b", "Kiddushin 65a",
+                 "Nedarim 25a", "Nedarim 60b", "Bava Batra 15a", "Bava Batra 40b", "Bava Batra 75a",
+                 "Bava Batra 110b", "Bava Batra 150a"]
+BOMBERG_WIDTH = 2800   # the scans are 5610 px wide: halved, near a phone photo
 MAX_DIST = 0.3
 RASHBAM = {"Bava Batra"}
 SMALL = 0.75   # lines in type under this share of the commentary's are left out
@@ -70,6 +82,22 @@ def _fetch(url: str, dst: Path) -> Path:
         with urllib.request.urlopen(url, timeout=120) as r:
             data = r.read()
         dst.write_bytes(data)
+    return dst
+
+
+def _bomberg(page: str, dst: Path) -> Path:
+    """The Bomberg scan of PAGE (from Sefaria's manuscript index), halved."""
+    if not dst.exists():
+        with urllib.request.urlopen(MANUSCRIPTS + urllib.parse.quote(page.replace(" ", "_")), timeout=60) as r:
+            pages = json.loads(r.read())
+        url = next(x["image_url"] for x in pages if x["manuscript_slug"].startswith("bomberg"))
+        url = url.replace("https://manuscripts.sefaria.org/", "https://storage.googleapis.com/sefaria-manuscripts/")
+        raw = _fetch(url, dst.with_suffix(".orig.jpg"))
+        from PIL import Image
+        im = Image.open(raw)
+        im.convert("RGB").resize((BOMBERG_WIDTH, round(im.height * BOMBERG_WIDTH / im.width)),
+                                 Image.LANCZOS).save(dst, quality=92)
+        raw.unlink()
     return dst
 
 
@@ -89,7 +117,7 @@ def _flat(x) -> list[str]:
 def texts(tractate: str, daf: str, d: Path) -> dict[str, str]:
     out = {}
     for k, (ref, version) in STREAMS.items():
-        if k == "rashi" and tractate in RASHBAM:
+        if k == "rashi" and tractate in RASHBAM and int(daf[:-1]) >= 29:
             # (from 29a of Bava Batra on, the commentary beside the Gemara
             # is the Rashbam's, set where Rashi's would be)
             ref = "Rashbam on {t}.{d}"
@@ -210,14 +238,19 @@ def main(argv: list[str]) -> None:
             del argv[i:i + 2]
             return v
         return default
-    work = Path(opt("--work", str(cache_dir().parent / "vilna-work")))
-    pages = PAGES[:int(opt("--pages", len(PAGES)))]
-    d = cache_dir().parent / "vilna-test"
+    edition = opt("--edition", "vilna")
+    work = Path(opt("--work", str(cache_dir().parent / f"{edition}-work")))
+    all_pages = BOMBERG_PAGES if edition == "bomberg" else PAGES
+    pages = all_pages[:int(opt("--pages", len(all_pages)))]
+    d = cache_dir().parent / f"{edition}-test"
     imgs, gts = [], {}
     for p in pages:
         tractate, daf = p.rsplit(" ", 1)
         name = f"{tractate.replace(' ', '_')}_{daf}"
-        imgs.append(_fetch(BUCKET + name + ".jpg", d / (name + ".jpg")))
+        if edition == "bomberg":
+            imgs.append(_bomberg(p, d / (name + ".jpg")))
+        else:
+            imgs.append(_fetch(BUCKET + name + ".jpg", d / (name + ".jpg")))
         gts[name] = (tractate, daf)
     check_hashes(d)
     if "--score-only" in argv:   # score the work folder as it is
