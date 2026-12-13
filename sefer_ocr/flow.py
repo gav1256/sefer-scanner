@@ -1730,6 +1730,14 @@ def _real_word(text: str, conf: float, script: re.Pattern) -> bool:
     return bool(VOWEL.search(t)) if re.match(r"[A-Za-z]", t) else True
 
 
+def ordered_words(words: list[dict], direction: str) -> list[dict]:
+    """A line's OCR words in reading order (row by row)."""
+    ws = []
+    for row in _word_rows(words):
+        ws += order_row(row, direction)
+    return ws
+
+
 def attach_words(lines: list[Line], words: list[dict], direction: str) -> None:
     """Hang OCR words (tesseract TSV rows) on the lines that hold them."""
     for w in words:
@@ -1744,9 +1752,7 @@ def attach_words(lines: list[Line], words: list[dict], direction: str) -> None:
         if best is not None and best_a > 0.4 * area:
             best.words.append(w)
     for l in lines:
-        ws = []
-        for row in _word_rows(l.words):
-            ws += order_row(row, direction)
+        ws = ordered_words(l.words, direction)
         l.text = " ".join(w["text"] for w in ws)
         l.conf = float(np.mean([float(w["conf"]) for w in ws])) if ws else 0.0
 
@@ -1878,8 +1884,14 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
         return [box[0] + x_offset, box[1], box[2] + x_offset, box[3]]
 
     def line_dict(l: Line):
-        return {"bbox": sh(l.bbox), "text": l.text, "conf": round(l.conf, 1), "height": int(l.height),
-                "body": round(l.body, 1)}
+        d = {"bbox": sh(l.bbox), "text": l.text, "conf": round(l.conf, 1), "height": int(l.height),
+             "body": round(l.body, 1)}
+        ws = ordered_words(l.words, direction)
+        if ws and len(ws) == len(l.text.split()):
+            # word boxes, in text order (dropped before the layout is written)
+            d["_wb"] = [sh([int(w["left"]), int(w["top"]), int(w["left"]) + int(w["width"]),
+                            int(w["top"]) + int(w["height"])]) for w in ws]
+        return d
 
     def kind_of(l: Line) -> str:
         """'keep' for a line already in the target script (a quoted verse,
