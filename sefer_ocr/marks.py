@@ -260,9 +260,9 @@ def sequence(readings: list[str]) -> list[str | None]:
     """Note markers on a page run in sequence (קפד, קפה, קפו...). Keep the
     longest run of readings that rise by 1-3 in reading order; a reading
     that misses the run is corrected to the number it should be when it is
-    one letter away from it (פז for קפז, ולח for קלח), else dropped. Lone
-    markers (no run of two) are kept when they read as a number of two
-    letters or more, or of digits."""
+    one letter away from it (פז for קפז, ולח for קלח), else dropped. A lone
+    marker (no run of two) is kept when it is the only reading on the page
+    that is a number of two letters or more, or of digits."""
     vals = [value(r) if r else None for r in readings]
     n = len(readings)
     best = [1 if v is not None else 0 for v in vals]
@@ -275,9 +275,11 @@ def sequence(readings: list[str]) -> list[str | None]:
                 best[j], prev[j] = best[i] + 1, i
     out: list[str | None] = [None] * n
     if not n or max(best) < 2:
-        for i, r in enumerate(readings):
-            if vals[i] is not None and (len(r) >= 2 or r.isdigit()):
-                out[i] = r
+        # no run: one marker alone on the page is believed; two or more
+        # that do not run in sequence are letters of the text
+        ok = [i for i, r in enumerate(readings) if vals[i] is not None and (len(r) >= 2 or r.isdigit())]
+        if len(ok) == 1:
+            out[ok[0]] = readings[ok[0]]
         return out
     j = max(range(n), key=lambda k: best[k])
     chain = []

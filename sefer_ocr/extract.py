@@ -29,6 +29,7 @@ from . import preprocess
 from . import models
 from . import rashi
 from . import marks
+from . import elements
 from . import adapt as _adapt
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
@@ -533,12 +534,47 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
+    lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
+    heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
+    elements.analyse(lay, np.array(preprocess.normalize(im).convert("L")), np.array(im.convert("L")),
+                     page_ink, lambda boxes, what: read_number(im, boxes, heb_lang) if what == "number"
+                     else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
+                     read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
+    segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
             "paragraphs": paras, "streams": streams, "page_kinds": kinds, "direction": direction,
             "source": source, "target": target, "extractor": 3, "gutter": gutter,
-            "rashi_lines": n_rashi, "marks": n_marks}
+            "rashi_lines": n_rashi, "marks": n_marks, "elements": lay["elements"], "schema": lay["schema"]}
+
+
+def read_letter(arr: np.ndarray, lang: str) -> str:
+    """One big letter (a cleaned drop cap), black on white."""
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "l.png"
+        h = arr.shape[0]
+        img = Image.fromarray(arr)
+        if h > 0 and h != 80:
+            img = img.resize((max(1, round(arr.shape[1] * 80 / h)), 80), Image.LANCZOS)
+        img.save(p)
+        try:
+            return subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
+                                  text=True, timeout=60, encoding="utf-8", errors="replace").stdout.strip()
+        except subprocess.TimeoutExpired:
+            return ""
+
+
+def read_number(im: Image.Image, boxes: list[list[int]], heb: str | None) -> list[str]:
+    """Read page numbers and section letters found inside decorations: as
+    digits when they read as digits, else as Hebrew letters."""
+    lat = read_small(im, boxes, "eng", height=40)
+    he = read_small(im, boxes, heb, height=40) if heb else [""] * len(boxes)
+    out = []
+    for a, b in zip(lat, he):
+        a2 = re.sub(r"[^0-9]", "", a)
+        out.append(a2 if a2 and len(a2) >= len(re.sub(r"\W", "", a)) - 1 else (b or a))
+    return out
 
 
 def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48) -> list[str]:
