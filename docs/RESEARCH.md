@@ -225,6 +225,20 @@ read with DictaRashi (section 3).
     unchanged. Tried and dropped: voting over 3-11 crops or binarisations,
     heb_rivok as a second opinion, final-letter rules, contrast and sharpen
     filters, confusion-pair fixes without the model's alternatives.
+    Round 10: 4.4% -> 3.6% by line, 2.6% -> 2.2% by chunk. (1) On a Talmud
+    page (square main text, Rashi-script commentary) every line is read
+    twice, alone, by DictaRashi and by heb_rivok, and the better scoring
+    reading kept (DictaRashi's unless heb_rivok scores 5 more): the stream a
+    line was filed under no longer decides, since Tosafot under the Gemara
+    is often filed as main text (rashi._apply_talmud; 4.4% -> 3.9%). A
+    line read alone by heb_rivok also beats the page-wide reading on the
+    Gemara (3.6% -> 3.3% by chunk). (2) Lines across a gutter: on a page
+    of 3+ columns the cut now also fires where the line ends at the edge of
+    the column just beside the gutter, and a short gutter (Tosafot beside
+    Rashi for a few lines over the Gemara) is cut where its white runs
+    straight down 4+ lines (flow.cut_at_channels). Rashi lines found 74% ->
+    82%, Tosafot 75% -> 82%. Dicta (0.44%), the Messianic Temple eval and
+    the synthetic corpus unchanged, its Rashi CER 4.0% -> 3.7%.
   * Verse pieces (extractor 3): a pointed verse is often found as several
     boxes. Boxes on the same or next line and close together are now read
     again as one box, which recovers the words between them: Hebrew verse
