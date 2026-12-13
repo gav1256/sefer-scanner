@@ -24,20 +24,30 @@ ELEMENT = {"ornament": "ornament", "band": "ornament", "initial": "initial", "fr
 def regions(lay: dict) -> list[tuple[str, list[float]]]:
     out = []
     streams = {}
+    heads = []
     for s in lay.get("segments", []):
         if s.get("kind", "text") != "text" and not s.get("lines"):
             continue
         role = s.get("role") or ""
+        st = str(s.get("stream", "0:0"))
+        level = st.split(":")[-1]          # page:level, e.g. 0:0 main, 0:1r commentary, 0:n notes
         if role in ROLE:
             c = ROLE[role]
+        elif level == "t":
+            c = "column_title"
+        elif level == "n":
+            c = "footnote"
+        elif level == "h":
+            c = "running_head"
         else:
-            st = str(s.get("stream", "0:0"))
-            c = "text" if st.split(":")[0] == "0" else "commentary"
+            c = "text" if level == "0" else "commentary"
         bb = s.get("bbox")
         if not bb:
             continue
         if c in ("text", "commentary", "footnote"):
             streams.setdefault((c, s.get("stream")), []).append(list(bb))
+        elif c == "running_head":
+            heads.append(list(bb))
         else:
             out.append((c, list(bb)))
     for (c, _), boxes in streams.items():
@@ -53,6 +63,16 @@ def regions(lay: dict) -> list[tuple[str, list[float]]]:
             else:
                 blocks.append(b)
         out += [(c, b) for b in blocks]
+    # the running head: one box per row (as the truth has it)
+    rows = []
+    for b in sorted(heads, key=lambda b: b[1]):
+        for r in rows:
+            if abs((r[1] + r[3]) / 2 - (b[1] + b[3]) / 2) < max(10, 0.6 * (b[3] - b[1])):
+                r[:] = [min(r[0], b[0]), min(r[1], b[1]), max(r[2], b[2]), max(r[3], b[3])]
+                break
+        else:
+            rows.append(b)
+    out += [("running_head", r) for r in rows]
     for e in lay.get("elements", []):
         c = ELEMENT.get(e.get("type"))
         if c and e.get("bbox"):

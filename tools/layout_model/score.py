@@ -77,13 +77,26 @@ def main(argv=None):
     ap.add_argument("truth")
     ap.add_argument("pred")
     ap.add_argument("--min-score", type=float, default=0.3)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--merge-body", action="store_true",
+                    help="count text, commentary and footnote as one class (layout without stream roles)")
     a = ap.parse_args(argv)
     truth = json.load(open(a.truth, encoding="utf-8"))
     preds = json.load(open(a.pred, encoding="utf-8"))
     if isinstance(preds, dict):
         ids = {im["file_name"]: im["id"] for im in truth["images"]}
         preds = [dict(p, image_id=ids[f]) for f, ps in preds.items() if f in ids for p in ps]
-    print(json.dumps(score(truth, preds, a.min_score), indent=1))
+    if a.merge_body:
+        names = {c["id"]: c["name"] for c in truth["categories"]}
+        tid = next(i for i, n in names.items() if n == "text")
+        body = {i for i, n in names.items() if n in ("text", "commentary", "footnote")}
+        truth = dict(truth, annotations=[dict(x, category_id=tid if x["category_id"] in body else x["category_id"])
+                                         for x in truth["annotations"]])
+        preds = [dict(p, category_id=tid if p["category_id"] in body else p["category_id"]) for p in preds]
+    res = score(truth, preds, a.min_score)
+    print(json.dumps(res, indent=1) if a.json else
+          "\n".join(f"{k:14s} F1 {v['F1']:.3f}  P {v['P']:.3f}  R {v['R']:.3f}  n={v['true']}"
+                    for k, v in res.items() if not k.startswith("_")) + f"\nmacro F1 {res['_macro_F1']}")
 
 
 if __name__ == "__main__":
