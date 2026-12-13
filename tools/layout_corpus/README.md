@@ -19,7 +19,12 @@ them. Nothing from a book is kept in the repo: texts are fetched when
 * `eval_layout.py SYNTH WORK` scores lines found, lines read across a
   gutter, stream assignment, reading order, paragraph breaks, paragraphs
   joined over a column and over a page, head and heading roles, the
-  running head's word order, page numbers, and OCR error rate.
+  running head's word order, page numbers, and OCR error rate. "Lines
+  across columns" counts only body and heading lines read together across
+  a gutter; a head row (running title and page number, stored as separate
+  lines in the ground truth) read as one line is counted apart, as "head
+  rows joined". Before this split the metric read 1.2% for 0.1% real
+  cases (rows above: old definition).
 
 ## Results (all 68 pages)
 
