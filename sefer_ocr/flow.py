@@ -622,6 +622,23 @@ def page_gutters(ink: np.ndarray, boxes: list[list[int]], pitch: float, xh: floa
     return out
 
 
+def _ends_with_column(p: list[int], boxes: list[list[int]], a: int, b: int, pitch: float, xh: float,
+                      both_ends: bool = False) -> bool:
+    """Does the piece P, which runs across the gutter a..b, end where the
+    lines of the column just beside the gutter end (the column's outer edge
+    near P)? Then it is two lines of two columns read as one. On a Talmud
+    page there are more than two columns, and the outermost edges over the
+    whole gutter (cut_at_gutters' `outer`) belong to another column.
+    BOTH_ENDS: do both of its ends meet a column's edge?"""
+    cy = (p[1] + p[3]) / 2
+    near = [o for o in boxes if o is not p and abs((o[1] + o[3]) / 2 - cy) < 8 * pitch]
+    right = [o[2] for o in near if b - 2 <= o[0] <= b + 2 * xh]
+    left = [o[0] for o in near if a - 2 * xh <= o[2] <= a + 2]
+    r_ok = sum(abs(p[2] - r) < xh for r in right) >= 2
+    l_ok = sum(abs(p[0] - l) < xh for l in left) >= 2
+    return (r_ok and l_ok) if both_ends else (r_ok or l_ok)
+
+
 def cut_at_gutters(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[list[int]]:
     """Cut every line that runs across a page gutter (page_gutters) where it
     has no ink of its own in the gutter: two lines of two columns read as
@@ -653,7 +670,8 @@ def cut_at_gutters(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: fl
             for p in parts:
                 cy = (p[1] + p[3]) / 2
                 at_edge = (c0 is not None and abs(p[0] - c0) < 2 * pitch) or \
-                          (c1 is not None and abs(p[2] - c1) < 2 * pitch)
+                          (c1 is not None and abs(p[2] - c1) < 2 * pitch) or \
+                          _ends_with_column(p, boxes, a, b, pitch, xh)
                 if p[0] < a and p[2] > b and y0 <= cy <= y1 and at_edge and not ink[p[1]:p[3], a:b].any():
                     for q0, q1 in ((p[0], a), (b, p[2])):
                         cols = np.nonzero(ink[p[1]:p[3], q0:q1].any(0))[0]
@@ -664,6 +682,66 @@ def cut_at_gutters(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: fl
                     nxt.append(p)
             parts = nxt
         out += parts
+    return out
+
+
+def cut_at_channels(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float,
+                    min_lines: float = 4.0) -> list[list[int]]:
+    """Cut a line at a white gap that runs on straight down through the
+    lines above and below it, with text on both sides: a short gutter
+    (page_gutters wants a gutter down a third of the page). On a Talmud
+    page Tosafot and Rashi stand side by side over the Gemara for a few
+    lines only, and their lines were read across the gutter as one. A word
+    space does not line up through MIN_LINES lines."""
+    H, W = ink.shape
+    m = int(3 * pitch)
+    out = []
+    for p in boxes:
+        x0, y0, x1, y1 = p
+        if x1 - x0 < 6 * xh:
+            out.append(p)
+            continue
+        cols = ink[y0:y1, x0:x1].any(0)
+        cuts = []
+        x = 0
+        n = len(cols)
+        while x < n:
+            if cols[x]:
+                x += 1
+                continue
+            a = x
+            while x < n and not cols[x]:
+                x += 1
+            if a == 0 or x == n or x - a < xh:
+                continue
+            g0, g1 = x0 + a, x0 + x
+            core = ink[:, g0 + 1:g1 - 1].any(1)
+            top = y0
+            while top > 0 and not core[top - 1]:
+                top -= 1
+            bot = y1
+            while bot < H and not core[bot]:
+                bot += 1
+            if bot - top < min_lines * pitch:
+                continue
+            both = ink[top:bot, max(0, g0 - m):g0].any(1) & ink[top:bot, g1:min(W, g1 + m)].any(1)
+            if both.sum() < 0.5 * (min_lines - 1) * pitch:
+                continue
+            # white on one side of the line only: a heading over two
+            # columns has it too, under it; the line is two columns' first
+            # (or last) row only where its ends are the columns' edges
+            above, below = both[:y0 - top].sum(), both[y1 - top:].sum()
+            if min(above, below) < 0.5 * pitch and not _ends_with_column(p, boxes, g0, g1, pitch, xh, both_ends=True):
+                continue
+            cuts.append((g0, g1))
+        if not cuts:
+            out.append(p)
+            continue
+        edges = [x0] + [c for g in cuts for c in g] + [x1]
+        for q0, q1 in zip(edges[::2], edges[1::2]):
+            c = np.nonzero(ink[y0:y1, q0:q1].any(0))[0]
+            if len(c):
+                out.append([q0 + int(c[0]), y0, q0 + int(c[-1]) + 1, y1])
     return out
 
 
@@ -745,6 +823,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     boxes = [b for b in boxes if b[2] - b[0] >= 1.2 * xh and b[3] - b[1] < 4 * pitch]
     boxes = join_pieces(boxes, pitch, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
+    boxes = cut_at_channels(boxes, ink, pitch, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
