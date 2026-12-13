@@ -1,0 +1,264 @@
+"""Tune the Rashi-script reader to the typeface of one book.
+
+DictaRashi was trained on the Rashi type of later printings. On an older
+one, such as the Venice Talmud of Daniel Bomberg (1520-23), its letters
+are cut differently: ש looks like ס or ט, ד like ר, נ like כ, צ like ב,
+and the reader confuses them all through the book (on 18 Bomberg pages 8.0%
+character error against 1.2% on the Vilna Shas). The book itself shows
+it: many of the words read are not in the word list, and most of those
+become common words when one of a few letter pairs is swapped.
+
+So, after a first reading of the whole book:
+
+1. Rate: the share of words in the re-read (Rashi-pass) lines that are not
+   in the word list. A typeface the reader knows stays under about 2.5%
+   (Vilna Shas 1.8%, Dicta's Rashi pages 2.4%); Bomberg 7%. Under
+   GATE_OOV nothing is done.
+2. Letter pairs: for each word not in the list, the single-letter swaps that
+   make a common word; a pair that does so often for its letter (ר->ד,
+   ס->ש ...) is a confusion of this typeface. Lines are corrected with
+   those pairs (a word not in the list, or one that becomes a far more
+   common word: כמי -> נמי).
+3. Labels: lines whose every word is then in the list are taken as read
+   right (no reference text is used), cut from the page and written with
+   their text.
+4. Training: DictaRashi is trained further on those lines for a few
+   thousand steps (tesseract's lstmtraining; about three minutes on four cores), and
+   the book is read again with the tuned copy, kept in WORK/adapt/.
+
+On the Bomberg pages (tools/eval_vilna.py --edition bomberg) this takes the
+chunk error from 8.0% to 5.7-5.9% (training is not deterministic; a second round
+on the new reading gains about 0.3 more, not done by default). Books under
+the gate are not touched, so Vilna and Dicta are unchanged by construction.
+Needs lstmtraining, which comes with tesseract (on Windows with the UB
+Mannheim installer); without it the step is skipped with a note.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from PIL import Image
+
+from . import lexicon
+
+GATE_OOV = 0.04        # share of words not in the list from which a book is adapted
+MIN_WORDS = 1500       # words read in Rashi-pass lines needed to judge
+MIN_LINES = 150        # labelled lines needed to train
+MAX_LINES = 3000
+MIN_WORDS_LINE = 4     # words a labelled line must have
+PAIR_MIN = 10          # a letter pair must fix this many words ...
+PAIR_RATE = 0.003      # ... and this share of the letter's occurrences
+RATIO = 20             # a word in the list is swapped only for one this many times more common
+ITERATIONS = 4000
+
+LETTERS = "אבגדהוזחטיכלמנסעפצקרשתךםןףץ"
+FINAL = {"כ": "ך", "מ": "ם", "נ": "ן", "פ": "ף", "צ": "ץ"}
+_WORD = re.compile("[א-ת]+")
+# a label must be plain Hebrew text (no Latin, digits or stray marks the model
+# would learn to see)
+_PLAIN = re.compile("[א-ת '\".,:;()\\[\\]-]+")
+
+
+def _lines(layouts: list[Path]):
+    """(page stem, line) for each line re-read by the Rashi pass."""
+    for lp in layouts:
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        if lay.get("extractor") != 3:
+            continue
+        for s in lay["segments"]:
+            for ln in s["lines"]:
+                if ln.get("ocr") and ln.get("text"):
+                    yield lp.stem, ln
+
+
+def oov_rate(layouts: list[Path], lex: dict[str, int]) -> tuple[float, int]:
+    """(share of words not in the list, words) over the Rashi-pass lines."""
+    n = miss = 0
+    for _, ln in _lines(layouts):
+        for w in _WORD.findall(ln["text"]):
+            if len(w) >= 2:
+                n += 1
+                miss += lex.get(w, 0) < lexicon.MIN_COUNT
+    return miss / max(1, n), n
+
+
+def _swap(w: str, i: int, b: str) -> str:
+    return w[:i] + (FINAL.get(b, b) if i == len(w) - 1 else b) + w[i + 1:]
+
+
+def learn_pairs(words: Counter, lex: dict[str, int]) -> dict[str, list[tuple[str, float]]]:
+    """Letter confusions of this typeface: {read letter: [(true letter, rate)]}."""
+    pair: Counter = Counter()
+    letters: Counter = Counter()
+    for w, c in words.items():
+        for ch in w:
+            letters[ch] += c
+    for w, c in words.items():
+        if len(w) < 2 or lex.get(w, 0) >= lexicon.MIN_COUNT:
+            continue
+        fixes = {(a, b) for i, a in enumerate(w) for b in LETTERS
+                 if b != a and lex.get(_swap(w, i, b), 0) >= 5}
+        for p in fixes:
+            pair[p] += c / len(fixes)
+    out: dict[str, list[tuple[str, float]]] = {}
+    for (a, b), c in pair.items():
+        r = c / letters[a]
+        if c >= PAIR_MIN and r >= PAIR_RATE:
+            out.setdefault(a, []).append((b, r))
+    return out
+
+
+def fix_word(w: str, pairs: dict, lex: dict[str, int]) -> str:
+    """W with the typeface's confusions undone where that makes a word of
+    the list (up to two letters), or a far more common one (one letter)."""
+    if len(w) < 2:
+        return w
+    f0 = lex.get(w, 0)
+    if f0 >= lexicon.MIN_COUNT:
+        best = None
+        for i, c in enumerate(w):
+            for b, _ in pairs.get(c, []):
+                s = _swap(w, i, b)
+                f = lex.get(s, 0)
+                if f >= RATIO * f0 and (best is None or f > best[0]):
+                    best = (f, s)
+        return best[1] if best else w
+    pos = [(i, pairs[c]) for i, c in enumerate(w) if c in pairs]
+    for k in (1, 2):
+        best = None
+        for combo in itertools.combinations(pos, k):
+            for pick in itertools.product(*[al for _, al in combo]):
+                s, score = w, 0.0
+                for (i, _), (b, r) in zip(combo, pick):
+                    s = _swap(s, i, b)
+                    score += math.log(r)
+                f = lex.get(s, 0)
+                if f >= 5:
+                    score += lexicon.WEIGHT * math.log(f + 1)
+                    if best is None or score > best[0]:
+                        best = (score, s)
+        if best:
+            return best[1]
+    return w
+
+
+def make_labels(work: Path, layouts: list[Path], lex: dict[str, int], out: Path) -> int:
+    """Line images and their (corrected) text, in OUT, for lines whose every
+    word is in the list. Returns the number of lines."""
+    lines = list(_lines(layouts))
+    words = Counter(w for _, ln in lines for w in _WORD.findall(ln["text"]))
+    pairs = learn_pairs(words, lex)
+    if pairs:
+        print("typeface confusions: " + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al), flush=True)
+    good = []
+    for stem, ln in lines:
+        t = _WORD.sub(lambda m: fix_word(m.group(0), pairs, lex), ln["text"].strip())
+        ws = _WORD.findall(t)
+        if len(ws) < MIN_WORDS_LINE or not _PLAIN.fullmatch(t):
+            continue
+        if any(lex.get(w, 0) < lexicon.MIN_COUNT for w in ws if len(w) >= 2):
+            continue
+        good.append((stem, ln["bbox"], t))
+    if len(good) > MAX_LINES:   # spread over the book
+        good = good[::math.ceil(len(good) / MAX_LINES)]
+    out.mkdir(parents=True, exist_ok=True)
+    pages: dict = {}
+    for k, (stem, (x0, y0, x1, y1), t) in enumerate(good):
+        if stem not in pages:
+            pages.clear()
+            pages[stem] = Image.open(work / "pages" / f"{stem}.png").convert("L")
+        im = pages[stem]
+        p = max(3, int(0.15 * (y1 - y0)))
+        crop = im.crop((max(0, x0 - p), max(0, y0 - p), min(im.width, x1 + p), min(im.height, y1 + p)))
+        b = out / f"l{k:05d}"
+        crop.save(b.with_suffix(".png"))
+        W, H = crop.size
+        # DictaRashi's character set carries no direction, so its training
+        # text is in the order of the letters on the page (right to left
+        # reversed): as lstmeval prints its readings
+        (b.with_suffix(".box")).write_text("".join(f"{ch} 0 0 {W} {H} 0\n" for ch in t[::-1]) + f"\t 0 0 {W} {H} 0\n",
+                                           encoding="utf-8")
+    return len(good)
+
+
+def _tool(name: str) -> str | None:
+    p = shutil.which(name)
+    if p:
+        return p
+    t = shutil.which("tesseract")
+    if t:   # the Windows installer puts its tools beside tesseract.exe
+        for c in Path(t).parent.glob(name + "*"):
+            return str(c)
+    return None
+
+
+def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
+          iterations: int = ITERATIONS) -> Path | None:
+    """Train MODEL (in MODEL_DIR) further on the labelled lines in DATA;
+    the tuned model is written to OUT/MODEL.traineddata, which is returned."""
+    tess, lstm, comb = _tool("tesseract"), _tool("lstmtraining"), _tool("combine_tessdata")
+    if not (tess and lstm and comb):
+        print("note: tesseract's lstmtraining is not installed; the reader is not tuned to this typeface", flush=True)
+        return None
+    base = model_dir / f"{model}.traineddata"
+    env = {**os.environ, "OMP_THREAD_LIMIT": str(max(1, min(4, os.cpu_count() or 1)))}
+    one = {**os.environ, "OMP_THREAD_LIMIT": "1"}
+    cfg = data / "lstm.train"
+    cfg.write_text("file_type .bl\ntessedit_train_line_recognizer T\ntextord_no_rejects T\n"
+                   "tessedit_init_config_only T\n")
+    for png in sorted(data.glob("*.png")):
+        subprocess.run([tess, str(png), str(png.with_suffix("")), "--tessdata-dir", str(model_dir),
+                        "-l", model, "--psm", "13", str(cfg)], capture_output=True, env=one)
+    lst = sorted(data.glob("*.lstmf"))
+    if len(lst) < MIN_LINES:
+        return None
+    (data / "list.txt").write_text("\n".join(str(p) for p in lst) + "\n")
+    with tempfile.TemporaryDirectory() as d:
+        start = Path(d) / "start.lstm"
+        subprocess.run([comb, "-e", str(base), str(start)], capture_output=True, check=True)
+        r = subprocess.run([lstm, "--continue_from", str(start), "--traineddata", str(base),
+                            "--model_output", str(Path(d) / "m"), "--train_listfile", str(data / "list.txt"),
+                            "--max_iterations", str(iterations), "--target_error_rate", "0.001"],
+                           capture_output=True, text=True, env=env)
+        ck = Path(d) / "m_checkpoint"
+        if r.returncode != 0 or not ck.exists():
+            print(f"note: tuning the reader failed: {(r.stderr or r.stdout)[-300:]}", flush=True)
+            return None
+        out.mkdir(parents=True, exist_ok=True)
+        dst = out / f"{model}.traineddata"
+        subprocess.run([lstm, "--stop_training", "--continue_from", str(ck), "--traineddata", str(base),
+                        "--model_output", str(dst)], capture_output=True, check=True)
+    return dst
+
+
+def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) -> Path | None:
+    """After a first reading of the book: the tuned DictaRashi's file, or
+    None when the book does not need it (or it cannot be done)."""
+    lex = lexicon.load()
+    if lex is None:
+        return None
+    rate, n = oov_rate(layouts, lex)
+    if not force and (n < MIN_WORDS or rate < GATE_OOV):
+        return None
+    print(f"{100 * rate:.1f}% of the words read in Rashi script are not in the word list: "
+          "tuning the reader to this typeface", flush=True)
+    d = work / "adapt"
+    shutil.rmtree(d / "lines", ignore_errors=True)
+    n_lab = make_labels(work, layouts, lex, d / "lines")
+    if n_lab < MIN_LINES:
+        print(f"note: only {n_lab} clean lines to learn from; the reader is not tuned", flush=True)
+        return None
+    got = train(d / "lines", model_dir, d / "model")
+    shutil.rmtree(d / "lines", ignore_errors=True)
+    if got:
+        (d / "about.json").write_text(json.dumps({"oov": round(rate, 4), "words": n, "lines": n_lab}))
+    return got

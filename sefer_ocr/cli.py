@@ -29,6 +29,10 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--english-ocr", default="tesseract", choices=["tesseract", "google"],
                    help="google: re-read English lines with Google Cloud Vision (sends page images to Google; "
                         "needs GOOGLE_VISION_API_KEY; first 1,000 pages a month free)")
+    s.add_argument("--adapt", default="auto", choices=["auto", "on", "off"],
+                   help="tune the Rashi-script reader to the book's typeface and read the book again: "
+                        "auto (default): when many words read are not in the word list (an older "
+                        "printing); on: always; off: never. Needs tesseract's lstmtraining")
     s.add_argument("--no-dewarp", action="store_true", help="extractor 2 without straightening curved lines")
 
 
@@ -48,7 +52,7 @@ def main(argv=None):
     extract(a.inputs, a.work, a.dpi, a.langs, version=a.extractor, dewarp=not a.no_dewarp,
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
-            english_ocr=a.english_ocr)
+            english_ocr=a.english_ocr, adapt=a.adapt)
 
 
 if __name__ == "__main__":
