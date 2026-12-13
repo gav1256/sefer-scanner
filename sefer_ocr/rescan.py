@@ -336,6 +336,12 @@ def wordish(line: dict) -> bool:
     toks = (line.get("text") or "").split()
     if len(toks) < 3:
         return False
+    # dot leaders, rules and ornaments read as letters: OCR has no faith in
+    # them, and the same two letters come again and again ("יה יה יה")
+    if "conf" in line and float(line["conf"]) < 20:
+        return False
+    if len(set(toks)) < 0.5 * len(toks):
+        return False
     return sum(1 for t in toks if _WORD.match(t)) >= 0.6 * len(toks)
 
 
@@ -540,7 +546,14 @@ def _issues(st: dict, book: dict) -> list[dict]:
         return out
     sharp, bs = st.get("sharp"), book.get("sharp")
     blurred = False
-    if sharp is not None and bs:
+    # small print photographed whole has fewer pixels per letter, and the
+    # edges measure softer; when OCR reads the page as well as the rest of
+    # the book, the photo is sharp enough and is not called blurred
+    conf, bc = st.get("conf"), book.get("conf")
+    known, bk = st.get("known"), book.get("known")
+    reads_well = conf is not None and bc is not None and conf >= bc - 6 and \
+        (known is None or bk is None or known >= bk - 0.08)
+    if sharp is not None and bs and not reads_well:
         if sharp < 0.4 * bs:
             add("blur", "rescan", "blurred (out of focus or moved)")
             blurred = True
@@ -561,7 +574,6 @@ def _issues(st: dict, book: dict) -> list[dict]:
             f"part of the page is in shadow{' (' + where + ')' if where else ''}")
     if st.get("cut"):
         add("cut", "rescan", "text is cut off at the " + " and ".join(st["cut"]) + " edge of the photo")
-    conf, bc = st.get("conf"), book.get("conf")
     # a cover, a picture or a diagram: little real text, and what OCR "read"
     # in the picture is junk. Not a reason to retake a sharp photo.
     picture = st.get("text_lines", 0) < 5 and not blurred
@@ -575,7 +587,6 @@ def _issues(st: dict, book: dict) -> list[dict]:
         for i in out:
             if i["kind"] == "confidence":
                 i["text"] += f", mostly at the {st['bad_where']}"
-    known, bk = st.get("known"), book.get("known")
     if known is not None and not picture and bk is not None and known < bk - 0.2 and known < 0.65:
         add("words", "rescan" if known < bk - 0.3 else "check",
             f"many words read are not words ({100 * (1 - known):.0f}% unknown vs {100 * (1 - bk):.0f}% on most pages)")
@@ -589,6 +600,158 @@ def _pdf_page(name: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def _digit_groups(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, H: int) -> list:
+    """Groups of 1-4 figure-sized blobs side by side, each drawn alone on
+    white (so a frame, an oval or a lace border round a page number is
+    gone): (distance of the group from the band's centre, image)."""
+    band = gray[y0:y1, x0:x1]
+    if band.size == 0:
+        return []
+    _, bw = cv2.threshold(band, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(bw, 8)
+    cands = sorted((int(x), int(y), int(w), int(h), i) for i, (x, y, w, h, a) in enumerate(st[1:], 1)
+                   if 0.010 * H <= h <= 0.04 * H and 0.25 * h <= w <= 2.4 * h and a >= 0.15 * w * h)
+    out, used = [], set()
+    for k, c in enumerate(cands):
+        if k in used:
+            continue
+        g = [c]
+        used.add(k)
+        for m in range(k + 1, len(cands)):
+            if m in used:
+                continue
+            x, y, w, h, _ = cands[m]
+            lx, ly, lw, lh, _ = g[-1]
+            if x - (lx + lw) > 0.8 * lh:
+                break
+            if abs(h - lh) < 0.25 * lh and abs((y + h) - (ly + lh)) < 0.25 * lh:
+                g.append(cands[m])
+                used.add(m)
+        if len(g) > 4:
+            continue
+        gx0, gx1 = min(c[0] for c in g), max(c[0] + c[2] for c in g)
+        gy0, gy1 = min(c[1] for c in g), max(c[1] + c[3] for c in g)
+        h = gy1 - gy0
+        pad = int(0.6 * h)
+        img = np.full((h + 2 * pad, gx1 - gx0 + 2 * pad), 255, np.uint8)
+        sub = np.isin(lab[gy0:gy1, gx0:gx1], [c[4] for c in g])
+        img[pad:pad + h, pad:pad + gx1 - gx0][sub] = 0
+        k = 48.0 / max(1, h)
+        img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+        # figures that run into the edge of the photo are cut off: what is
+        # read of them is a guess
+        cut = gy1 >= band.shape[0] - 2 if y1 >= H else gy0 <= 1
+        out.append((abs((gx0 + gx1) / 2 - band.shape[1] / 2), img, cut))
+    return sorted(out, key=lambda t: t[0])[:3]
+
+
+def _read_digits(img: np.ndarray) -> tuple[str, float] | None:
+    import os
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "n.png")
+        cv2.imwrite(p, img)
+        try:
+            out = subprocess.run(["tesseract", p, "-", "-l", "eng", "--psm", "7", "-c",
+                                  "tessedit_char_whitelist=0123456789", "tsv"], capture_output=True, text=True,
+                                 timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+    toks = [f for f in (r.split("\t") for r in out.splitlines()[1:]) if len(f) >= 12 and f[0] == "5" and f[11].strip()]
+    if len(toks) != 1 or not toks[0][11].strip().isdigit():
+        return None
+    return toks[0][11].strip(), float(toks[0][10])
+
+
+def printed_number(gray: np.ndarray, page_box: list[int]) -> list[tuple[int, float]]:
+    """The page number as printed at the foot (or head) centre of the page,
+    read on its own: a number in an oval or inside a border is often not
+    found by the page's OCR. Candidates like number_candidates()."""
+    x0, _, x1, _ = page_box
+    H = gray.shape[0]
+    W = x1 - x0
+    out: dict[int, float] = {}
+    for y0, y1, at in ((int(0.9 * H), H, "foot"), (0, int(0.1 * H), "head")):
+        for _, img, cut in _digit_groups(gray, y0, y1, x0 + int(0.25 * W), x0 + int(0.75 * W), H):
+            r = _read_digits(img)
+            if not r or r[1] < 60:
+                continue
+            n = int(r[0])
+            if not 0 < n <= 3000:
+                continue
+            # one figure alone is often a bit of the border read as a digit
+            sc = 1.5 + (0.5 if r[1] >= 85 else 0) if len(r[0]) >= 2 else 1.2
+            if cut:
+                sc = 1.0
+            out[n] = max(out.get(n, 0), sc)
+        if out:
+            break
+    return sorted(out.items(), key=lambda kv: -kv[1])
+
+
+def swapped_pairs(slots: list[list[tuple[int, float]]], min_score: float = 2.0) -> list[int]:
+    """Neighbours saved in the wrong order (scanner apps that photograph a
+    spread can save its two pages the wrong way round: 299, 298, 301,
+    300...): the indexes i where slots i and i + 1 should change places.
+    When the numbers read show the whole book was saved that way, the pairs
+    between them (pages whose number was not read) are turned too."""
+    sw = _swaps(slots, min_score, -0.1)
+    best = [c[0][0] if c and c[0][1] >= min_score else None for c in slots]
+    in_order = sum(1 for j in range(len(best) - 1)
+                   if best[j] is not None and best[j + 1] is not None and best[j + 1] == best[j] + 1)
+    if len(sw) >= 6 and in_order <= 0.2 * len(sw):
+        sw = _swaps(slots, min_score, 0.05)
+    return sw
+
+
+def _swaps(slots: list[list[tuple[int, float]]], min_score: float, prior: float) -> list[int]:
+    """Neighbours saved in the wrong order (scanner apps that photograph a
+    spread can save its two pages the wrong way round: 299, 298, 301,
+    300...): the indexes i where slots i and i + 1 should change places.
+    Chosen so that the page numbers read with confidence run upwards as
+    often as they can, a pair being turned only where numbers read say so."""
+    best = [c[0][0] if c and c[0][1] >= min_score else None for c in slots]
+    n = len(best)
+
+    def step(last, v, pos):
+        # last: (number, position) of the last page with a number read
+        if v is None:
+            return 0.0, last
+        if last is None:
+            return 0.0, (v, pos)
+        p, at = last
+        if v - p == pos - at:
+            return 1.0, (v, pos)       # as many pages between as numbers
+        if p < v <= p + 8:
+            return 0.5, (v, pos)
+        return (-2.0 if v < p else -0.3), (v, pos)
+
+    memo: list[dict | None] = [None] * (n + 2)
+    memo[0] = {None: (0.0, ())}
+    for i in range(n):
+        cur = memo[i]
+        if not cur:
+            continue
+        if len(cur) > 6:
+            cur = dict(sorted(cur.items(), key=lambda kv: -kv[1][0])[:6])
+        for last, (sc, sw) in cur.items():
+            d, l = step(last, best[i], i)
+            nxt = memo[i + 1] or {}
+            if l not in nxt or nxt[l][0] < sc + d:
+                nxt[l] = (sc + d, sw)
+            memo[i + 1] = nxt
+            if i + 1 < n and (prior > 0 or best[i] is not None or best[i + 1] is not None):
+                d1, l1 = step(last, best[i + 1], i)
+                d2, l2 = step(l1, best[i], i + 1)
+                tot = sc + d1 + d2 + prior    # a turn needs evidence, unless the book says so
+                nxt = memo[i + 2] or {}
+                if l2 not in nxt or nxt[l2][0] < tot:
+                    nxt[l2] = (tot, sw + (i,))
+                memo[i + 2] = nxt
+    return list(max(memo[n].values(), key=lambda t: t[0])[1]) if memo[n] else []
+
+
 def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = None,
           debug: bool = False) -> dict:
     """Look over a read book (work/layout/*.json, work/pages/) and list the
@@ -598,6 +761,33 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     work = Path(work)
     lays = sorted((work / "layout").glob("*.json"))
     lex = None
+    # page numbers read on their own at the foot, kept between checks
+    cache_p = work / "rescan" / "numbers.json"
+    try:
+        cache = json.loads(cache_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    fresh: dict = {}
+
+    def cands_of(key, pi, lines, box, hfs, hebrew, gray):
+        c = number_candidates(lines, box, hfs, hebrew)
+        if gray is None:
+            return c
+        lp_ = work / "layout" / f"{key}.json"
+        ck = f"{key}:{pi}"
+        stamp = lp_.stat().st_mtime if lp_.exists() else 0
+        hit = cache.get(ck)
+        if hit and hit.get("stamp") == stamp:
+            extra = [tuple(x) for x in hit["cands"]]
+        else:
+            extra = printed_number(gray, box)
+        fresh[ck] = {"stamp": stamp, "cands": [list(x) for x in extra]}
+        merged = dict(c)
+        for n, sc in extra:
+            # read alone, cleaned of its frame: the better reading of the two
+            merged[n] = max(merged.get(n, 0), sc + (0.6 if sc >= 2.0 else 0))
+        return sorted(merged.items(), key=lambda kv: -kv[1])
+
     slots: list[dict] = []          # one per printed page (two per spread photo)
     for img_no, lp in enumerate(lays, 1):
         lay = json.loads(lp.read_text(encoding="utf-8"))
@@ -643,8 +833,11 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             slots.append({"image": img_no, "key": lp.stem, "file": name,
                           "pdf_page": _pdf_page(lay.get("image", "")) if src.lower().endswith(".pdf") else None,
                           "side": side, "spread": len(parts) == 2, "hebrew": hebrew,
-                          "cands": number_candidates(per[pi], box, hf[pi], hebrew), "stats": st,
+                          "cands": cands_of(lp.stem, pi, per[pi], box, hf[pi], hebrew, gray), "stats": st,
                           "gray": gray, "box": box, "segs": segs_of[pi]})
+    if write and fresh != {k: v for k, v in cache.items() if k in fresh}:
+        cache_p.parent.mkdir(exist_ok=True)
+        cache_p.write_text(json.dumps(fresh), encoding="utf-8")
     # the book's usual values
     book: dict = {}
     for k in ("sharp", "conf", "low_share", "known"):
@@ -654,12 +847,22 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     # a lone page in a book photographed as spreads: its blank other side
     # was not photographed (no request to add it)
     spreads = sum(1 for s in slots if s["spread"]) >= 0.6 * len(slots)
+    # single pages saved in swapped pairs: put them right for the checks
+    # below, and say which (the app puts them in order)
+    swapped = []
+    if not spreads:
+        for i in swapped_pairs([s["cands"] for s in slots]):
+            swapped.append([_ref(slots[i] | {"printed": ""}), _ref(slots[i + 1] | {"printed": ""})])
+            slots[i], slots[i + 1] = slots[i + 1], slots[i]
     flex = [1 if spreads and not s["spread"] else 0 for s in slots]
     chain, step = fit_numbers([s["cands"] for s in slots], flex=flex)
     nums = number_of_slots(len(slots), chain, step)
     hebrew = any(s["hebrew"] for s in slots)
-    for s, n in zip(slots, nums):
+    read_at = {si for si, _ in chain}
+    for si, (s, n) in enumerate(zip(slots, nums)):
         s["printed"] = page_label(n, step, hebrew)
+        # a number not read on the page but counted from its neighbours
+        s["assumed"] = bool(s["printed"]) and si not in read_at
     if debug:  # measures of every page, for tuning
         for s in slots:
             print(s["image"], s["side"], s["printed"], s["cands"][:3],
@@ -689,13 +892,18 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     for s in slots:
         if (s["key"], s["side"]) in retake or s.get("gray") is None or s["stats"].get("text_lines", 0) < 5:
             continue
-        found = unclear_segments(s["segs"], s["hebrew"], lex, max_conf=seg_limit)
+        found = unclear_segments(_without_ornaments(s["gray"], s["segs"]), s["hebrew"], lex, max_conf=seg_limit)
         if len(found) > max(4, 0.4 * len(s["segs"])):
             continue    # the whole page is the problem, not a spot
         for sg in found:
             crop = _save_crop(work, s["key"], sg, s["gray"]) if write else ""
+            body = float(np.median([l.get("body") or l.get("height", 20) * 0.5 for l in sg["lines"]]))
+            sh = _sharpness(s["gray"], [l["bbox"] for l in sg["lines"]], body)
             spots.append({"where": _ref(s), "seg": sg["id"], "crop": crop, "ocr": sg.get("text", ""),
-                          "bbox": sg["bbox"], "conf": round(_seg_conf(sg), 1)})
+                          "bbox": sg["bbox"], "conf": round(_seg_conf(sg), 1),
+                          # a sharp photo that OCR still misread (an unusual typeface): a
+                          # new photo will not help, typing it (or the AI reader) will
+                          "clear": bool(sh is not None and book.get("sharp") and sh >= 0.8 * book["sharp"])})
     seq = sequence_problems([s["cands"] for s in slots], chain, step, flex)
     # the same page twice (by its words), whether or not it is numbered
     for i in range(1, len(slots)):
@@ -724,11 +932,50 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
                             "first": slots[chain[0][0]]["printed"] if chain else "",
                             "last": slots[chain[-1][0]]["printed"] if chain else ""},
               "book": {k: round(v, 3) for k, v in book.items()},
-              "sequence": problems, "pages_to_check": pages, "unclear": spots}
+              "sequence": problems, "pages_to_check": pages, "unclear": spots, "swapped": swapped,
+              # every image in reading order with its page number, and whether that
+              # number was read on the page or assumed from the pages around it
+              "page_numbers": [{**_ref(s), "slot": i} for i, s in enumerate(slots)]}
     report["rescan"] = rescan_list(report)
     if write:
         (work / "rescan.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     return report
+
+
+def _ornament(gray: np.ndarray, line: dict) -> bool:
+    """A border, a divider or a row of dots read as a line of text: its ink
+    repeats one pattern along the line (letters do not)."""
+    x0, y0, x1, y1 = (int(v) for v in line["bbox"])
+    c = gray[max(0, y0):y1, max(0, x0):x1]
+    h = y1 - y0
+    if c.size < 100 or h <= 0 or (x1 - x0) < 4 * h:
+        return False
+    paper = float(np.percentile(c, 90))
+    prof = (c < 0.6 * paper).astype(np.float32).mean(0)
+    prof -= prof.mean()
+    if float(prof.std()) < 1e-6:
+        return False
+    n = len(prof)
+    ac = np.correlate(prof, prof, "full")[n - 1:]
+    ac /= ac[0]
+    body = float(line.get("body") or h / 2)
+    lo, hi = max(4, int(0.5 * body)), min(n // 3, int(8 * body))
+    return hi > lo and float(ac[lo:hi].max()) >= 0.6
+
+
+def _without_ornaments(gray: np.ndarray, segs: list[dict]) -> list[dict]:
+    """The page's text boxes with border and divider lines taken out (a box
+    of nothing else is left out)."""
+    out = []
+    for sg in segs:
+        ls = sg.get("lines") or []
+        keep = [l for l in ls if float(l.get("conf", 0)) >= 85 or not _ornament(gray, l)]
+        if len(keep) == len(ls):
+            out.append(sg)
+        elif keep:
+            out.append({**sg, "lines": keep, "bbox": _union([l["bbox"] for l in keep]),
+                        "text": " ".join(l["text"] for l in keep if l.get("text"))})
+    return out
 
 
 def _seg_conf(sg: dict) -> float:
@@ -750,8 +997,10 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
         if len(text.strip()) < 8 or not any(wordish(l) for l in sg.get("lines", [])):
             continue
         bad = _seg_conf(sg) < max_conf
-        if not bad and hebrew and lex:
-            ws = _hebrew_words(text)
+        ws = _hebrew_words(text) if hebrew and lex else []
+        if bad and len(ws) >= 3 and sum(1 for w in ws if w in lex) >= 0.8 * len(ws):
+            bad = False     # unsure, but the words it read are real words
+        if not bad and ws:
             bad = len(ws) >= 4 and sum(1 for w in ws if w not in lex) > 0.5 * len(ws)
         if bad:
             out.append(sg)
@@ -774,7 +1023,7 @@ def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
 
 def _ref(s: dict) -> dict:
     return {"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
-            "side": s["side"], "printed": s["printed"]}
+            "side": s["side"], "printed": s["printed"], "assumed": s.get("assumed", False)}
 
 
 def describe(ref: dict, with_side: bool = True) -> str:
@@ -787,7 +1036,7 @@ def describe(ref: dict, with_side: bool = True) -> str:
     if with_side and ref.get("side"):
         t += f", {ref['side']} page"
     if ref.get("printed"):
-        t += f", {ref['printed']}"
+        t += f", {ref['printed']}" + (" (assumed)" if ref.get("assumed") else "")
     return t
 
 
@@ -807,6 +1056,18 @@ def rescan_list(report: dict) -> list[dict]:
     """One entry per thing to ask for, most important first:
     {"action": "add" | "retake" | "move" | "remove" | "check", "text", ...refs}."""
     out = []
+    sw = report.get("swapped") or []
+    if sw:
+        ex = sw[0]
+        out.append({"action": "order", "pairs": sw,
+                    "text": f"{len(sw)} pair{'s' if len(sw) > 1 else ''} of facing pages {'were' if len(sw) > 1 else 'was'} "
+                            f"saved in the wrong order (e.g. {describe(ex[0], False)} and {describe(ex[1], False)}); "
+                            "they are put back in order."})
+    assumed = [r for r in report.get("page_numbers", []) if r.get("assumed")]
+    if assumed:
+        out.append({"action": "assumed", "pages": assumed,
+                    "text": f"{len(assumed)} page number{'s were' if len(assumed) > 1 else ' was'} not readable and "
+                            "assumed from the pages around them: please double-check those pages."})
     for p in report["sequence"]:
         if p["type"] == "missing":
             what = _numbers(p["numbers"], p.get("folio")) or f"{p['count']} page{'s' if p['count'] > 1 else ''}"
@@ -840,9 +1101,13 @@ def rescan_list(report: dict) -> list[dict]:
                     "text": f"{verb} {describe({**ref, 'printed': ''})}: " + "; ".join(reasons) + "."})
     for u in report.get("unclear", []):
         out.append({"action": "unclear", "where": u["where"], "seg": u["seg"], "crop": u["crop"], "ocr": u["ocr"],
-                    "text": f"Unclear spot on {describe(u['where'])}: OCR read “{_short(u['ocr'])}”. Send a clear "
-                            "close-up photo of it, or type the text."})
-    order = {"add": 0, "retake": 1, "move": 2, "remove": 3, "unclear": 4, "check": 5}
+                    "clear": u.get("clear", False),
+                    "text": f"OCR misread a spot on {describe(u['where'])} (the photo is clear; the type is "
+                            f"hard for OCR): it read “{_short(u['ocr'])}”. Type the text, or let the AI "
+                            "reader try." if u.get("clear") else
+                            f"Unclear spot on {describe(u['where'])}: OCR read “{_short(u['ocr'])}”. Send a "
+                            "clear close-up photo of it, or type the text."})
+    order = {"order": 0, "add": 1, "retake": 2, "move": 3, "remove": 4, "unclear": 5, "check": 6, "assumed": 7}
     out.sort(key=lambda e: order[e["action"]])
     return out
 

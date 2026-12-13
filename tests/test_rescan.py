@@ -1,4 +1,5 @@
 from pathlib import Path
+import numpy as np
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -82,7 +83,9 @@ def _page(path: Path, n: int | None, blur: float = 0, crop_bottom: int = 0):
 
 @needs_tesseract
 def test_check_book(tmp_path):
-    """Seven photos of a book: p. 15 never taken, p. 13 out of focus, p. 17
+    """Seven photos of a book: p. 15 never taken, p. 13 out of focus (so far
+    that OCR suffers: a softer photo that still reads well is not called
+    blurred), p. 17
     cut off at the foot."""
     from sefer_ocr.extract import extract
     src = tmp_path / "src"
@@ -90,12 +93,13 @@ def test_check_book(tmp_path):
     imgs = []
     for i, n in enumerate([11, 12, 13, 14, 16, 17, 18], 1):
         p = src / f"img{i:02d}.png"
-        _page(p, n, blur=2.6 if n == 13 else 0, crop_bottom=460 if n == 17 else 0)
+        _page(p, n, blur=4.5 if n == 13 else 0, crop_bottom=460 if n == 17 else 0)
         imgs.append(p)
     extract(imgs, tmp_path / "work", adapt="off")
     rep = R.check(tmp_path / "work")
     assert (tmp_path / "work" / "rescan.json").exists()
-    acts = [(e["action"], e.get("where", e.get("after"))["image"]) for e in rep["rescan"]]
+    acts = [(e["action"], e.get("where", e.get("after"))["image"]) for e in rep["rescan"]
+            if e["action"] not in ("order", "assumed")]
     assert ("add", 4) in acts, rep["rescan"]
     missing = next(e for e in rep["rescan"] if e["action"] == "add")
     assert "p. 15" in missing["text"] and "image 4" in missing["text"] and "image 5" in missing["text"]
@@ -145,3 +149,38 @@ def test_turned_page_found(tmp_path):
     assert R.turned(np.ascontiguousarray(np.rot90(g, 2)), box, False) == 180
     side = np.ascontiguousarray(np.rot90(g, 1))     # turned a quarter anticlockwise
     assert R.turned(side, [0, 0, side.shape[1], side.shape[0]], False) == 90
+
+
+def test_swapped_pairs():
+    """Facing pages saved the wrong way round (299, 298, 301, 300...)."""
+    c = lambda n: [(n, 2.5)] if n else []
+    assert R.swapped_pairs([c(1), c(3), c(2), c(4), c(6), c(5)]) == [1, 4]
+    assert R.swapped_pairs([c(1), c(2), c(3), c(None)]) == []
+    # a whole book saved that way: pairs whose numbers were not read turn too
+    nums = [2, 1, 4, 3, 6, 5, 8, 7, None, None, 12, 11, 14, 13, 16, 15, 18, 17]
+    assert R.swapped_pairs([c(n) for n in nums]) == list(range(0, 18, 2))
+
+
+@needs_tesseract
+def test_number_in_an_oval_and_a_border(tmp_path):
+    """The page number printed in an oval inside a lace border at the foot
+    is read on its own; the border is not a line of text."""
+    im = Image.new("L", (1200, 1700), 255)
+    d = ImageDraw.Draw(im)
+    f = _font(34)
+    y = 150
+    for line in TEXT * 3:
+        d.text((150, y), line, font=f, fill=0)
+        y += 52
+    for x in range(20, 1180, 24):                     # a lace border
+        d.ellipse((x, 1585, x + 18, 1603), outline=0, width=2)
+        d.line((x + 9, 1580, x + 9, 1608), fill=0, width=1)
+    d.ellipse((520, 1565, 680, 1625), fill=255, outline=0, width=3)
+    d.text((560, 1574), "246", font=_font(36), fill=0)
+    gray = np.array(im)
+    cands = R.printed_number(gray, [0, 0, 1200, 1700])
+    assert cands and cands[0][0] == 246, cands
+    border = {"bbox": [20, 1580, 1180, 1608], "text": "יי יא אוו", "conf": 10, "height": 28}
+    assert R._ornament(gray, border)
+    words = {"bbox": [150, 150, 1000, 190], "text": TEXT[0], "conf": 90, "height": 40}
+    assert not R._ornament(gray, words)
