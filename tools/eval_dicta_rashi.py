@@ -43,7 +43,7 @@ def fetch(rel: str, dst: Path) -> Path:
 
 def test_set() -> tuple[list[dict], list[Path]]:
     d = cache_dir().parent / "dicta-rashi-test"
-    sums = fetch("SHA256SUMS", d / "SHA256SUMS").read_text().split("\n")
+    sums = fetch("SHA256SUMS", d / "SHA256SUMS").read_text(encoding="utf-8").split("\n")
     lines = json.loads(fetch("test-set/lines.json", d / "lines.json").read_text(encoding="utf-8"))
     imgs = []
     for row in sums:

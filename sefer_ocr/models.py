@@ -67,7 +67,7 @@ def ensure(name: str, tessdata: str | Path | None = None) -> Path | None:
 def system_tessdata() -> Path | None:
     """tesseract's own model folder, as `tesseract --list-langs` names it."""
     try:
-        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace")
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r'"([^"]+)"', out.stdout + out.stderr)
