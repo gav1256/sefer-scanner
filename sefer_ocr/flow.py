@@ -65,6 +65,11 @@ def closes(text: str, end_marks: tuple = ()) -> bool:
         return True
     if t.endswith("]") and "[" not in t:
         return True
+    # (two readings merged word by word, or a stop read as a bracket next to
+    # a real one: '[]', ']]', a bracket with no partner on the line)
+    if t.endswith(("]", ")")) and (t.endswith(("[]", "()")) or t.count("[") != t.count("]")
+                                    or t.count("(") != t.count(")")):
+        return True
     return False
 
 

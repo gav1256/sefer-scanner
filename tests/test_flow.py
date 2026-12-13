@@ -703,3 +703,10 @@ def test_heading_over_two_columns_is_not_cut_at_their_edges():
         draw_line(ink, 540, 980, y)
         boxes += [[100, y, 500, y + XH], [540, y, 980, y + XH]]
     assert [100, 100, 980, 100 + XH] in flow.cut_at_column_edges(boxes, ink, PITCH, XH)
+
+
+def test_stop_read_as_a_stray_bracket_closes_the_line():
+    assert flow.closes("ומתרגמינן רשוותיה]]")
+    assert flow.closes("ממקום הנחה[]")
+    assert not flow.closes('ראה [פ"נ]')
+    assert not flow.closes("(שבת דף ב.)")
