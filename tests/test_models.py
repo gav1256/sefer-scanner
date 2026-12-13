@@ -57,3 +57,11 @@ def test_square_main_text_stays_when_few_lines_vote(monkeypatch):
     n = _run(monkeypatch, [seg], [{"id": "0:0", "level": 0}],
              lambda l: read.get(l["bbox"][1] // 40, ("אם לא", 20.0)))
     assert n == 0
+
+
+def test_rashi_crop_keeps_a_thin_margin():
+    """The line crop takes a thin margin only: a wider one reaches into the
+    tightly set lines above and below."""
+    im = Image.new("L", (400, 200), 255)
+    c = rashi._crop(im, [10, 100, 390, 140], body=30.0)
+    assert c.height <= 40 + 2 * 4 + 1

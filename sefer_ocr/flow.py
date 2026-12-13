@@ -220,7 +220,32 @@ def _is_column_gap(ink: np.ndarray, a: int, b: int, y0: int, y1: int, pitch: flo
         if reach < 12:
             return _is_column_gap(ink, a, b, y0, y1, pitch, reach * 2.5)
         return False
-    mid = ink[r0:r1, a:b][rows] > 0
+    if _white_channel(ink[r0:r1, a:b], rows, a, b, pitch):
+        return True
+    # a title or heading set across both columns a few lines above (or
+    # below) fills the gutter's rows there: the white may still run through
+    # the lines on the other side of this row. Only when the lines right
+    # next to the row on the title's side are clear of the gutter too: a
+    # heading over two columns has text across the gutter just above it
+    own = np.zeros_like(rows)
+    own[max(0, y0 - r0):max(0, y1 - r0)] = True
+    idx = np.arange(len(rows))
+    near = int(2.5 * pitch)
+    gap_ink = (ink[r0:r1, a:b] > 0).any(1)
+    for side, beyond in ((idx < y0 - r0, (idx >= y1 - r0) & (idx < y1 - r0 + near)),
+                         (idx >= y1 - r0, (idx < y0 - r0) & (idx >= y0 - r0 - near))):
+        sel = rows & (side | own)
+        if gap_ink[beyond].any() or sel.sum() - (rows & own).sum() < 1.5 * pitch:
+            continue
+        if _white_channel(ink[r0:r1, a:b], sel, a, b, pitch):
+            return True
+    return False
+
+
+def _white_channel(gap: np.ndarray, rows: np.ndarray, a: int, b: int, pitch: float) -> bool:
+    """Do the rows `rows` of the white between x=a and x=b (gap = its ink)
+    leave a channel that no letter crosses, wide enough for a gutter?"""
+    mid = gap[rows] > 0
     frac = mid.mean(0)
     # a few columns wide, to step over a stray speck
     k = max(1, int(0.15 * pitch))
