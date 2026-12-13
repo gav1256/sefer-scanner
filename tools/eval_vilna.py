@@ -127,7 +127,7 @@ def texts(tractate: str, daf: str, d: Path) -> dict[str, str]:
             try:
                 _fetch(API + urllib.parse.quote(r) + "?version=" + urllib.parse.quote("hebrew|" + version), f)
             except Exception:  # noqa: BLE001 - e.g. a daf with no Tosafot
-                f.write_text("{}")
+                f.write_text("{}", encoding="utf-8")
         j = json.loads(f.read_text(encoding="utf-8"))
         vs = j.get("versions") or []
         out[k] = norm(" ".join(_flat(vs[0]["text"]))) if vs else ""
@@ -150,12 +150,12 @@ def check_hashes(d: Path) -> None:
     """Sefaria's texts carry no version pin: note the hash of each download
     the first time and warn when one changes."""
     hf = d / "hashes.json"
-    old = json.loads(hf.read_text()) if hf.exists() else {}
+    old = json.loads(hf.read_text(encoding="utf-8")) if hf.exists() else {}
     new = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(d.glob("*.json")) if f != hf}
     changed = [k for k in new if k in old and old[k] != new[k]]
     if changed:
         print(f"warning: {len(changed)} reference files changed since first download", flush=True)
-    hf.write_text(json.dumps({**new, **{k: old[k] for k in old if k in new}}, indent=0))
+    hf.write_text(json.dumps({**new, **{k: old[k] for k in old if k in new}}, indent=0), encoding="utf-8")
 
 
 def best_match(h: str, gt: dict[str, str]):
@@ -261,7 +261,7 @@ def main(argv: list[str]) -> None:
     # holds 76b-77a): take the amud, near the file's name, whose text the
     # page matches best (kept in mapping.json)
     mf = d / "mapping.json"
-    mapping = json.loads(mf.read_text()) if mf.exists() else {}
+    mapping = json.loads(mf.read_text(encoding="utf-8")) if mf.exists() else {}
     for name, (tractate, daf) in list(gts.items()):
         lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
         lines = [ln for s in lay["segments"] for ln in s["lines"]]
@@ -276,7 +276,7 @@ def main(argv: list[str]) -> None:
                 if c > 0.2:
                     break
             mapping[name] = best[1]
-            mf.write_text(json.dumps(mapping, indent=0))
+            mf.write_text(json.dumps(mapping, indent=0), encoding="utf-8")
             if best[1] != daf:
                 print(f"{name}: the scan holds {tractate} {best[1]}")
         gts[name] = texts(tractate, mapping[name], d)

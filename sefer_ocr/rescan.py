@@ -492,7 +492,7 @@ def _good_words(img: np.ndarray, lang: str, d: Path, name: str) -> int:
     try:
         out = subprocess.run(["tesseract", str(p), "-", "-l", lang, "--psm", "6", "tsv"],
                              capture_output=True, text=True, timeout=60,
-                             env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
+                             env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         return 0
     good = 0
@@ -897,7 +897,7 @@ def read_closeup(photo: Path, hebrew: bool) -> str:
         ["-l", lang, "--psm", "6"]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
-                             env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
+                             env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     return " ".join(out.split())
