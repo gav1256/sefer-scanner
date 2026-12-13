@@ -98,3 +98,19 @@ def test_leaders_and_contents():
     idx = [s for s in lay["segments"] if s.get("role") == "index"]
     assert [s["page_ref"] for s in idx] == ["100", "101", "102", "103"]
     assert idx[0]["text"] == "כותרת 0"
+
+
+def test_set_initial(tmp_path):
+    import json
+    from sefer_ocr import elements as E
+    (tmp_path / "layout").mkdir()
+    lay = {"direction": "rtl", "segments": [{"id": "s1", "text": "טוב השיחות", "lines": [{"text": "טוב השיחות"}]}],
+           "elements": [{"type": "initial", "bbox": [0, 0, 9, 9], "holds": ["s1"], "text": "ט", "guessed": True,
+                         "rest": "וב", "word": "טוב"}]}
+    (tmp_path / "layout" / "004.json").write_text(json.dumps(lay), encoding="utf-8")
+    assert E.set_initial(tmp_path, "004", 0, "?") == ""
+    assert E.set_initial(tmp_path, "004", 0, " ר\n") == "רוב"
+    out = json.loads((tmp_path / "layout" / "004.json").read_text(encoding="utf-8"))
+    assert out["segments"][0]["text"] == "רוב השיחות"
+    assert out["elements"][0]["read_by"] == "ai" and "guessed" not in out["elements"][0]
+    assert E.initials(tmp_path, write=False)[0]["letter"] == "ר"

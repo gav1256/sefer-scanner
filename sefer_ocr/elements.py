@@ -24,7 +24,9 @@ page, and ink lightness is measured against the page's own text ink.
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Callable
 
 import cv2
@@ -650,6 +652,7 @@ def drop_caps(lay: dict, pg: Page, read_letter, cands: list[list[int]], directio
         if best is None:
             continue
         _, s, ln = best
+        lb = ln["bbox"]
         toks = ln["text"].split()
         if not toks:
             continue
@@ -657,12 +660,14 @@ def drop_caps(lay: dict, pg: Page, read_letter, cands: list[list[int]], directio
         letter = read_letter(img) if img.size else None
         letter = (re.sub(r"[^א-ת]", "", letter or "") or None)
         letter = letter[0] if letter else None
-        letter, toks[0], guessed = join_initial(letter, toks[0])
+        rest = toks[0]
+        letter, toks[0], guessed = join_initial(letter, rest)
         if not letter:
             continue
         ln["text"] = " ".join(toks)
         s["text"] = " ".join(l["text"] for l in s["lines"] if l["text"]).replace("- ", "")
-        e = {"type": "initial", "bbox": [int(v) for v in b], "holds": [s["id"]], "text": letter, "drop_cap": True}
+        e = {"type": "initial", "bbox": [int(v) for v in b], "holds": [s["id"]], "text": letter, "drop_cap": True,
+             "rest": rest, "word": toks[0], "line": [int(v) for v in lb]}
         if guessed:
             e["guessed"] = True   # chosen by the word list, not read
         out.append(e)
@@ -986,3 +991,103 @@ def _add_segments(lay: dict, new: list[dict], elements: list[dict]) -> None:
         st["paragraphs"].append(pid)
         if ns.get("element") is not None:
             elements[ns["element"]]["holds"].append(seg["id"])
+
+
+# -- decorated initials read by someone else ---------------------------------
+# A decorated letter on a patterned ground is often beyond tesseract. Until
+# our own letter model reads them, the app may ask the person's connected AI
+# model (opt-in) for the letter: only a small crop of the letter and the start
+# of its line is sent, and the model answers with the letter alone.
+
+INITIAL_PROMPT = ("This is a small crop of a printed Hebrew book page. It shows a large decorated "
+                  "first letter (drop cap) and the start of the line it begins. Which Hebrew letter is "
+                  "the decorated one? Reply with that one letter only, or ? if you cannot tell.")
+
+
+def _page_gray(work: Path, lay: dict, stem: str):
+    from PIL import Image
+    img = Path(work) / "pages" / lay.get("image", stem + ".png")
+    if not img.exists():
+        return None
+    with Image.open(img) as im:
+        g = np.array(im.convert("L"))
+    W, H = lay.get("size", [0, 0])
+    if W and g.shape[1] != W:
+        g = cv2.resize(g, (W, H), interpolation=cv2.INTER_AREA)
+    return g
+
+
+def initials(work: Path, write: bool = True, only_guessed: bool = False) -> list[dict]:
+    """Every drop cap of a read book: {key, index (in the page's elements),
+    letter, word, guessed, crop}. With write, saves a crop of each (the
+    letter and the start of its line) as work/rescan/initial_<page>_<n>.png;
+    crop is its path inside the work folder."""
+    work = Path(work)
+    out = []
+    for lp in sorted((work / "layout").glob("*.json")):
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        gray = None
+        for i, e in enumerate(lay.get("elements") or []):
+            if e.get("type") != "initial" or (only_guessed and not e.get("guessed")):
+                continue
+            item = {"key": lp.stem, "index": i, "letter": e.get("text", ""), "word": e.get("word", ""),
+                    "guessed": bool(e.get("guessed")), "read_by": e.get("read_by", ""), "crop": ""}
+            if write:
+                if gray is None:
+                    gray = _page_gray(work, lay, lp.stem)
+                if gray is not None:
+                    b = list(e["bbox"])
+                    if e.get("line"):
+                        b = _union([b, e["line"]])
+                        h = e["bbox"][3] - e["bbox"][1]
+                        # the letter and about two of its heights of the line
+                        if lay.get("direction", "rtl") == "rtl":
+                            b[0] = max(b[0], e["bbox"][0] - 2 * h)
+                        else:
+                            b[2] = min(b[2], e["bbox"][2] + 2 * h)
+                    pad = max(4, (e["bbox"][3] - e["bbox"][1]) // 6)
+                    H, W = gray.shape
+                    crop = gray[max(0, b[1] - pad):min(H, b[3] + pad), max(0, b[0] - pad):min(W, b[2] + pad)]
+                    (work / "rescan").mkdir(exist_ok=True)
+                    rel = f"rescan/initial_{lp.stem}_{i}.png"
+                    cv2.imwrite(str(work / rel), crop)
+                    item["crop"] = rel
+            out.append(item)
+    return out
+
+
+def set_initial(work: Path, key: str, index: int, letter: str, how: str = "ai") -> str:
+    """Put the letter read by someone else (how: 'ai', 'model', 'typed') into
+    drop cap `index` of page `key`, and join it to its word again. Returns
+    the new word ('' if the answer is not a Hebrew letter: nothing changes).
+    The page's translation is dropped, so it is translated again."""
+    letter = re.sub(r"[^א-ת]", "", letter or "")
+    if len(letter) != 1:
+        return ""
+    letter = {"ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ"}.get(letter, letter)
+    work = Path(work)
+    lp = work / "layout" / f"{key}.json"
+    lay = json.loads(lp.read_text(encoding="utf-8"))
+    e = (lay.get("elements") or [])[index]
+    if e.get("type") != "initial":
+        raise KeyError(f"element {index} of page {key!r} is not a drop cap")
+    sg = next((s for s in lay["segments"] if s.get("id") in e.get("holds", [])), None)
+    old = e.get("word", "")
+    core = re.match(r"^([^א-ת]*)([א-ת]*)(.*)$", e.get("rest", ""))
+    pre, w, post = core.groups() if core else ("", "", "")
+    word = pre + letter + w + post
+    if sg is not None and sg.get("lines"):
+        ln = sg["lines"][0]
+        toks = ln["text"].split()
+        if toks and (toks[0] == old or not old):
+            toks[0] = word
+            ln["text"] = " ".join(toks)
+            sg["text"] = " ".join(l["text"] for l in sg["lines"] if l["text"]).replace("- ", "")
+    e.setdefault("ocr_text", e.get("text", ""))
+    e["text"], e["word"], e["read_by"] = letter, word, how
+    e.pop("guessed", None)
+    lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    for f in (work / "translations" / f"{key}.json", work / "out" / f"{key}.jpg"):
+        if f.exists():
+            f.unlink()
+    return word
