@@ -435,7 +435,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     if src_script is flow.SCRIPTS["rtl_hebrew"] and rashi_mode != "off":
         # commentaries (Rashi, Tosafot...) are set in Rashi script: read them
         # again with Dicta's model (rashi.py)
-        n_rashi = rashi.apply(im, segs, streams, rashi_mode, TESSDATA)
+        n_rashi = rashi.apply(im, segs, streams, rashi_mode, TESSDATA, square=heb_model)
         if n_rashi:
             # the stops at the ends of re-read lines may differ: does each
             # paragraph still run on?
