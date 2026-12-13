@@ -58,12 +58,13 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/layout.py` | low-level line and block geometry |
 | `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
 | `sefer_ocr/google_ocr.py` | Optional (`--english-ocr google`): re-reads English lines with Google Cloud Vision, which reads old English print better than tesseract (Messianic Temple English word F1 0.975 to 0.990). Hebrew is never sent to it for reading (it is far worse there). Sends page images to Google; needs an API key in `GOOGLE_VISION_API_KEY`; first 1,000 pages a month free, then $1.50 per 1,000 |
+| `sefer_ocr/adapt.py` | `--adapt auto` (default): when over 4% of the words read in Rashi script are not in the word list (an older typeface, such as the Bomberg Talmud), learns the book's letter confusions, takes the lines that then read cleanly as labels, trains a copy of DictaRashi on them (tesseract's `lstmtraining`, about 3 minutes) and reads the book again. Bomberg pages: 8.0% to about 5.8% chunk error; books under the gate are not touched. Kept in `WORK/adapt/` |
 | `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
 | `sefer_ocr/combine.py` | on Talmud pages, merges DictaRashi's and the square model's readings of each line word by word |
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
-| `tools/eval_vilna.py` | scores the whole pipeline on 30 real Vilna Shas pages (Sefaria's public scans and text, downloaded at run time), per stream and model |
+| `tools/eval_vilna.py` | scores the whole pipeline on 30 real Vilna Shas pages (Sefaria's public scans and text, downloaded at run time), per stream and model; `--edition bomberg`: 18 pages of the Bomberg Venice printing (1520-23), an older type, scored against the same Vilna-based text |
 | `tools/eval_ocr.py` | scores the extractor against hand-checked reference text (a manifest you keep outside this repo) |
 | `tools/layout_corpus/` | builds a 68-page sefer test corpus from Sefaria text with exact ground truth, and scores lines, streams, order, paragraphs, links, roles and OCR on it |
 

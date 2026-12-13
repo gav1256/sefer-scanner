@@ -27,6 +27,7 @@ from . import layout as L
 from . import preprocess
 from . import models
 from . import rashi
+from . import adapt as _adapt
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
 # take 20 min instead of 10 s); one thread per process is the documented fix
@@ -511,18 +512,55 @@ def write_links(work: Path) -> list:
     return links
 
 
+def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
+               keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
+               adapted: dict | None = None) -> Path:
+    """Read one page image into layout_dir/<stem>.json (kept if it is there)."""
+    lp = layout_dir / (img.stem + ".json")
+    if lp.exists():
+        return lp
+    if not adapted:
+        upright(img)
+    if version == 1:
+        data = analyse(img, langs)
+    elif version == 2:
+        info = prepare(img, dewarp=dewarp)
+        data = analyse_v2(img, langs, gutter=info["gutter"], keep_lang=keep_lang)
+        data["curl"] = info["curl"]
+    else:
+        # a page read again with the tuned model is already turned and straightened
+        info = adapted or prepare(img, dewarp=dewarp)
+        # kept target-script text is re-read only when that script is Hebrew
+        kl = keep_lang if flow.script_of(target) is flow.SCRIPTS["rtl_hebrew"] else ""
+        data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
+                          keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+        data["curl"] = info["curl"]
+        if adapted:
+            data["adapted"] = True
+        if gkey:
+            from . import google_ocr
+            google_ocr.apply(data, google_ocr.annotate(img, gkey))
+    data["source"] = src_name
+    lp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
+    return lp
+
+
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
-            english_ocr: str = "tesseract") -> list[Path]:
+            english_ocr: str = "tesseract", adapt: str = "auto") -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
     'rivok' (default) reads Hebrew with Rivok Labs' heb_rivok (models.py),
     downloaded once; 'stock' with tesseract's own `heb`. english_ocr:
     'google' re-reads English lines with Google Cloud Vision (google_ocr.py;
-    needs an API key in the environment, sends page images to Google)."""
+    needs an API key in the environment, sends page images to Google).
+    adapt: 'auto' (default) tunes the Rashi-script reader to the book's
+    typeface when many words it reads are not in the word list, and reads
+    the book again (adapt.py); 'on' always; 'off' never."""
     global TESSDATA
     TESSDATA = tessdata
     gkey = None
@@ -541,41 +579,35 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     layout_dir.mkdir(parents=True, exist_ok=True)
     pages_dir.mkdir(parents=True, exist_ok=True)
     out = []
+    imgs_all: list[Path] = []
     for src in inputs:
         if src.suffix.lower() == ".pdf":
-            imgs = render_pdf(src, pages_dir, dpi)
+            imgs_all += render_pdf(src, pages_dir, dpi)
         else:
             # page photos are copied into the work folder (they are turned
             # and straightened in place, and render/translate look there)
             dst = pages_dir / (src.stem + ".png")
             if not dst.exists():
                 Image.open(src).convert("RGB").save(dst)
-            imgs = [dst]
-        for img in imgs:
-            lp = layout_dir / (img.stem + ".json")
-            if lp.exists():
-                out.append(lp)
-                continue
-            upright(img)
-            if version == 1:
-                data = analyse(img, langs)
-            elif version == 2:
-                info = prepare(img, dewarp=dewarp)
-                data = analyse_v2(img, langs, gutter=info["gutter"], keep_lang=keep_lang)
-                data["curl"] = info["curl"]
-            else:
-                info = prepare(img, dewarp=dewarp)
-                # kept target-script text is re-read only when that script is Hebrew
-                kl = keep_lang if flow.script_of(target) is flow.SCRIPTS["rtl_hebrew"] else ""
-                data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
-                                  keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
-                data["curl"] = info["curl"]
-                if gkey:
-                    google_ocr.apply(data, google_ocr.annotate(img, gkey))
-            data["source"] = src.name
-            lp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-            out.append(lp)
-            print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
+            imgs_all.append(dst)
+        for img in imgs_all[len(out):]:
+            out.append(_read_page(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source,
+                                  target, rashi_mode, heb, gkey))
+    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+    if version == 3 and hebrew and rashi_mode != "off" and adapt != "off":
+        lays = {lp: json.loads(lp.read_text(encoding="utf-8")) for lp in out}
+        if not all(x.get("adapted") for x in lays.values()):
+            tuned = _adapt.tune(work, out, rashi.ensure_model(TESSDATA), force=adapt == "on")
+            if tuned:
+                # read the book again with the tuned model
+                TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None,
+                                                rashi.ensure_model(TESSDATA)]))
+                for lp, img in zip(out, imgs_all):
+                    old = lays[lp]
+                    lp.unlink()
+                    _read_page(img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
+                               source, target, rashi_mode, heb, gkey,
+                               adapted={"gutter": old.get("gutter"), "curl": old.get("curl")})
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)
