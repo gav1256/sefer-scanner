@@ -61,3 +61,18 @@ def test_fix_square_ignores_pairs_that_are_not_look_alikes(tmp_path, monkeypatch
     lp = tmp_path / "p.json"
     lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False))
     assert adapt.fix_square([lp]) == 0
+
+
+def test_fix_square_leaves_abbreviations_and_two_way_pairs(tmp_path, monkeypatch):
+    """Pairs learned both ways (ר->ד and ד->ר) are dropped, and words with
+    an abbreviation mark are never changed (הרבש"ע stayed הדבש"ע-safe)."""
+    import json
+    lex = {"דבר": 400, "אמר": 500, "מן": 900, "ואומר": 300}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "רבר אמד טן ואוטר הרבש\"ע", "bbox": [0, 0, 10, 10]}] * 4
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False),
+                  encoding="utf-8")
+    adapt.fix_square([lp])
+    out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"][0]["text"].split()
+    assert out == ["רבר", "אמד", "מן", "ואומר", "הרבש\"ע"]

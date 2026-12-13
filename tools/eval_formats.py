@@ -52,7 +52,7 @@ def ref_text(ref: str, d: Path) -> str:
         try:
             _fetch(API + urllib.parse.quote(ref) + "?version=hebrew&return_format=text_only", f)
         except Exception:  # noqa: BLE001 - a commentary missing on a chapter
-            f.write_text("{}")
+            f.write_text("{}", encoding="utf-8")
     j = json.loads(f.read_text(encoding="utf-8"))
     vs = [v for v in j.get("versions") or [] if v.get("language", "he") == "he"]
     return norm(" ".join(_flat(vs[0]["text"]))) if vs else ""

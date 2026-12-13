@@ -72,7 +72,7 @@ def detect_rotation(img: Path) -> int:
     """Degrees (clockwise) tesseract says the image must be rotated to be upright."""
     try:
         o = subprocess.run(["tesseract", str(img), "-", "--psm", "0"],
-                           capture_output=True, text=True, timeout=120).stdout
+                           capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
     except subprocess.TimeoutExpired:
         return 0
     m = re.search(r"Rotate: (\d+)", o)
@@ -141,7 +141,7 @@ def _ocr_tsv(img: Path, langs: str, psms=("3", "4")) -> list[dict]:
     for psm in psms:
         try:
             out = subprocess.run(_tess(str(img), "-", "-l", langs, "--psm", psm, "tsv"),
-                                 capture_output=True, text=True, timeout=600).stdout
+                                 capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace").stdout
             return list(csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE))
         except subprocess.TimeoutExpired:
             continue
@@ -325,7 +325,7 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
         crop.save(p)
         try:
             out = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
-                                 capture_output=True, text=True, timeout=120).stdout
+                                 capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
         except subprocess.TimeoutExpired:
             return None
     out = re.sub(r"[ \t]+", " ", out).strip()
@@ -496,7 +496,7 @@ def write_links(work: Path) -> list:
     over the whole book in file order. Rebuilt from the layouts each time."""
     pages, kinds = [], {}
     for lp in sorted((work / "layout").glob("*.json")):
-        lay = json.loads(lp.read_text())
+        lay = json.loads(lp.read_text(encoding="utf-8"))
         if lay.get("extractor") != 3:
             continue
         byid = {p["id"]: p for p in lay["paragraphs"]}
@@ -509,7 +509,7 @@ def write_links(work: Path) -> list:
     # a link inside one photo (right page to left page of a spread) is kept too;
     # "review": pages whose layout kind differs from the rest of the book
     (work / "flow.json").write_text(json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
-                                               indent=1))
+                                               indent=1), encoding="utf-8")
     return links
 
 
@@ -542,7 +542,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
             from . import google_ocr
             google_ocr.apply(data, google_ocr.annotate(img, gkey))
     data["source"] = src_name
-    lp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    lp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
     return lp
 

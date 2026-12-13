@@ -148,7 +148,7 @@ class Page:
                          int(max(p[0] for p in pts)), int(max(p[1] for p in pts))]
         gt = {"book": self.book, "page": self.no, "size": [W, H], "lines": self.lines,
               "family": self.family, "head_phrase": self.head_phrase}
-        out.with_suffix(".gt.json").write_text(json.dumps(gt, ensure_ascii=False, indent=0))
+        out.with_suffix(".gt.json").write_text(json.dumps(gt, ensure_ascii=False, indent=0), encoding="utf-8")
 
 
 # ------------------------------------------------------------- text flow
@@ -516,7 +516,7 @@ def main(out_root: Path, seed=7):
         name = f"chumash-{book.lower()}-{ch}"
         book_chumash(name, verses, rashi, parsha, rng, mk(name))
         manifest.append({"book": name, "source": f"{book} {ch} + Rashi", "family": "chumash"})
-    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
+    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

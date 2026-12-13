@@ -408,7 +408,7 @@ def main(out_root: Path, seed=11):
     name = "modern-steinberg"
     centred_book(name, ["העוורת"], items, rng, mk(name, "Steinberg: Ha-Iveret (Ben Yehuda Project)", "modern"),
                  "modern", n_pages=3, size=34, fname="david", lead=1.5)
-    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
+    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
