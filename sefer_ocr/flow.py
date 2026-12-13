@@ -195,6 +195,49 @@ def _absorb_inside(boxes: list[list[int]]) -> list[list[int]]:
     return out
 
 
+def _attach_small(boxes: list[list[int]], small: list[list[int]], xh: float,
+                  gap: float = 1.5) -> list[list[int]]:
+    """A short word or a stop at the end (or start) of a line is smaller
+    than the line finder's speck limit, so its line's box stopped a word
+    space short of it and the word was never read (Dicta's Rashi pages:
+    לי, חי, פ' צ', a final ':'). Grow the line's box over such a piece when
+    it sits in the line's row, at most GAP letter heights beyond its end,
+    with no other line nearer, and not past the edge the lines above and
+    below keep: a speck in a gutter or a margin note stays out."""
+    out = [list(b) for b in boxes]
+    for s in sorted(small, key=lambda b: b[0]):
+        sh = s[3] - s[1]
+        if sh < 0.25 * xh:
+            continue
+        best = None
+        for b in out:
+            bh = b[3] - b[1]
+            if min(b[3], s[3]) - max(b[1], s[1]) < 0.5 * sh or s[1] < b[1] - 0.3 * bh or s[3] > b[3] + 0.3 * bh:
+                continue
+            d = s[0] - b[2] if s[0] >= b[2] else b[0] - s[2] if s[2] <= b[0] else -1
+            if d < 0:
+                best = None   # inside or over a line already
+                break
+            if best is None or d < best[0]:
+                best = (d, b)
+        if best is not None and best[0] <= gap * xh:
+            b = best[1]
+            # not past the column's edge: most lines above and below end
+            # there (median: a head row can be wider); beyond it is a margin note (Vilna: עי', ודף beside
+            # the Gemara), not this line's last word
+            bh = b[3] - b[1]
+            near = [o for o in out if o is not b and abs((o[1] + o[3]) - (b[1] + b[3])) < 6 * bh
+                    and min(o[2], b[2]) - max(o[0], b[0]) > 0.5 * min(o[2] - o[0], b[2] - b[0])]
+            if not near:
+                continue
+            if s[0] >= b[2] and s[2] > float(np.median([o[2] for o in near])) + 0.5 * xh:
+                continue
+            if s[2] <= b[0] and s[0] < float(np.median([o[0] for o in near])) - 0.5 * xh:
+                continue
+            b[0], b[1], b[2], b[3] = min(b[0], s[0]), min(b[1], s[1]), max(b[2], s[2]), max(b[3], s[3])
+    return out
+
+
 def _split_gaps(ink: np.ndarray, box, gap: int) -> list[list[int]]:
     """Cut a box at every run of empty columns wider than gap."""
     x0, y0, x1, y1 = box
@@ -661,11 +704,14 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     k = cv2.getStructuringElement(cv2.MORPH_RECT, (max(3, int(0.6 * xh)) | 1, 1))
     smear = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, k)
     n, lab, st, _ = cv2.connectedComponentsWithStats(smear, 8)
-    raw, rules = [], []
+    raw, rules, small = [], [], []
     for i in range(1, n):
         x, y, w, h, area = st[i]
         if w < 1.2 * xh and h < 2 * xh:
-            continue  # specks, a lone point or stop
+            # specks, a lone point or stop; or a short word at a line's
+            # end, a word space from it (לי, חי, פ' צ'): _attach_small
+            small.append([int(x), int(y), int(x + w), int(y + h)])
+            continue
         if h < 0.45 * xh and w > 4 * xh:
             rules.append([int(x), int(y), int(x + w), int(y + h)])
             continue
@@ -700,6 +746,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None) -> tuple[list[Line], li
     boxes = join_pieces(boxes, pitch, ink)
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
     boxes = _absorb_inside(boxes)
+    boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
     lines.sort(key=lambda l: (l.bbox[1], l.bbox[0]))
     return lines, rules, xh

@@ -210,7 +210,16 @@ read with DictaRashi (section 3).
     -> 0.51% (a piece mostly inside a line's row is folded into it, not
     read twice: flow._absorb_inside) -> 0.49% (bracketed note numbers,
     (מג) (מד), chosen from the model's alternatives by their sequence on
-    the page: lexicon.fix_markers).
+    the page: lexicon.fix_markers) -> 0.44% (a short last word or stop,
+    smaller than the speck limit, joins its line unless it lies past the
+    column edge: flow._attach_small; Fable round 9).
+  * **Vilna Shas eval** (`tools/eval_vilna.py`, Fable round 9): 30 real
+    Romm Vilna pages from Sefaria's public scan bucket, scored order-free
+    against Sefaria's Gemara / Rashi / Tosafot text of the daf (scans filed
+    under a nearby daf are found by content). Baseline: 4.4% CER by whole
+    line, 2.6% in 4-word chunks (reading alone). Biggest errors: lines run
+    across a gutter into the next column, and commentary read by the
+    square-type model (15% CER) instead of DictaRashi (1.7%).
     Synthetic corpus Rashi CER 5.4% -> 4.0% (optimistic: its text is from
     Sefaria too); square type, layout and the Messianic Temple eval
     unchanged. Tried and dropped: voting over 3-11 crops or binarisations,

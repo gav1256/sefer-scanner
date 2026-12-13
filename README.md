@@ -61,6 +61,7 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
+| `tools/eval_vilna.py` | scores the whole pipeline on 30 real Vilna Shas pages (Sefaria's public scans and text, downloaded at run time), per stream and model |
 | `tools/eval_ocr.py` | scores the extractor against hand-checked reference text (a manifest you keep outside this repo) |
 | `tools/layout_corpus/` | builds a 68-page sefer test corpus from Sefaria text with exact ground truth, and scores lines, streams, order, paragraphs, links, roles and OCR on it |
 
