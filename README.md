@@ -48,6 +48,31 @@ The work folder gets:
 
 A page already in `layout/` is not read again; delete its JSON to redo it.
 
+### Which photos to take again
+
+```
+sefer-ocr rescan work/
+```
+
+writes `work/rescan.json` and prints what to send again, each photo named by
+its upload number and file (`image 14 (page 14 of part2.pdf)`) and by the
+book's printed page (`p. 27`, or `daf 5` for folio numbering):
+
+* pages missing by the printed page numbers (Arabic or Hebrew-letter, read
+  at the head or foot), with where the new photo goes; pages out of place or
+  sent twice. A lone page in a book photographed as spreads is taken as a
+  blank page left out on purpose;
+* pages that read badly against the rest of the same book: blurred, glare,
+  shadow, text cut off at the edge of the photo, low OCR confidence, many
+  Hebrew words not in the word list, or a photo read sideways or upside down
+  (found by reading a square of it all four ways);
+* unclear spots on pages that otherwise read well: a crop of each badly read
+  text box in `work/rescan/`, for the person to type or photograph close up
+  (`rescan.set_text()` puts their text in).
+
+Pictures, captions printed in grey and running heads are left out of every
+check.
+
 ## What is in it
 
 | Module | Does |
@@ -62,6 +87,7 @@ A page already in `layout/` is not read again; delete its JSON to redo it.
 | `sefer_ocr/rashi.py` | re-reads Rashi-script commentary, and the main text of books printed in Rashi script, with Dicta's DictaRashi tesseract model (downloaded once from GitHub, CC BY-NC 4.0) |
 | `sefer_ocr/combine.py` | on Talmud pages, merges DictaRashi's and the square model's readings of each line word by word |
 | `sefer_ocr/lexicon.py` | corrects misread Rashi-script words from the model's own second choices and a Hebrew word-frequency list (`sefer_ocr/data`, built by `tools/build_lexicon.py` from freely licensed Sefaria texts) |
+| `sefer_ocr/rescan.py` | after reading: which photos to take again (missing or misplaced pages by the printed page numbers, blur, glare, cut-off text, low confidence, wrong way up) and crops of unclear spots; `sefer-ocr rescan WORK` |
 | `sefer_ocr/textlayer.py` | merges a scan's own PDF text layer (vFlat and similar) with our OCR, word by word |
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
 | `tools/eval_vilna.py` | scores the whole pipeline on 30 real Vilna Shas pages (Sefaria's public scans and text, downloaded at run time), per stream and model; `--edition bomberg`: 18 pages of the Bomberg Venice printing (1520-23), an older type, scored against the same Vilna-based text |
