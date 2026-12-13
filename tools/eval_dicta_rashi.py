@@ -6,8 +6,9 @@ never committed here.
 
     python tools/eval_dicta_rashi.py [--work DIR] [extract options, e.g. --hebrew-model stock]
 
-Each ground-truth line is compared with the extracted line pieces whose
-centre lies in its box (read right to left), with Dicta's 'letters'
+Each extracted line piece is given to the ground-truth line its box
+overlaps most; each ground-truth line is compared with its pieces (read
+right to left), with Dicta's 'letters'
 normalisation (Hebrew letters, digits and spaces). Reference points: the
 DictaRashi model alone, on Dicta's own line boxes: 0.63% CER; heb_rivok
 alone: 5.8%; stock heb: 35%.
@@ -88,12 +89,23 @@ def main(argv: list[str]) -> None:
     for img in sorted({g["image"] for g in gt}):
         lay = json.loads((work / "layout" / (Path(img).stem + ".json")).read_text(encoding="utf-8"))
         pieces = [l for s in lay["segments"] for l in s["lines"]]
+        mine = [g for g in gt if g["image"] == img]
+        # each extracted piece goes to the ground-truth line it overlaps most
+        # (Dicta's boxes come from tesseract's layout and are generous: one
+        # can reach into the next line's piece)
+        owner: dict[int, list] = {}
+        for p in pieces:
+            px0, py0, px1, py1 = p["bbox"]
+
+            def ov(g):
+                x, y, w, h = g["bbox"]
+                return max(0, min(x + w, px1) - max(x, px0)) * max(0, min(y + h, py1) - max(y, py0))
+            best = max(range(len(mine)), key=lambda i: ov(mine[i]), default=None)
+            if best is not None and ov(mine[best]) > 0:
+                owner.setdefault(best, []).append(p)
         e2 = n2 = 0
-        for g in (g for g in gt if g["image"] == img):
-            x, y, w, h = g["bbox"]
-            got = sorted((p for p in pieces if y <= (p["bbox"][1] + p["bbox"][3]) / 2 <= y + h
-                          and min(x + w, p["bbox"][2]) - max(x, p["bbox"][0]) > 0),
-                         key=lambda p: -p["bbox"][2])
+        for i, g in enumerate(mine):
+            got = sorted(owner.get(i, []), key=lambda p: -p["bbox"][2])
             ref, hyp = norm(g["text"]), norm(" ".join(p.get("text") or "" for p in got))
             e2 += lev(ref, hyp)
             n2 += len(ref)

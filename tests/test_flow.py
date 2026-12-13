@@ -556,3 +556,38 @@ def test_page_whose_kind_differs_from_the_book_is_flagged_for_review():
     assert flow.pages_to_review(kinds) == ["p4/0"]
     # no clear majority (a book that changes layout): nothing flagged
     assert flow.pages_to_review({"a/0": "talmud", "b/0": "plain", "c/0": "plain", "d/0": "talmud"}) == []
+
+
+def _stuck_lines(n_lines: int, width: int, line_pitch: int, body: int = 20, bridge: int = 4) -> np.ndarray:
+    """n lines of solid letter bodies, each tied to the next by a thin stroke
+    (a descender meeting an ascender)."""
+    ink = np.zeros((n_lines * line_pitch + 20, width + 20), np.uint8)
+    for k in range(n_lines):
+        y = 10 + k * line_pitch
+        ink[y:y + body, 10:10 + width] = 255
+        if k + 1 < n_lines:
+            ink[y + body:y + line_pitch, 12:12 + bridge] = 255
+    return ink
+
+
+def test_split_tall_finds_lines_set_tighter_than_the_page():
+    # three lines 36 px apart where the page's lines are 46 px apart:
+    # 108 px reads as two lines by height, but holds three
+    ink = _stuck_lines(3, 120, 36)
+    box = [10, 10, 130, 10 + 2 * 36 + 20]
+    parts = flow._split_tall(ink, box, 46.0)
+    assert len(parts) == 3
+    assert [p[1] for p in parts] == sorted(p[1] for p in parts)
+
+
+def test_split_tall_cuts_a_narrow_line_end_piece():
+    # a word at a line end whose descender meets the ascender below: the
+    # thin stroke is a large share of so narrow a piece
+    ink = _stuck_lines(2, 30, 36, bridge=5)
+    # open letters: a full stroke on top, thin strokes under it
+    for y in (10, 46):
+        ink[y + 5:y + 20, 20:40] = 0
+    box = [10, 10, 40, 10 + 36 + 20]
+    parts = flow._split_tall(ink, box, 37.5)
+    assert len(parts) == 2
+    assert parts[0][3] <= parts[1][1]

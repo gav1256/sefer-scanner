@@ -112,22 +112,54 @@ def _split_tall(ink: np.ndarray, box, pitch: float) -> list[list[int]]:
     tall component: cut it at the emptiest rows, one cut per extra line."""
     x0, y0, x1, y1 = box
     h = y1 - y0
-    n = max(2, int(round(h / pitch)))
     if h < 1.25 * pitch:
         return [box]
     prof = (ink[y0:y1, x0:x1] > 0).sum(1).astype(float)
     prof = np.convolve(prof, np.ones(3) / 3, "same")
-    cuts = []
-    for k in range(1, n):
-        c = int(k * h / n)
-        lo, hi = max(1, c - int(0.3 * pitch)), min(h - 1, c + int(0.3 * pitch))
-        if hi <= lo:
-            continue
-        c = lo + int(np.argmin(prof[lo:hi]))
-        # a real gap between two lines: few pixels of ink on that row (an
-        # ascender or descender), against a full line's worth in the bodies
-        if prof[c] < 0.25 * np.percentile(prof, 75):
-            cuts.append(c)
+    p75 = np.percentile(prof, 75)
+    narrow = x1 - x0 < 3 * pitch
+
+    def cuts_for(n):
+        cuts, ends = [], []
+        for k in range(1, n):
+            c = int(k * h / n)
+            lo, hi = max(1, c - int(0.3 * pitch)), min(h - 1, c + int(0.3 * pitch))
+            if hi <= lo:
+                continue
+            c = lo + int(np.argmin(prof[lo:hi]))
+            # a real gap between two lines: few pixels of ink on that row (an
+            # ascender or descender), against a full line's worth in the bodies
+            # (a word or two at a line end: a descender meeting an ascender
+            # is a large share of so narrow a piece, so judge the row by the
+            # letter bodies on either side of it)
+            thin = 0.25 * p75
+            if narrow:
+                thin = max(thin, 0.25 * min(prof[:c].max(), prof[c:].max()))
+            if prof[c] >= thin:
+                continue
+            # the middle of the thin rows, so that a descender stays with its
+            # own line and an ascender with its own; one cut for each white
+            a, b = c, c
+            while a > 0 and prof[a - 1] < thin:
+                a -= 1
+            while b < h - 1 and prof[b + 1] < thin:
+                b += 1
+            if not cuts or a > ends[-1]:
+                cuts.append((a + b + 1) // 2)
+                ends.append(b)
+        # every slice must hold a line body, not just ascenders or descenders
+        edges = [0] + cuts + [h]
+        if any(prof[a:b].max(initial=0) < 0.5 * p75 for a, b in zip(edges, edges[1:])):
+            return []
+        return cuts
+
+    # lines set tighter than the page's usual pitch (small type in a margin
+    # note, a crowded line end) fit one line more than the height suggests
+    n = max(2, int(round(h / pitch)))
+    cuts = cuts_for(n)
+    more = cuts_for(n + 1)
+    if len(more) > len(cuts):
+        cuts = more
     if not cuts:
         return [box]
     out, a = [], 0
