@@ -18,6 +18,7 @@ models, the user's own folder and the downloaded ones.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import shutil
 import subprocess
@@ -50,7 +51,8 @@ def ensure(name: str, tessdata: str | Path | None = None) -> Path | None:
     try:
         d.mkdir(parents=True, exist_ok=True)
         print(f"downloading the {name} {spec['about']} to {d}", flush=True)
-        tmp = f.with_suffix(".part")
+        # a private name: two pages read at once may both download it
+        tmp = f.with_suffix(f".{os.getpid()}.part")
         with urllib.request.urlopen(spec["url"], timeout=120) as r, open(tmp, "wb") as out:
             while chunk := r.read(1 << 20):
                 out.write(chunk)
@@ -94,10 +96,15 @@ def combined(folders: list[Path | None]) -> Path:
                 if dst.resolve() == m.resolve() or (not dst.is_symlink() and dst.stat().st_size == m.stat().st_size):
                     continue
                 dst.unlink()
+            # made under a private name and moved into place, so two pages
+            # read at once cannot trip over each other's half-made link
+            tmp = out / f".{m.name}.{os.getpid()}"
+            tmp.unlink(missing_ok=True)
             try:
-                dst.symlink_to(m.resolve())
+                tmp.symlink_to(m.resolve())
             except OSError:
-                shutil.copyfile(m, dst)
+                shutil.copyfile(m, tmp)
+            os.replace(tmp, dst)
     return out
 
 
