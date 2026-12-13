@@ -58,6 +58,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("manifest", type=Path)
     ap.add_argument("--extractor", type=int, nargs="+", default=[1, 2])
+    ap.add_argument("--english-ocr", default="tesseract", choices=["tesseract", "google"],
+                    help="google: also re-read English lines with Google Vision (extractor 3; needs a key)")
     a = ap.parse_args()
     base = a.manifest.parent
     for item in json.loads(a.manifest.read_text()):
@@ -67,6 +69,9 @@ def main():
                 img = Path(d) / f"v{v}.png"
                 shutil.copy(src, img)
                 lay = run(img, v)
+                if v == 3 and a.english_ocr == "google":
+                    from sefer_ocr import google_ocr
+                    google_ocr.apply(lay, google_ocr.annotate(img, google_ocr.api_key()))
                 txt = lambda k: "\n".join(s["text"] for s in lay["segments"] if s["kind"] == k)
                 row = {"page": item["name"], "extractor": v,
                        "english": f1(en_tokens(txt("text")), en_tokens((base / item["en"]).read_text()))}

@@ -514,14 +514,23 @@ def write_links(work: Path) -> list:
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
-            rashi_mode: str = "auto", hebrew_model: str = "rivok") -> list[Path]:
+            rashi_mode: str = "auto", hebrew_model: str = "rivok",
+            english_ocr: str = "tesseract") -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
     'rivok' (default) reads Hebrew with Rivok Labs' heb_rivok (models.py),
-    downloaded once; 'stock' with tesseract's own `heb`."""
+    downloaded once; 'stock' with tesseract's own `heb`. english_ocr:
+    'google' re-reads English lines with Google Cloud Vision (google_ocr.py;
+    needs an API key in the environment, sends page images to Google)."""
     global TESSDATA
     TESSDATA = tessdata
+    gkey = None
+    if english_ocr == "google":
+        from . import google_ocr
+        gkey = google_ocr.api_key()
+        if not gkey:
+            raise SystemExit("--english-ocr google needs an API key in " + " or ".join(google_ocr.KEY_VARS))
     heb = "heb"
     if version >= 2:
         TESSDATA, heb = models.hebrew_setup(hebrew_model, tessdata)
@@ -561,6 +570,8 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                 data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
                                   keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
                 data["curl"] = info["curl"]
+                if gkey:
+                    google_ocr.apply(data, google_ocr.annotate(img, gkey))
             data["source"] = src.name
             lp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
             out.append(lp)
