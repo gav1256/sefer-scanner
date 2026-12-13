@@ -822,7 +822,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             segs_of[pi].append(sg)
             for ln in sg.get("lines", []):
                 per[pi].append(ln)
-                if sg.get("role") in ("head", "foot"):
+                if sg.get("role") in ("head", "foot", "pageno"):
                     hf[pi].add(id(ln))
         img = work / "pages" / lay.get("image", lp.stem + ".png")
         gray = None
@@ -896,7 +896,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     # a book printed with vowel points reads with lower confidence all
     # through: a spot is unclear against the book's own usual boxes
     sc = [_seg_conf(sg) for s in slots for sg in s["segs"] if sg.get("kind") != "keep" and
-          len((sg.get("text") or "").strip()) >= 8 and sg.get("role") not in ("head", "foot")]
+          len((sg.get("text") or "").strip()) >= 8 and sg.get("role") not in ("head", "foot", "pageno")]
     seg_limit = min(62.0, float(np.median(sc)) - 20) if len(sc) >= 10 else 62.0
     retake = {(p["key"], p["side"]) for p in pages if any(i["level"] == "rescan" for i in p["issues"])}
     for s in slots:
@@ -1000,7 +1000,7 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
     pictures, and boxes the person (or the AI reader) already fixed are left out."""
     out = []
     for sg in segs:
-        if sg.get("role") in ("head", "foot") or sg.get("fixed_by") or not sg.get("id") \
+        if sg.get("role") in ("head", "foot", "pageno") or sg.get("fixed_by") or not sg.get("id") \
                 or sg.get("kind") == "keep":    # kept as printed (a verse in the target language)
             continue
         text = sg.get("text") or ""
