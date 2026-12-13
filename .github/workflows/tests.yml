@@ -1,0 +1,17 @@
+name: Tests
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tesseract (English + Hebrew)
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr tesseract-ocr-heb
+      - run: pip install -e '.[test]'
+      - run: python -m pytest -q tests
