@@ -523,11 +523,20 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
     # 4. roles
     for s in segs:
         if s.get("role") in ("head", "foot") and len(s.get("lines", [])) == 1:
-            if _page_number(s.get("text", "")):
+            num = _page_number(s.get("text", ""))
+            ln0 = s["lines"][0]
+            if num and not num.isdigit() and not re.search(r"[\"'׳״]", s["text"]) and \
+                    (ln0.get("conf", 0) < 70 or s["bbox"][2] - s["bbox"][0] > (len(num) + 1.5) * 1.5 * pg.lh):
+                num = None   # letters read from an ornament, not a number
+            if num:
                 s["role"] = "pageno"
             elif s["lines"][0].get("_kind") != "text" or s["lines"][0].get("conf", 0) < 60:
-                # a number read amid an ornament's junk: "438 66ב 5"
-                digits = [t for t in s["text"].split() if re.fullmatch(r"\d{1,4}", t)]
+                # a number read amid an ornament's junk: "438 66ב 5", or a
+                # Hebrew-letter number written as one (קמ"ח, ט')
+                digits = [t for t in s["text"].split() if re.fullmatch(r"\d{2,4}", t)
+                          or re.fullmatch(r"\d", t) and len(s["text"].split()) <= 2] or \
+                    [_page_number(t) for t in s["text"].split()
+                     if re.search(r"[\"'׳״]", t) and _page_number(t) and not _page_number(t).isdigit()]
                 if digits and not any(x.get("role") == "pageno" for x in segs):
                     num = max(digits, key=len)
                     s["role"], s["text"] = "pageno", num
@@ -535,6 +544,28 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
                     s["lines"][0]["_kind"] = "text"
         if "box" in s and elements[s["box"]]["type"] == "frame" and s.get("role") in ("", None, "heading"):
             s["role"] = "title"
+    # a page number set beside the text, in a side margin or a corner, not
+    # only in a running head or foot: alone on its line, outside the text
+    # block, the only such number on the page (a margin of chapter letters
+    # or references has many)
+    if not any(x.get("role") == "pageno" for x in segs):
+        tb = pg.text_box
+        out = []
+        for s in segs:
+            if s.get("role") not in ("", None) or len(s.get("lines", [])) != 1:
+                continue
+            num = _page_number(s.get("text", ""))
+            if not num or len(s["text"].strip()) > 7:
+                continue
+            if not num.isdigit() and len(num) < 2 and not re.search(r"['׳]", s["text"]):
+                continue    # a lone letter is also a seif or chapter mark
+            b = s["bbox"]
+            beside = b[2] < tb[0] - 0.3 * pg.lh or b[0] > tb[2] + 0.3 * pg.lh
+            if beside or b[3] <= tb[1] or b[1] >= tb[3]:
+                out.append((s, num))
+        if len(out) == 1:
+            s, num = out[0]
+            s["role"] = "pageno"
     _split_heads(lay, pg, new_segs)
     _footnotes(lay, pg, elements)
     # 5. lines that were decorations leave the text; badly read ones stay
@@ -556,6 +587,41 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
         new_segs = [n for n in new_segs if n["role"] != "pageno" or n is best]
     if new_segs:
         _add_segments(lay, new_segs, elements)
+    # a page number the page's reader could not read (digits in a Hebrew
+    # book are often read as letters, "28" as אב): a short, badly read piece
+    # in a corner or at the head or foot of the page is read as a number
+    if not any(s.get("role") == "pageno" for s in lay["segments"]):
+        cands = []
+        for s in lay["segments"]:
+            b, lns = s["bbox"], s.get("lines", [])
+            if len(lns) != 1 or len(s.get("text", "").split()) > 3 or b[2] - b[0] > 5 * pg.lh:
+                continue
+            if not (b[3] < 0.1 * pg.H or b[1] > 0.9 * pg.H or at_edge(b)):
+                continue
+            if lns[0].get("conf", 0) < 60 or lns[0].get("junk") or s.get("role") in ("head", "foot"):
+                cands.append(s)
+        got = read([c["bbox"] for c in cands], "number") if cands else []
+        nums = []
+        for c, t in zip(cands, got):
+            num = _page_number(t or "")
+            if num and (num.isdigit() or len(num) >= 2):
+                nums.append((c, num))
+        if len(nums) == 1:
+            c, num = nums[0]
+            c["role"], c["text"] = "pageno", num
+            c["lines"][0].update(text=num, conf=max(c["lines"][0].get("conf", 0), 70.0))
+            c["lines"][0].pop("junk", None)
+    # a Hebrew-letter page number must look like one: read surely, or with
+    # a geresh, and no wider than its letters (ornament scrolls read as מא)
+    for s in lay["segments"]:
+        if s.get("role") != "pageno":
+            continue
+        t = s.get("text", "")
+        num = _page_number(t)
+        conf = min([l.get("conf", 0) for l in s.get("lines", [])] or [s.get("conf", 0)])
+        if num and not num.isdigit() and not re.search(r"[\"'׳״]", t) and \
+                (conf < 70 or s["bbox"][2] - s["bbox"][0] > (len(num) + 1.5) * 1.5 * pg.lh):
+            s["role"] = "head"
     for e in elements:
         e["holds"] = [h for h in e["holds"] if any(s["id"] == h for s in lay["segments"])]
     lay["elements"] = elements
