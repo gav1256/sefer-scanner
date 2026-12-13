@@ -332,6 +332,26 @@ def shades(gray_raw: np.ndarray, ink: np.ndarray, lh: float, text_box) -> list[l
     return out
 
 
+def photos(gray_raw: np.ndarray, lh: float) -> list[list[int]]:
+    """Photographs and tinted pictures: large areas where the paper itself
+    is dark (not letters on white), at least a few lines high and wide."""
+    k = max(5, int(1.5 * lh) | 1)
+    bg = cv2.medianBlur(gray_raw, min(k, 255))
+    paper = float(np.percentile(bg, 90))
+    # a grey title ground is some 50 levels under the paper; a photo far more
+    mask = (bg < paper - 75).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask, 8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if x <= 2 or y <= 2 or x + w >= gray_raw.shape[1] - 2 or y + h >= gray_raw.shape[0] - 2:
+            continue  # the book's edge, the table under it
+        if w >= 5 * lh and h >= 4 * lh and a >= 0.5 * w * h:
+            out.append([int(x), int(y), int(x + w), int(y + h)])
+    return out
+
+
 def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
             read: Callable[[list[list[int]], str], list[str]], read_letter=None) -> dict:
     """Add elements, roles and junk marks to a page layout (extractor 3),
@@ -358,7 +378,22 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
     def at_edge(b):  # in the head or foot margin of the page
         return (b[3] <= top_zone and b[1] < 0.1 * pg.H) or (b[1] >= foot_zone and b[3] > 0.9 * pg.H)
 
-    # 0. a contents or index page: entries with their page numbers
+    # 0. photographs: what the reader made of letters in them is dropped
+    photo_boxes = photos(gray_raw, pg.lh)
+    for pb in photo_boxes:
+        inside = []
+        for s in segs:
+            for ln in s.get("lines", []):
+                b = ln["bbox"]
+                area = max(1, (b[2] - b[0]) * (b[3] - b[1]))
+                ov = max(0, _ov(b[0], b[2], pb[0], pb[2])) * max(0, _ov(b[1], b[3], pb[1], pb[3]))
+                if ov >= 0.6 * area and (ln.get("conf", 0) < 70 or not _wordish(ln.get("text", ""))):
+                    ln["_drop"] = True
+                    ln["_kind"] = "photo"
+                    inside.append(s["id"])
+        if inside or (pb[2] - pb[0]) * (pb[3] - pb[1]) > 0.02 * pg.W * pg.H:
+            add("picture", pb)
+    # 0b. a contents or index page: entries with their page numbers
     n_index = contents(lay, pg, read, lay.get("direction", "rtl"))
     segs = lay["segments"]
     # 1. lines that are decorations: elements; a page number or a section
@@ -398,6 +433,8 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
         rest[rb[1]:rb[3], rb[0]:rb[2]] = 0
     # 3. the rest: frames round them, rules, fleurons, bands, boxes, pictures
     for b in residual(pg, rest):
+        if any(_inside(b, pb, pg.lh) for pb in photo_boxes):
+            continue   # part of a photograph
         w, h = b[2] - b[0], b[3] - b[1]
         sub = pg.ink[b[1]:b[3], b[0]:b[2]]
         inner = [f for f in found if _inside(f[0], b) and f[0][1] - b[1] > 0.5 * pg.lh
