@@ -188,7 +188,8 @@ def main(argv=None):
     torch.save(net.state_dict(), out / "initials.pt")
     dummy = torch.zeros(1, 1, size, size)
     torch.onnx.export(net, dummy, str(out / "initials.onnx"), input_names=["image"], output_names=["logits"],
-                      dynamic_axes={"image": {0: "n"}, "logits": {0: "n"}}, opset_version=17)
+                      dynamic_axes={"image": {0: "n"}, "logits": {0: "n"}}, opset_version=17,
+                      dynamo=False)
     (out / "classes.json").write_text(json.dumps(classes, ensure_ascii=False), encoding="utf-8")
     (out / "initials.meta.json").write_text(json.dumps({"classes": classes, "temperature": round(best_t, 2),
                                                          "size": size}, ensure_ascii=False), encoding="utf-8")
