@@ -152,7 +152,7 @@ def main(argv: list[str]) -> None:
     out = Path(argv[0])
     refs = default_refs()
     if "--refs" in argv:
-        refs = [r.strip() for r in Path(argv[argv.index("--refs") + 1]).read_text().splitlines() if r.strip()]
+        refs = [r.strip() for r in Path(argv[argv.index("--refs") + 1]).read_text(encoding="utf-8").splitlines() if r.strip()]
     minc = int(argv[argv.index("--min-count") + 1]) if "--min-count" in argv else 2
     cache = cache_dir().parent / "sefaria-lexicon"
     cache.mkdir(parents=True, exist_ok=True)

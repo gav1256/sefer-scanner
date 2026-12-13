@@ -214,21 +214,21 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
     one = {**os.environ, "OMP_THREAD_LIMIT": "1"}
     cfg = data / "lstm.train"
     cfg.write_text("file_type .bl\ntessedit_train_line_recognizer T\ntextord_no_rejects T\n"
-                   "tessedit_init_config_only T\n")
+                   "tessedit_init_config_only T\n", encoding="utf-8")
     for png in sorted(data.glob("*.png")):
         subprocess.run([tess, str(png), str(png.with_suffix("")), "--tessdata-dir", str(model_dir),
                         "-l", model, "--psm", "13", str(cfg)], capture_output=True, env=one)
     lst = sorted(data.glob("*.lstmf"))
     if len(lst) < MIN_LINES:
         return None
-    (data / "list.txt").write_text("\n".join(str(p) for p in lst) + "\n")
+    (data / "list.txt").write_text("\n".join(str(p) for p in lst) + "\n", encoding="utf-8")
     with tempfile.TemporaryDirectory() as d:
         start = Path(d) / "start.lstm"
         subprocess.run([comb, "-e", str(base), str(start)], capture_output=True, check=True)
         r = subprocess.run([lstm, "--continue_from", str(start), "--traineddata", str(base),
                             "--model_output", str(Path(d) / "m"), "--train_listfile", str(data / "list.txt"),
                             "--max_iterations", str(iterations), "--target_error_rate", "0.001"],
-                           capture_output=True, text=True, env=env)
+                           capture_output=True, text=True, env=env, encoding="utf-8", errors="replace")
         ck = Path(d) / "m_checkpoint"
         if r.returncode != 0 or not ck.exists():
             print(f"note: tuning the reader failed: {(r.stderr or r.stdout)[-300:]}", flush=True)
@@ -260,7 +260,7 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
     got = train(d / "lines", model_dir, d / "model")
     shutil.rmtree(d / "lines", ignore_errors=True)
     if got:
-        (d / "about.json").write_text(json.dumps({"oov": round(rate, 4), "words": n, "lines": n_lab}))
+        (d / "about.json").write_text(json.dumps({"oov": round(rate, 4), "words": n, "lines": n_lab}), encoding="utf-8")
     return got
 
 
@@ -269,7 +269,8 @@ SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
 # blurred scan loses or adds; other pairs that "fix" words are chance
 # (a modern book's words the word list does not know)
 SQUARE_LOOKALIKE = {frozenset(p) for p in ("בכ", "דר", "הח", "חת", "הת", "וי", "וז", "ון", "טמ", "סם", "גנ", "עצ")}
-_POINTS = re.compile("[֑-ׇ]")
+_POINTS = re.compile("[\u0591-\u05c7]")
+_ABBREV = re.compile("[\"'\u05f3\u05f4\u201c\u201d]")
 
 
 def fix_square(layouts: list[Path]) -> int:
@@ -295,9 +296,16 @@ def fix_square(layouts: list[Path]) -> int:
     def square(ln):
         return ln.get("text") and not ln.get("ocr")
     words = Counter(w for lay in lays.values() for s in lay["segments"] for ln in s["lines"] if square(ln)
-                    for w in _WORD.findall(_POINTS.sub("", ln["text"])))
-    pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE])
-                                 for a, al in learn_pairs(words, lex, SQUARE_PAIR_MIN).items()) if al}
+                    for t in _POINTS.sub("", ln["text"]).split() if not _ABBREV.search(t)
+                    for w in _WORD.findall(t))
+    learned = learn_pairs(words, lex, SQUARE_PAIR_MIN)
+    both = {(a, b) for a, al in learned.items() for b, _ in al}
+    # a pair learned both ways (ר->ד and ד->ר) is the word list's own
+    # spelling noise, not a worn letter: the swap would turn known
+    # abbreviations and names into other words (הרבש"ע -> הדבש"ע)
+    pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE
+                                      and (b, a) not in both])
+                                 for a, al in learned.items()) if al}
     if not pairs:
         return 0
 
@@ -307,7 +315,9 @@ def fix_square(layouts: list[Path]) -> int:
 
     def token(m):
         t = m.group(0)
-        return t if _POINTS.search(t) else _WORD.sub(fix, t)
+        # pointed words, and abbreviations (רש"י, הרבש"ע, ר') which the
+        # word list does not hold whole, are left as read
+        return t if _POINTS.search(t) or _ABBREV.search(t) else _WORD.sub(fix, t)
     changed = 0
     for lp, lay in lays.items():
         n = 0

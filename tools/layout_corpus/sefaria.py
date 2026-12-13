@@ -18,7 +18,7 @@ def fetch(ref: str, version: str = "hebrew", lang: str = "he") -> dict:
     CACHE.mkdir(parents=True, exist_ok=True)
     key = CACHE / (re.sub(r"[^\w.,-]+", "_", f"{ref}__{version}") + ".json")
     if key.exists():
-        return json.loads(key.read_text())
+        return json.loads(key.read_text(encoding="utf-8"))
     url = ("https://www.sefaria.org/api/v3/texts/" + urllib.parse.quote(ref) +
            "?version=" + urllib.parse.quote(version) + "&return_format=text_only")
     for attempt in range(4):
@@ -33,7 +33,7 @@ def fetch(ref: str, version: str = "hebrew", lang: str = "he") -> dict:
     vs = [v for v in d.get("versions", []) if v.get("language") == lang]
     out = {"ref": ref, "version": vs[0]["versionTitle"] if vs else None,
            "license": vs[0].get("license") if vs else None, "text": vs[0]["text"] if vs else []}
-    key.write_text(json.dumps(out, ensure_ascii=False))
+    key.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     time.sleep(0.3)
     return out
 

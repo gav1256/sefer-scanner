@@ -148,7 +148,7 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None,
 
         def run(ci: int, idx: list[int]):
             lst = Path(d) / f"list{ci}.txt"
-            lst.write_text("\n".join(str(paths[i]) for i in idx) + "\n")
+            lst.write_text("\n".join(str(paths[i]) for i in idx) + "\n", encoding="utf-8")
             env = dict(os.environ, OMP_THREAD_LIMIT="1")
             # hOCR with each letter's alternatives (lstm_choice_mode=2):
             # the same text and confidences as plain output, in the same
@@ -157,7 +157,7 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None,
             out = subprocess.run(["tesseract", str(lst), "-", "--psm", "13", *tess,
                                   "-l", model, "-c", "lstm_choice_mode=2", "-c", "tessedit_create_hocr=1",
                                   "-c", "hocr_char_boxes=1", "-c", "tessedit_create_txt=0"],
-                                 capture_output=True, text=True, env=env, timeout=1800).stdout
+                                 capture_output=True, text=True, env=env, timeout=1800, encoding="utf-8", errors="replace").stdout
             pages = lexicon.parse_hocr(out)
             for k, i in enumerate(idx):
                 res[i] = pages[k] if k < len(pages) else []

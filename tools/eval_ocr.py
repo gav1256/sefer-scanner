@@ -62,7 +62,7 @@ def main():
                     help="google: also re-read English lines with Google Vision (extractor 3; needs a key)")
     a = ap.parse_args()
     base = a.manifest.parent
-    for item in json.loads(a.manifest.read_text()):
+    for item in json.loads(a.manifest.read_text(encoding="utf-8")):
         with tempfile.TemporaryDirectory() as d:
             src = ex.render_pdf(base / item["pdf"], Path(d) / "src", prefix="p")[item["page"] - 1]
             for v in a.extractor:
@@ -74,9 +74,9 @@ def main():
                     google_ocr.apply(lay, google_ocr.annotate(img, google_ocr.api_key()))
                 txt = lambda k: "\n".join(s["text"] for s in lay["segments"] if s["kind"] == k)
                 row = {"page": item["name"], "extractor": v,
-                       "english": f1(en_tokens(txt("text")), en_tokens((base / item["en"]).read_text()))}
+                       "english": f1(en_tokens(txt("text")), en_tokens((base / item["en"]).read_text(encoding="utf-8")))}
                 if item.get("he"):
-                    row["hebrew"] = f1(he_tokens(txt("keep")), he_tokens((base / item["he"]).read_text()))
+                    row["hebrew"] = f1(he_tokens(txt("keep")), he_tokens((base / item["he"]).read_text(encoding="utf-8")))
                 print(json.dumps(row), flush=True)
 
 

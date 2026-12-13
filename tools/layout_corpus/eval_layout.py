@@ -199,15 +199,15 @@ def main(synth, work, out_json=None):
     per_page = []
     for bd in sorted(p for p in Path(synth).iterdir() if p.is_dir()):
         wd = Path(work) / bd.name
-        gts = [(gp.name.split(".")[0], json.loads(gp.read_text())) for gp in sorted(bd.glob("p*.gt.json"))]
-        flow = json.loads((wd / "flow.json").read_text()) if (wd / "flow.json").exists() else {"links": []}
+        gts = [(gp.name.split(".")[0], json.loads(gp.read_text(encoding="utf-8"))) for gp in sorted(bd.glob("p*.gt.json"))]
+        flow = json.loads((wd / "flow.json").read_text(encoding="utf-8")) if (wd / "flow.json").exists() else {"links": []}
         links = {(a.split("/")[0], b.split("/")[0], a.split("/")[1], b.split("/")[1]) for a, b in flow["links"]}
         matches = {}
         for key, gt in gts:
             lp = wd / "layout" / f"{key}.json"
             if not lp.exists():
                 continue
-            lay = json.loads(lp.read_text())
+            lay = json.loads(lp.read_text(encoding="utf-8"))
             m, match = score_page(gt, lay, None, None, key)
             matches[key] = (gt, lay, match)
             fam = gt["family"]
@@ -266,7 +266,7 @@ def main(synth, work, out_json=None):
     for k in keys:
         print(f"{k:22s}" + "".join(f"{str(r[k]):>14s}" for r in rows))
     if out_json:
-        Path(out_json).write_text(json.dumps({"summary": rows, "pages": per_page}, indent=1))
+        Path(out_json).write_text(json.dumps({"summary": rows, "pages": per_page}, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
