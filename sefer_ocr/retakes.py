@@ -6,7 +6,8 @@ page-number check would call one of them misplaced, and the translation
 would hold the page twice). Instead:
 
 * exact duplicates (the same picture, byte for byte or pixel for pixel
-  once shrunk) are dropped: `same_picture()`, for import;
+  once shrunk) are dropped: `same_picture()` (thumbnails), then
+  `same_pixels()` (close up), for import;
 * retakes (a different photo of the same page: the same words read on
   both) are found after reading (`find_retakes()`): the clearer photo is
   kept, and the other one is used as a second reading of each line the
@@ -53,6 +54,21 @@ def same_picture(a: tuple[str, np.ndarray], b: tuple[str, np.ndarray], tol: floa
     if a[0] == b[0]:
         return True
     return a[1].shape == b[1].shape and float(np.abs(a[1] - b[1]).mean()) < tol
+
+
+def same_pixels(a: Path, b: Path, width: int = 512, tol: float = 10.0) -> bool:
+    """Checks two pictures whose thumbnails match (same_picture) closely:
+    the same shape, and every 16x16 block at `width` pixels wide within
+    `tol` grey levels. Two pages that differ only in their page number (blank
+    pages) or one word are not the same picture."""
+    with Image.open(a) as ia, Image.open(b) as ib:
+        if abs(ia.width / ia.height - ib.width / ib.height) > 0.01:
+            return False
+        h = max(16, round(width * ia.height / ia.width / 16) * 16)
+        x = np.asarray(ia.convert("L").resize((width, h), Image.Resampling.BOX), dtype=np.float32)
+        y = np.asarray(ib.convert("L").resize((width, h), Image.Resampling.BOX), dtype=np.float32)
+    d = np.abs(x - y).reshape(h // 16, 16, width // 16, 16).mean(axis=(1, 3))
+    return float(d.max()) < tol
 
 
 def _words(lay: dict) -> set[str]:
