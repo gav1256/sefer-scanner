@@ -1,4 +1,5 @@
-"""Command line:  sefer-ocr extract book.pdf -o work/   (or python -m sefer_ocr)"""
+"""Command line:  sefer-ocr extract book.pdf -o work/   (or python -m sefer_ocr)
+                 sefer-ocr rescan work/              (which photos to take again)"""
 from __future__ import annotations
 
 import argparse
@@ -47,7 +48,14 @@ def main(argv=None):
                    help="language of the book (Hebrew books are read right to left)")
     s.add_argument("--target", default="Hebrew",
                    help="language it will be translated into (text already in it is kept)")
+    r = sub.add_parser("rescan", help="list the photos to take again (missing pages by the printed page "
+                                      "numbers, blurred, glare, cut off, read badly): WORK/rescan.json")
+    r.add_argument("work", type=Path)
     a = ap.parse_args(argv)
+    if a.cmd == "rescan":
+        from . import rescan
+        print(rescan.summary(rescan.check(a.work)))
+        return
     from .extract import extract
     extract(a.inputs, a.work, a.dpi, a.langs, version=a.extractor, dewarp=not a.no_dewarp,
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,

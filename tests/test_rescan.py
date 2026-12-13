@@ -1,0 +1,147 @@
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+from sefer_ocr import rescan as R
+
+from .conftest import TEXT, _font, needs_tesseract
+
+
+def _slots(nums, w=2.5):
+    return [[(n, w)] if n else [] for n in nums]
+
+
+def _problems(nums):
+    c, s = R.fit_numbers(_slots(nums))
+    return R.sequence_problems(_slots(nums), c, s), s
+
+
+def test_missing_pages_found_through_unread_numbers_and_slips():
+    nums = [n for n in range(1, 31) if n not in (24, 25)]
+    nums[9] = None      # a number OCR did not read
+    nums[14] = 75       # a misread number
+    probs, step = _problems(nums)
+    assert step == 1.0
+    assert probs == [{"type": "missing", "after": 22, "before": 23, "numbers": [24, 25], "count": 2,
+                      "exact": True}]
+
+
+def test_out_of_order():
+    probs, _ = _problems(list(range(1, 12)) + list(range(13, 21)) + [12] + list(range(21, 26)))
+    assert [p["type"] for p in probs] == ["out_of_order"]
+    assert probs[0]["number"] == 12 and (probs[0]["after"], probs[0]["before"]) == (10, 11)
+    # the same number twice is most often a misread digit, not a page sent twice
+    probs, _ = _problems([1, 2, 3, 4, 5, 5, 6, 7, 8])
+    assert probs == []
+
+
+def test_folio_numbering():
+    # a daf numbered on both sides: daf 5 missing
+    probs, step = _problems([2, 2, 3, 3, 4, 4, 6, 6, 7, 7])
+    assert step == 0.5 and probs[0]["numbers"] == [5]
+    # numbered on the front of each leaf only
+    probs, step = _problems([2, None, 3, None, 4, None, 6, None, 7, None, 8])
+    assert step == 0.5 and probs[0]["numbers"] == [5]
+
+
+def test_unnumbered_plates_are_not_missing_pages():
+    # two picture pages without numbers between p. 10 and p. 11
+    probs, _ = _problems(list(range(1, 11)) + [None, None] + list(range(11, 20)))
+    assert probs == []
+
+
+def test_number_candidates_english_and_hebrew():
+    box = [0, 0, 1000, 1500]
+    lines = [{"bbox": [100, 1420, 140, 1450], "text": "27", "conf": 90},
+             {"bbox": [100, 40, 900, 80], "text": "CHAPTER 3 THE GATES", "conf": 90},
+             {"bbox": [100, 600, 900, 640], "text": "In 1948 the 12 tribes", "conf": 90}]
+    c = R.number_candidates(lines, box, set(), hebrew=False)
+    assert c[0][0] == 27 and 1948 not in dict(c) and 12 not in dict(c)
+    heb = [{"bbox": [100, 30, 900, 70], "text": "הלכות שבת קכג", "conf": 85}]
+    assert R.number_candidates(heb, box, set(), hebrew=True)[0][0] == 123
+
+
+def _page(path: Path, n: int | None, blur: float = 0, crop_bottom: int = 0):
+    im = Image.new("RGB", (1240, 1754), "white")
+    d = ImageDraw.Draw(im)
+    f = _font(34)
+    y = 160
+    for _ in range(5):
+        for line in TEXT:
+            d.text((150, y), line, font=f, fill="black")
+            y += 52
+        y += 30
+    if n:
+        d.text((600, 1640), str(n), font=f, fill="black")
+    if blur:
+        im = im.filter(ImageFilter.GaussianBlur(blur))
+    if crop_bottom:
+        im = im.crop((0, 0, 1240, 1754 - crop_bottom))
+    im.save(path)
+
+
+@needs_tesseract
+def test_check_book(tmp_path):
+    """Seven photos of a book: p. 15 never taken, p. 13 out of focus, p. 17
+    cut off at the foot."""
+    from sefer_ocr.extract import extract
+    src = tmp_path / "src"
+    src.mkdir()
+    imgs = []
+    for i, n in enumerate([11, 12, 13, 14, 16, 17, 18], 1):
+        p = src / f"img{i:02d}.png"
+        _page(p, n, blur=2.6 if n == 13 else 0, crop_bottom=460 if n == 17 else 0)
+        imgs.append(p)
+    extract(imgs, tmp_path / "work", adapt="off")
+    rep = R.check(tmp_path / "work")
+    assert (tmp_path / "work" / "rescan.json").exists()
+    acts = [(e["action"], e.get("where", e.get("after"))["image"]) for e in rep["rescan"]]
+    assert ("add", 4) in acts, rep["rescan"]
+    missing = next(e for e in rep["rescan"] if e["action"] == "add")
+    assert "p. 15" in missing["text"] and "image 4" in missing["text"] and "image 5" in missing["text"]
+    retake = {e["where"]["image"]: e["text"] for e in rep["rescan"] if e["action"] == "retake"}
+    assert "blurred" in retake.get(3, ""), rep["rescan"]
+    assert "cut off" in retake.get(6, ""), rep["rescan"]
+    assert set(retake) == {3, 6}
+    assert "image 3 (img03.png)" in R.summary(rep)
+
+
+def test_unclear_spot_and_typed_fix(tmp_path):
+    import json
+    import numpy as np
+    work = tmp_path / "work"
+    (work / "layout").mkdir(parents=True)
+    (work / "pages").mkdir()
+    Image.new("RGB", (1000, 1400), "white").save(work / "pages" / "p001.png")
+    good = "The priests entered from the east in the morning"
+
+    def seg(i, y, conf, text=good):
+        return {"id": f"s{i}", "kind": "text", "bbox": [100, y, 900, y + 40], "text": text, "stream": "0:0",
+                "lines": [{"bbox": [100, y, 900, y + 40], "text": text, "conf": conf, "height": 40, "body": 20}]}
+    segs = [seg(i, 100 + 60 * i, 92) for i in range(1, 12)] + [seg(12, 900, 30, "Tha pri3sts ent ered frorn tbe")]
+    lay = {"image": "p001.png", "size": [1000, 1400], "segments": segs, "direction": "ltr", "gutter": None,
+           "streams": [{"id": "0:0", "page": 0}], "source": "p001.png"}
+    (work / "layout" / "p001.json").write_text(json.dumps(lay))
+    rep = R.check(work)
+    spots = [e for e in rep["rescan"] if e["action"] == "unclear"]
+    assert len(spots) == 1 and spots[0]["seg"] == "s12"
+    crop = work / spots[0]["crop"]
+    assert crop.exists() and np.array(Image.open(crop)).shape[0] > 40
+    R.set_text(work, "p001", "s12", "The priests entered from the east", "typed")
+    fixed = json.loads((work / "layout" / "p001.json").read_text())["segments"][-1]
+    assert fixed["text"] == "The priests entered from the east" and fixed["fixed_by"] == "typed"
+    assert fixed["ocr_text"].startswith("Tha")
+    assert not [e for e in R.check(work)["rescan"] if e["action"] == "unclear"]
+
+
+@needs_tesseract
+def test_turned_page_found(tmp_path):
+    import numpy as np
+    p = tmp_path / "pg.png"
+    _page(p, 12)
+    g = np.array(Image.open(p).convert("L"))
+    box = [0, 0, g.shape[1], g.shape[0]]
+    assert R.turned(g, box, False) == 0
+    assert R.turned(np.ascontiguousarray(np.rot90(g, 2)), box, False) == 180
+    side = np.ascontiguousarray(np.rot90(g, 1))     # turned a quarter anticlockwise
+    assert R.turned(side, [0, 0, side.shape[1], side.shape[0]], False) == 90
