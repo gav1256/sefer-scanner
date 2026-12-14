@@ -151,3 +151,61 @@ def test_extract_keeps_words_with_each_line(tmp_path):
         assert all(ln["bbox"][0] - 3 <= w["x0"] < w["x1"] <= ln["bbox"][2] + 3 for w in known)
         assert [w["x0"] for w in known] == sorted(w["x0"] for w in known)      # left to right, in text order
         assert all(w["conf"] is None or 0 <= w["conf"] <= 100 for w in ws)
+
+
+# ---- a line reader's own words (DictaRashi, a tuned reader, the Talmud merge)
+
+HOCR = ("<div class='ocr_page' id='p1'>"
+        "<span class='ocrx_word' id='w1' title='bbox 300 4 420 60; x_wconf 93'>"
+        "<span class='ocrx_cinfo' title='x_bboxes 300 4 360 60; x_conf 99'>א</span>"
+        "<span class='ocrx_cinfo' title='x_bboxes 360 4 420 60; x_conf 98'>ב</span></span>"
+        "<span class='ocrx_word' id='w2' title='bbox 100 6 260 58; x_wconf 41'>"
+        "<span class='ocrx_cinfo' title='x_bboxes 100 6 260 58; x_conf 60'>ג</span></span></div>")
+
+
+def test_hocr_words_keep_their_boxes():
+    from sefer_ocr import combine, lexicon
+    (page,) = lexicon.parse_hocr(HOCR)
+    assert [(wc, "".join(c for c, _ in chars)) for wc, chars in page] == [(93.0, "אב"), (41.0, "ג")]   # as before
+    assert [w.box for w in page] == [(300, 4, 420, 60), (100, 6, 260, 58)]
+    ws = combine.words_of(page, None, None)
+    assert [(w["s"], w["wc"], w["box"]) for w in ws] == [("אב", 93.0, (300, 4, 420, 60)), ("ג", 41.0, (100, 6, 260, 58))]
+
+
+def test_line_read_again_keeps_its_readers_words_and_confidences():
+    from sefer_ocr import combine, lexicon, rashi
+    ws = combine.words_of(lexicon.parse_hocr(HOCR)[0], None, None)
+    # the crop of this line starts 2 px left of it and is enlarged twice (body 15 -> 30)
+    ln = {"bbox": [1000, 500, 1220, 530], "body": 15.0, "text": "אב ג", "ocr": "DictaRashi",
+          "_w0": [["אכ", 1150, 1210, 55], ["נ", 1050, 1130, 60]]}
+    rashi._own_words(Image.new("L", (2000, 1000), 255), ln, ws)
+    L.keep_words(ln)
+    assert ln["words"] == [["אב", 1148, 1208, 93], ["ג", 1048, 1128, 41]] and "_wr" not in ln
+    assert [w["conf"] for w in L.line_words(ln)] == [93, 41]
+    # a reader that gave no boxes: the first reader's boxes stay, without its confidences (as before)
+    old = {"bbox": [1000, 500, 1220, 530], "body": 15.0, "text": "אב ג", "ocr": "DictaRashi",
+           "_w0": [["אכ", 1150, 1210, 55]]}
+    rashi._own_words(Image.new("L", (2000, 1000), 255), old, [{"s": "אב", "wc": 93.0, "box": None}])
+    L.keep_words(old)
+    assert old["words"] == [["אכ", 1150, 1210, None]]
+
+
+def test_merge_of_two_line_readers_says_whose_word_each_is():
+    from sefer_ocr import combine
+    def w(s, wc):
+        return {"s": s, "wc": wc, "cc": [wc] * len(s), "alts": [{c: wc} for c in s], "box": (0, 0, 1, 1)}
+    dw, vw = [w("אמר", 95.0), w("רבא", 96.0)], [w("אמר", 90.0), w("רבא", 91.0)]
+    out: list = []
+    text, taken = combine.merge(dw, vw, 0.0, "", None, lambda t: t, out)
+    assert text == "אמר רבא" and taken == 0 and [x["wc"] for x in out] == [95.0, 96.0]
+
+
+def test_line_readers_words_have_their_own_limits():
+    lex = {"שלום": 50, "ראוי": 40, "אל": 90, "מחוז": 30, "חפצם": 20}
+    ln = _line('שלום דאוי אל מחוז חפצם רש"י קקק', [96, 85, 95, 25, 97, 65, 93])
+    page = R.unclear_words([_seg(1, ln)], True, lex)
+    assert [u["text"] for u in page] == []                      # the page reader: under 20, or unknown under 80
+    ln["ocr"] = "DictaRashi"
+    got = R.unclear_words([_seg(1, ln)], True, lex)
+    # unknown under 90; a known word under 30; an abbreviation under 70; קקק is still read surely
+    assert [u["text"] for u in got] == ["דאוי", "מחוז", 'רש"י']
