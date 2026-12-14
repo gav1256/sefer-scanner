@@ -1898,6 +1898,11 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
         d = {"bbox": sh(l.bbox), "text": l.text, "conf": round(l.conf, 1), "height": int(l.height),
              "body": round(l.body, 1)}
         ws = ordered_words(l.words, direction)
+        if ws:
+            # each word as OCR read it: [text, x0, x1, confidence] (kept in
+            # the layout as "words", see layout.line_words)
+            d["_w0"] = [[w["text"], int(w["left"]) + x_offset, int(w["left"]) + int(w["width"]) + x_offset,
+                         int(round(float(w["conf"])))] for w in ws]
         if ws and len(ws) == len(l.text.split()):
             # word boxes, in text order (dropped before the layout is written)
             d["_wb"] = [sh([int(w["left"]), int(w["top"]), int(w["left"]) + int(w["width"]),

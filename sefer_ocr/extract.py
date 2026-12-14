@@ -27,6 +27,7 @@ from PIL import Image, ImageFilter
 
 from . import fileio
 from . import flow
+from . import language
 from .fileio import save_png
 from . import layout as L
 from . import preprocess
@@ -110,6 +111,11 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
     return paths
 
 
+# tesseract's orientation confidence from which its word alone turns a page
+# on which no way of reading gave words (a page of large display type)
+TURN_CONF = 6.0
+
+
 def _osd(img: Path) -> tuple[int, float]:
     """(degrees clockwise to turn upright, tesseract's confidence)."""
     try:
@@ -151,14 +157,23 @@ def upright(img: Path) -> int:
     rot, conf = _osd(img)
     if conf < 1.0:
         rot = 0
-    if conf < 3.0:
-        # unsure (a page of pictures, a photo with little text): read the
-        # middle of the page all four ways and take the way that gives words
-        from .rescan import turned
+    if rot or conf < 3.0:
+        # tesseract is unsure (a page of pictures, a photo with little text),
+        # or it says the page lies on its side or upside down. Its test looks
+        # at single letters, and on small or soft print (a Talmud page at
+        # 100 dpi) it says "sideways" of an upright page with a confidence
+        # of 2 to 5. So the middle of the page is read all four ways, and
+        # the way that gives words wins; a page that reads well as it
+        # stands is never turned.
+        from . import rescan
         g = np.array(Image.open(img).convert("L"))
-        t = turned(g, [0, 0, g.shape[1], g.shape[0]], hebrew=True)
+        score = rescan.turn_scores(g, [0, 0, g.shape[1], g.shape[0]], hebrew=True)
+        t = rescan.turn_from_scores(score)
         if t:
             rot = t
+        elif rescan.reads_upright(score) or conf < TURN_CONF or score[rot] < score[0]:
+            # no words any way and a weak say-so is not enough to turn a page
+            rot = 0
     if rot:
         im = Image.open(img)
         save_png(im.rotate(-rot, expand=True), img)
@@ -599,6 +614,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
+            L.keep_words(ln)
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
@@ -943,6 +959,8 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     3. adapt.fix_display: look-alikes in headings, titles and contents
     4. known.fix_layouts: lines of Tanakh and Onkelos (known_text 'off': not done)
     5. write_links: paragraphs that run on to the next page (work/flow.json)
+    6. language.tag_layouts: the book's language from all its text, and each
+       paragraph's ("lang"; work/language.json)
 
     1-4 are for a book in Hebrew letters read with extractor 3. They read
     and rewrite the layout files only (no page is read again), learn from
@@ -961,6 +979,11 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)
+        # the language of the book and of each paragraph, from all the text read (language.py)
+        lang = language.tag_layouts(work, layouts)
+        if lang.get("script"):
+            print(f"language: {lang['script']} over the whole book"
+                  + (f"; {len(lang['differ'])} pages read as something else" if lang["differ"] else ""), flush=True)
     return links
 
 
