@@ -32,6 +32,7 @@ def _seg(stream, texts):
 def _run(monkeypatch, segs, streams, readings):
     monkeypatch.setattr(rashi, "ensure_model", lambda tessdata=None: tessdata)
     monkeypatch.setattr(rashi, "read_lines", lambda im, lines, d, **kw: [readings(l) for l in lines])
+    monkeypatch.setattr(rashi, "SKIP_UNUSED", False)   # these check the vote itself, on every line
     return rashi.apply(Image.new("L", (10, 10)), segs, streams, "auto")
 
 

@@ -124,23 +124,27 @@ def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
     return c
 
 
-def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None, workers: int | None = None,
-               lexicon_fix: bool = True, model: str = MODEL,
-               words_out: list | None = None) -> list[tuple[str, float]]:
-    """(text, mean word confidence) for each line dict (bbox, body) of the
-    page image, read with MODEL (DictaRashi) one line at a time; words not in the
-    Hebrew word list are corrected from the model's second choices
-    (lexicon.py) unless lexicon_fix is False."""
+# tesseract processes one call of read_lines() may start; None: up to 4.
+# extract's page pool sets it to 1 in its workers, so pools do not multiply.
+LINE_WORKERS: int | None = None
+
+
+def _read_raw(im: Image.Image, lines: list[dict], model_dir: Path | str | None, workers: int | None = None,
+              model: str = MODEL) -> list[list]:
+    """Each line's words as the model read them (lexicon.parse_hocr: word
+    confidence and every letter's alternatives), before any correction.
+    Every line is a page of its own to tesseract, so a line reads the same
+    whichever other lines are sent with it."""
     if not lines:
         return []
     from . import lexicon
-    lex = lexicon.load() if lexicon_fix else None
-    workers = workers or max(1, min(4, (os.cpu_count() or 2)))
+    from .fileio import save_png
+    workers = workers or LINE_WORKERS or max(1, min(4, (os.cpu_count() or 2)))
     with tempfile.TemporaryDirectory() as d:
         paths = []
         for i, ln in enumerate(lines):
             p = Path(d) / f"l{i:05d}.png"
-            _crop(im, ln["bbox"], ln.get("body", 0)).save(p)
+            save_png(_crop(im, ln["bbox"], ln.get("body", 0)), p, temp=True)
             paths.append(p)
         chunks = [list(range(k, len(paths), workers)) for k in range(workers)]
         chunks = [c for c in chunks if c]
@@ -164,13 +168,33 @@ def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None,
 
         with ThreadPoolExecutor(len(chunks)) as ex:
             list(ex.map(lambda a: run(*a), enumerate(chunks)))
-    words = [res[i] for i in range(len(lines))]
+    return [res[i] for i in range(len(lines))]
+
+
+def _finish(words: list[list], lexicon_fix: bool = True, words_out: list | None = None) -> list[tuple[str, float]]:
+    """(text, mean word confidence) of each line read by _read_raw, with
+    the page's note numbers read by their sequence and words corrected from
+    the word list (lexicon.py) unless lexicon_fix is False."""
+    from . import lexicon
+    lex = lexicon.load() if lexicon_fix else None
     if lexicon_fix:
         lexicon.fix_markers(words)
     if words_out is not None:   # each line's words, for combine.merge()
         from . import combine
         words_out += [combine.words_of(w, lex, lexicon.fix_word) for w in words]
     return [lexicon.line_text(w, lex) for w in words]
+
+
+def read_lines(im: Image.Image, lines: list[dict], model_dir: Path | str | None, workers: int | None = None,
+               lexicon_fix: bool = True, model: str = MODEL,
+               words_out: list | None = None) -> list[tuple[str, float]]:
+    """(text, mean word confidence) for each line dict (bbox, body) of the
+    page image, read with MODEL (DictaRashi) one line at a time; words not in the
+    Hebrew word list are corrected from the model's second choices
+    (lexicon.py) unless lexicon_fix is False."""
+    if not lines:
+        return []
+    return _finish(_read_raw(im, lines, model_dir, workers, model), lexicon_fix, words_out)
 
 
 _PLAIN = re.compile(r"[\u05d0-\u05ea'\"\u05f3\u05f4.,:;()\[\]\-]")
@@ -259,8 +283,32 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     side = {id(ln): level.get(sg.get("stream"), 0) >= 1 for sg in todo for ln in sg["lines"]}
     if not lines:
         return 0
+    # A page that is square type throughout is read by the model only to
+    # vote, and the reading is then thrown away: read just enough lines to
+    # settle the vote (_vote_sample), the rest only if it is not settled.
+    raw: dict = {}
+    sample = _vote_sample(todo, level) if mode == "auto" and SKIP_UNUSED else None
+    if sample is not None:
+        from . import lexicon
+        if sample:
+            lex = lexicon.load()
+            for ln, w in zip(sample, _read_raw(im, sample, ensure_model(tessdata))):
+                raw[id(ln)] = w
+            reading = {i: lexicon.line_text(w, lex) for i, w in raw.items()}
+        else:
+            reading = {}
+        if _vote_settled(todo, reading):
+            for sg in todo:
+                sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+            return 0
     dwords: list = []
-    got = read_lines(im, lines, ensure_model(tessdata), words_out=dwords)
+    if raw:
+        rest = [ln for ln in lines if id(ln) not in raw]
+        for ln, w in zip(rest, _read_raw(im, rest, ensure_model(tessdata))):
+            raw[id(ln)] = w
+        got = _finish([raw[id(ln)] for ln in lines], words_out=dwords)
+    else:
+        got = read_lines(im, lines, ensure_model(tessdata), words_out=dwords)
     # The main text is set in Rashi script only in some books (responsa,
     # many acharonim): a main-text stream counts as Rashi script when the
     # model reads most of its lines clearly better than `heb` (square type
@@ -305,6 +353,83 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     for sg in todo:
         sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
     return changed
+
+
+SKIP_UNUSED = os.environ.get("SEFER_OCR_RASHI_SAMPLE", "1") != "0"   # 0: read every line always
+
+
+def _main_streams(todo: list[dict]) -> dict:
+    """stream id -> its lines, for the segments given (all main text)."""
+    out: dict = {}
+    for sg in todo:
+        out.setdefault(sg.get("stream"), []).extend(sg["lines"])
+    return out
+
+
+def _vote_sample(todo: list[dict], level: dict) -> list[dict] | None:
+    """The lines DictaRashi must read to settle the main-text vote of
+    apply(), for a page whose reading is then certainly not used; None when
+    every line must be read as before. The result of apply() is the same
+    either way, because on such a page:
+
+    * there is no commentary stream, so no line starts on the Rashi side
+      and the page cannot be a Talmud page (_talmud_page counts only lines
+      on that side);
+    * the word-list vote (_lexicon_vote) cannot pass for any stream: it has
+      under LEX_MIN_WORDS words, or its square reading already has so many
+      known words that no reading can have LEX_MARGIN more (a share is at
+      most 1);
+    * a main stream votes Rashi when MAIN_SHARE of ALL its lines vote so,
+      and pointed lines never do. Once enough unpointed lines are read that
+      the rest could not lift the count to that share, the stream is known
+      to be square type (_vote_settled) and no line of it takes the model's
+      reading. Each line's vote uses only the score of its own reading,
+      which does not depend on the other lines read with it.
+
+    The sample is a few lines more than the fewest that can settle it, so
+    one or two stray votes do not force the full reading."""
+    if any(level.get(sg.get("stream"), 0) >= 1 for sg in todo):
+        return None
+    from . import lexicon
+    lex = lexicon.load()
+    sample: list[dict] = []
+    for st, lns in _main_streams(todo).items():
+        plain = [ln for ln in lns if not _pointed(ln.get("text", ""))]
+        if lex is not None:
+            sq, n = _known_share([ln.get("text", "") for ln in plain], lex)
+            if n >= LEX_MIN_WORDS and not sq + LEX_MARGIN > 1.0:
+                return None
+        n = len(lns)
+        if n < 3:
+            continue
+        need = len(plain) - MAIN_SHARE * n     # more than this many must be read
+        if need < 0:
+            continue
+        m = min(len(plain), int(need) + 1 + max(2, n // 20))
+        # spread over the stream, so a part set in another type is seen
+        sample += [plain[(2 * k + 1) * len(plain) // (2 * m)] for k in range(m)]
+    return sample
+
+
+def _vote_settled(todo: list[dict], reading: dict) -> bool:
+    """With the lines in READING (line id -> (text, conf)) read, can no main
+    stream reach the Rashi vote any more, whatever the other lines say?"""
+    for st, lns in _main_streams(todo).items():
+        n = len(lns)
+        if n < 3:
+            continue
+        yes = unread = 0
+        for ln in lns:
+            if _pointed(ln.get("text", "")):
+                continue
+            if id(ln) not in reading:
+                unread += 1
+                continue
+            text, conf = reading[id(ln)]
+            yes += score(text, conf) >= score(ln.get("text", ""), ln.get("conf", 0)) + MAIN_MARGIN
+        if yes + unread >= MAIN_SHARE * n:
+            return False
+    return True
 
 
 def _known_share(texts, lex) -> tuple[float, int]:
