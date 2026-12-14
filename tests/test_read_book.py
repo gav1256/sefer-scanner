@@ -13,6 +13,7 @@ def _stub(monkeypatch, tmp_path, calls):
         calls.append(("read", img.stem, gutter, extract.TESSDATA))
         return {"image": img.name, "size": [10, 10], "body_size": 0.0, "segments": [], "paragraphs": [],
                 "streams": [], "page_kinds": [], "extractor": 3, "gutter": gutter}
+    monkeypatch.setattr(extract, "TESSDATA", extract.TESSDATA)     # read_book sets it: put back after the test
     monkeypatch.setattr(extract, "upright", lambda img: 0)
     monkeypatch.setattr(extract, "prepare", lambda img, dewarp=True: calls.append(("prepare", img.stem)) or
                         {"gutter": 7, "curl": [0.1]})
