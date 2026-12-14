@@ -50,11 +50,20 @@ def pdf_name(book: dict, page: int) -> str:
     return f"hb_{book['id']}_p{page:04d}.pdf"
 
 
+# Yiddish ligatures as their two letters, so a reader that writes װ and one
+# that writes וו score alike (norm keeps the 22 letters only)
+LIGATURES = str.maketrans({"\u05f0": "וו", "\u05f1": "וי", "\u05f2": "יי", "\ufb1f": "יי"})
+
+
+def unligate(lines: list[dict]) -> list[dict]:
+    return [{**ln, "text": (ln.get("text") or "").translate(LIGATURES)} for ln in lines]
+
+
 def layer_text(pdf: Path) -> str:
     """HebrewBooks' own OCR of the page, in logical order (normalised)."""
     import pymupdf
     with pymupdf.open(pdf) as doc:
-        t = " ".join(p.get_text() for p in doc)
+        t = " ".join(p.get_text() for p in doc).translate(LIGATURES)
     # some text layers are stored in visual (reversed) order: keep the
     # direction that has more words in the word list
     lex = lexicon.load() or {}
@@ -135,6 +144,7 @@ def main(argv: list[str]) -> None:
                 lay = json.loads(lp.read_text(encoding="utf-8"))
                 lines += [ln for s in lay["segments"] if s.get("role") not in ("head", "foot")
                           for ln in s["lines"]]
+            lines = unligate(lines)
             if not any(any("א" <= c <= "ת" for c in ln.get("text") or "") for ln in lines):
                 empty += 1
             r = score(lines, page_refs(e, d, book))
