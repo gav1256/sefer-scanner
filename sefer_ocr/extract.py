@@ -34,6 +34,7 @@ from . import preprocess
 from . import models
 from . import rashi
 from . import marks
+from . import quotes
 from . import elements
 from . import adapt as _adapt
 from . import known
@@ -602,6 +603,9 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     page_ink = L.binarize(np.array(_normalized(im)))
     n_marks = marks.apply(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
                           src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction)
+    if src_script is flow.SCRIPTS["rtl_hebrew"]:
+        # quote marks, geresh and gershayim the page reader lost, from their ink
+        quotes.apply(page_ink, segs)
     lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
     elements.analyse(lay, np.array(_normalized(im).convert("L")), np.array(im.convert("L")),
@@ -610,6 +614,10 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                      else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
                      read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
     segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
+    # now that the footnotes are known: markers the notes call for, markers joined to notes
+    n_marks += marks.notes_pass(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
+                                src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction,
+                                read_digits=lambda boxes: read_small(im, boxes, "eng", height=0, digits=True))
     _NORM[0] = _NORM[1] = None
     for sg in segs:
         for ln in sg["lines"]:
