@@ -141,3 +141,68 @@ def join_lines(texts) -> str:
         else:
             out += " " + t
     return out or ""
+
+
+# ----------------------------------------------------------- words of a line
+# A line of the layout may carry "words": the words as tesseract read them,
+# in reading order, each [text, x0, x1, confidence] (x in page pixels, the
+# line's own top and bottom are the word's; confidence 0-100, or None when
+# the line was read again by another reader, whose word confidences we do
+# not have). The field is optional: older layouts, lines found by other
+# means and lines of a retake do not have it. Later passes change a line's
+# "text" (the word list's fixes, a known text, a second reader, note
+# markers) and leave "words" alone, so "words" is evidence about the first
+# reading, never the text itself: line_words() pairs the two.
+
+def _letters_of(tok: str) -> str:
+    return "".join(c for c in tok if c.isalnum())
+
+
+def keep_words(ln: dict) -> None:
+    """End of the page analysis: the private word list of a line ("_w0")
+    becomes its "words". Words that left the line since (a running head
+    split into its pieces) are dropped, and a line read again by another
+    model keeps the boxes without the first reader's confidences."""
+    w0 = ln.pop("_w0", None)
+    if not w0:
+        return
+    x0, _, x1, _ = ln["bbox"]
+    ws = [w for w in w0 if x0 - 2 <= (w[1] + w[2]) / 2 <= x1 + 2]
+    if ln.get("ocr"):
+        ws = [[w[0], w[1], w[2], None] for w in ws]
+    if ws:
+        ln["words"] = ws
+
+
+def line_words(ln: dict) -> list[dict] | None:
+    """The words of the line's text as it stands, each {"text", "x0", "x1",
+    "conf"}; None when the line has no stored words. A word of the text
+    that is not (by its letters) a word OCR read has conf None: it was put
+    there later by something surer. Its place (x0, x1) is known when it
+    stands for one OCR word, else None."""
+    from difflib import SequenceMatcher
+    stored = ln.get("words")
+    toks = (ln.get("text") or "").split()
+    if not stored or not toks:
+        return None
+    a = [_letters_of(w[0]) for w in stored]
+    b = [_letters_of(t) for t in toks]
+    out = [{"text": t, "x0": None, "x1": None, "conf": None} for t in toks]
+    if a == b:
+        ops = [("equal", 0, len(a), 0, len(b))]
+    else:
+        ops = SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    for op, i1, i2, j1, j2 in ops:
+        if op == "equal" or (op == "replace" and i2 - i1 == j2 - j1):
+            for i, j in zip(range(i1, i2), range(j1, j2)):
+                out[j]["x0"], out[j]["x1"] = stored[i][1], stored[i][2]
+                if op == "equal":
+                    out[j]["conf"] = stored[i][3]
+    return out
+
+
+def word_box(ln: dict, w: dict) -> list[int] | None:
+    """[x0, y0, x1, y1] of a word from line_words()."""
+    if w.get("x0") is None:
+        return None
+    return [w["x0"], ln["bbox"][1], w["x1"], ln["bbox"][3]]

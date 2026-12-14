@@ -34,6 +34,7 @@ import numpy as np
 from PIL import Image
 
 from . import fileio
+from . import layout as L
 from . import lexicon
 
 # ---------------------------------------------------------------- page numbers
@@ -1097,13 +1098,25 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     sc = [_seg_conf(sg) for s in slots for sg in s["segs"] if sg.get("kind") != "keep" and
           len((sg.get("text") or "").strip()) >= 8 and sg.get("role") not in ("head", "foot", "pageno")]
     seg_limit = min(62.0, float(np.median(sc)) - 20) if len(sc) >= 10 else 62.0
+    # ... and a word against the book's usual words
+    wc = [w[3] for s in slots for sg in s["segs"] if sg.get("kind") != "keep" for l in sg.get("lines", [])
+          for w in l.get("words", []) if w[3] is not None]
+    word_limit = min(float(WORD_UNKNOWN), float(np.median(wc)) - 12) if len(wc) >= 50 else float(WORD_UNKNOWN)
+    word_spots: list[dict] = []
     retake = {(p["key"], p["side"]) for p in pages if any(i["level"] == "rescan" for i in p["issues"])}
     for s in slots:
         if (s["key"], s["side"]) in retake or s.get("gray") is None or s["stats"].get("text_lines", 0) < 5:
             continue
-        found = unclear_segments(_without_ornaments(s["gray"], s["segs"]), s["hebrew"], lex, max_conf=seg_limit)
+        clean = _without_ornaments(s["gray"], s["segs"])
+        found = unclear_segments(clean, s["hebrew"], lex, max_conf=seg_limit)
         if len(found) > max(4, 0.4 * len(s["segs"])):
             continue    # the whole page is the problem, not a spot
+        # single doubtful words in the boxes that read well otherwise
+        uw = unclear_words(clean, s["hebrew"], lex, {sg["id"] for sg in found}, unknown=word_limit)
+        for u in sorted(uw, key=lambda u: u["conf"])[:WORDS_PER_PAGE]:
+            u["where"] = _ref(s)
+            u["crop"] = _save_word_crop(work, s["key"], u, s["gray"]) if write else ""
+            word_spots.append(u)
         for sg in found:
             crop = _save_crop(work, s["key"], sg, s["gray"]) if write else ""
             body = float(np.median([l.get("body") or l.get("height", 20) * 0.5 for l in sg["lines"]]))
@@ -1148,7 +1161,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
                             "first": slots[chain[0][0]]["printed"] if chain else "",
                             "last": slots[chain[-1][0]]["printed"] if chain else ""},
               "book": {k: round(v, 3) for k, v in book.items()},
-              "sequence": problems, "pages_to_check": pages, "unclear": spots, "swapped": swapped,
+              "sequence": problems, "pages_to_check": pages, "unclear": spots, "unclear_words": word_spots,
+              "swapped": swapped,
               # every image in reading order with its page number, and whether that
               # number was read on the page or assumed from the pages around it
               "page_numbers": [{**_ref(s), "slot": i} for i, s in enumerate(slots)]}
@@ -1280,6 +1294,77 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
         if bad:
             out.append(sg)
     return out
+
+
+WORD_BAD = 20        # a word OCR read less surely than this is unclear whatever it reads as
+WORD_UNKNOWN = 80    # ... and under this when the word list does not know it (Hebrew)
+WORDS_PER_PAGE = 12  # unclear words listed for one page at most (the least sure first)
+_QUOTES = re.compile("[\"'׳״“”]")
+
+
+def _fixed_word(ln: dict, w: dict) -> bool:
+    """Did a person (or a reader they allowed) already settle this word?"""
+    if w.get("x0") is None:
+        return False
+    for f in ln.get("word_fixes", []):
+        if min(w["x1"], f["x1"]) - max(w["x0"], f["x0"]) > 0.5 * min(w["x1"] - w["x0"], f["x1"] - f["x0"]):
+            return True
+    return False
+
+
+def unclear_words(segs: list[dict], hebrew: bool, lex: dict | None, skip: set | None = None,
+                  bad: float = WORD_BAD, unknown: float = WORD_UNKNOWN) -> list[dict]:
+    """Single words OCR read badly inside boxes that are otherwise fine (one
+    doubtful word in a long paragraph): a word read with very low
+    confidence, or (Hebrew) one the word list does not know that was read
+    less than surely. Needs the words OCR kept with each line
+    (layout.line_words); lines without them give nothing. Boxes in SKIP
+    (already unclear as a whole), running heads, page numbers, kept text and
+    boxes or words already fixed are left out. Each word:
+    {"seg", "line", "word" (index among the line's words), "text", "bbox",
+    "line_bbox", "conf"}."""
+    out = []
+    for sg in segs:
+        if sg.get("role") in ("head", "foot", "pageno") or sg.get("fixed_by") or not sg.get("id") \
+                or sg.get("kind") == "keep" or (skip and sg["id"] in skip):
+            continue
+        for li, ln in enumerate(sg.get("lines", [])):
+            ws = L.line_words(ln)
+            if not ws or not wordish(ln):
+                continue
+            for wi, w in enumerate(ws):
+                c = w["conf"]
+                if c is None or w["x0"] is None or _fixed_word(ln, w):
+                    continue
+                t = w["text"]
+                letters = sum(ch.isalpha() for ch in t)
+                if letters < 2:
+                    continue    # a stop, a lone letter, a number: read unsurely as a rule
+                is_bad = c < bad
+                if not is_bad and c < unknown and hebrew and lex and not _QUOTES.search(t):
+                    hw = _hebrew_words(t)
+                    is_bad = bool(hw) and any(lex.get(x, 0) < lexicon.MIN_COUNT for x in hw)
+                if is_bad:
+                    out.append({"seg": sg["id"], "line": li, "word": wi, "text": t,
+                                "bbox": L.word_box(ln, w), "line_bbox": list(ln["bbox"]), "conf": c})
+    return out
+
+
+def _save_word_crop(work: Path, key: str, u: dict, gray: np.ndarray) -> str:
+    """work/rescan/<page>_<box>_<line>_<word>.png: the word with its
+    neighbours on the line (two line heights each side), so it can be read
+    in context."""
+    x0, y0, x1, y1 = u["bbox"]
+    lx0, ly0, lx1, ly1 = u["line_bbox"]
+    h = max(8, ly1 - ly0)
+    H, W = gray.shape
+    a, b = max(0, max(lx0, x0 - 2 * h) - h // 3), min(W, min(lx1, x1 + 2 * h) + h // 3)
+    crop = gray[max(0, ly0 - h // 3):min(H, ly1 + h // 3), a:max(b, a + 1)]
+    d = work / "rescan"
+    d.mkdir(exist_ok=True)
+    rel = f"rescan/{key}_{u['seg']}_{u['line']}_{u['word']}.png"
+    fileio.imwrite(work / rel, crop)
+    return rel
 
 
 def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
@@ -1427,6 +1512,68 @@ def _iou(a: list, b: list) -> float:
     return w * h / both if both > 0 else 0.0
 
 
+def _put_word(ln: dict, wi: int, text: str, how: str) -> bool:
+    """Word WI of the line's text becomes TEXT; the fix is noted on the line
+    ("word_fixes": where the word stands, what it was, who settled it)."""
+    ws = L.line_words(ln)
+    toks = (ln.get("text") or "").split()
+    text = " ".join(text.split())
+    if not ws or not 0 <= wi < len(toks) or not text or ws[wi]["x0"] is None:
+        return False
+    ln.setdefault("ocr_text", ln["text"])
+    was, toks[wi] = toks[wi], text
+    ln["text"] = " ".join(toks)
+    ln.setdefault("word_fixes", []).append({"x0": ws[wi]["x0"], "x1": ws[wi]["x1"], "text": text,
+                                            "was": was, "by": how})
+    return True
+
+
+def set_word(work: Path, key: str, seg_id: str, line: int, word: int, text: str, how: str) -> None:
+    """Put the right reading of ONE word (an entry of the report's
+    "unclear_words": its "seg", "line", "word") into the layout of page key:
+    typed by the person (how='typed'), or read by another reader. The same
+    text as OCR's says "it is right as read". The rest of the box is left as
+    it is; the page's translation is dropped, as in set_text."""
+    lp = Path(work) / "layout" / f"{key}.json"
+    lay = json.loads(lp.read_text(encoding="utf-8"))
+    sg = next((x for x in lay["segments"] if x.get("id") == seg_id), None)
+    if sg is None or not 0 <= line < len(sg.get("lines", [])):
+        raise KeyError(f"no line {line} in box {seg_id!r} on page {key!r}")
+    if not _put_word(sg["lines"][line], word, text, how):
+        raise KeyError(f"no word {word} in line {line} of box {seg_id!r} on page {key!r}")
+    sg["text"] = L.join_lines(ln["text"] for ln in sg["lines"] if ln.get("text"))
+    fileio.write_json(lp, lay)
+    for f in (Path(work) / "translations" / f"{key}.json", Path(work) / "out" / f"{key}.jpg"):
+        if f.exists():
+            f.unlink()
+
+
+def _carry_word_fixes(old: dict, lay: dict) -> int:
+    """Single words a person settled (set_word) are put into the lines of
+    the new reading that lie in the same place."""
+    n = 0
+    new_lines = [(sg, ln) for sg in lay.get("segments", []) if not sg.get("fixed_by") for ln in sg.get("lines", [])]
+    for osg in old.get("segments", []):
+        for oln in osg.get("lines", []):
+            for f in oln.get("word_fixes", []):
+                hit = max(new_lines, key=lambda x: _iou(oln["bbox"], x[1]["bbox"]), default=None)
+                if hit is None or _iou(oln["bbox"], hit[1]["bbox"]) < 0.5:
+                    continue
+                sg, ln = hit
+                ws = L.line_words(ln) or []
+                wi = next((i for i, w in enumerate(ws) if w["x0"] is not None and
+                           min(w["x1"], f["x1"]) - max(w["x0"], f["x0"]) > 0.5 * (f["x1"] - f["x0"])), None)
+                if wi is None:
+                    continue
+                if ws[wi]["text"] == f["text"]:
+                    ln.setdefault("word_fixes", []).append(dict(f))
+                elif not _put_word(ln, wi, f["text"], f["by"]):
+                    continue
+                sg["text"] = L.join_lines(l["text"] for l in sg["lines"] if l.get("text"))
+                n += 1
+    return n
+
+
 def carry_fixes(old: dict, lp: Path) -> int:
     """A page read a second time (with the reader tuned to the book): the
     boxes of the first reading whose text was settled (fixed_by: typed by
@@ -1435,10 +1582,11 @@ def carry_fixes(old: dict, lp: Path) -> int:
     same place (the two share at least half their area). Returns the number
     of boxes carried over; the layout is rewritten if any."""
     fixed = [x for x in old.get("segments", []) if x.get("fixed_by") and x.get("bbox")]
-    if not fixed:
+    words = any(ln.get("word_fixes") for x in old.get("segments", []) for ln in x.get("lines", []))
+    if not fixed and not words:
         return 0
     lay = json.loads(Path(lp).read_text(encoding="utf-8"))
-    n = 0
+    n = _carry_word_fixes(old, lay) if words else 0
     for x in fixed:
         new = max((y for y in lay.get("segments", []) if y.get("bbox") and not y.get("fixed_by")),
                   key=lambda y: _iou(x["bbox"], y["bbox"]), default=None)

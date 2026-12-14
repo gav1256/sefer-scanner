@@ -52,7 +52,7 @@ from pathlib import Path
 
 from . import fileio, lexicon
 from .combine import _regions
-from .layout import join_lines
+from .layout import join_lines, line_words
 
 NAME = "heocr_lines_print.onnx"       # heocr-reader-print v1.1 (int8), Apache-2.0, HeOCR
 SHA256 = "5575f751902fc9095c83d5ea8aaff2692ae770585e180a789f901690e8b9796d"
@@ -63,6 +63,8 @@ MODES = ("off", "heocr")
 
 LOW_CONF = 85.0      # an engine line read less surely than this is doubtful
 BAD_CONF = 70.0      # ... and under this its words give way to sure words of the second reader
+WORD_DOUBT = 60      # a word the engine read less surely than this makes its line doubtful
+WORD_LEVEL = True    # use the engine's per-word confidences (layout "words") where a line has them
 SURE = 0.90          # the second reader's least sure letter in the words it offers (0-1)
 VERY_SURE = 0.97     # ... when the word list does not speak for them
 TIE = 0.99           # ... and when both readings are words: then the commoner word, if it is this sure
@@ -285,15 +287,25 @@ def doubtful(line: dict, lex: dict | None) -> bool:
         return False
     if (line.get("conf") if line.get("conf") is not None else 100.0) < LOW_CONF:
         return True
+    # one word read unsurely in a line read well (the line's confidence is
+    # the mean of its words, and a long line hides one bad word)
+    if WORD_LEVEL and any(w[3] is not None and w[3] < WORD_DOUBT for w in line.get("words") or []):
+        return True
     return bool(lex) and _unknown(t, lex) > 0
 
 
-def merge(text: str, conf: float, words: list[dict], lex: dict | None) -> tuple[str, int]:
+def merge(text: str, conf: float, words: list[dict], lex: dict | None,
+          wconf: list | None = None) -> tuple[str, int]:
     """(text, stretches taken): the engine's line TEXT (read with CONF,
     0-100) with the second reader's WORDS put in where it is the one to
-    believe (the module text says when)."""
+    believe (the module text says when). WCONF: the engine's confidence in
+    each word of TEXT (None where not known); a stretch is then judged by
+    its own least sure word, not by the whole line."""
     if not words or not lex:
         return text, 0
+    line_conf = conf
+    if wconf is not None and len(wconf) != len(text.split()):
+        wconf = None
     # aligned on the letters alone (marks off), so that a line pointed
     # differently by the two readers still pairs word with word
     ta = text.split()
@@ -304,6 +316,9 @@ def merge(text: str, conf: float, words: list[dict], lex: dict | None) -> tuple[
     for sx, sy in _regions(a, b):
         nx, ny = len(sx.split()), len(sy.split())
         x, y, ws = " ".join(ta[ai:ai + nx]), " ".join(tb[vi:vi + ny]), words[vi:vi + ny]
+        if wconf is not None:
+            own = [c for c in wconf[ai:ai + nx] if c is not None]
+            conf = min(line_conf, min(own)) if own else line_conf
         ai += nx
         vi += ny
         lx, ly = _letters(x), _letters(y)
@@ -342,8 +357,9 @@ def apply_layout(lp: Path, reader: Reader, lex: dict | None, pages: Path | None 
             if im is None:
                 im = Image.open((pages or lp.parent.parent / "pages") / lay["image"]).convert("L")
             read += 1
+            lw = line_words(ln) if WORD_LEVEL else None
             t, n = merge(ln["text"], ln.get("conf") if ln.get("conf") is not None else 100.0,
-                         reader.read_line(im, ln["bbox"]), lex)
+                         reader.read_line(im, ln["bbox"]), lex, [w["conf"] for w in lw] if lw else None)
             ln["second"] = n
             if n and t != ln["text"]:
                 ln.setdefault("ocr_text", ln["text"])
