@@ -60,7 +60,17 @@ def _occupied(lines, box, pad=4):
 
 
 def band(rng, w, h):
-    """A horizontal ornament band: a repeated lace / floral / rope motif."""
+    """A horizontal ornament band: a repeated lace / floral / rope motif,
+    sometimes printed light grey and soft (halftone lace in modern books)."""
+    im = _band(rng, w, h)
+    if rng.random() < 0.4:
+        a = np.asarray(im.filter(ImageFilter.GaussianBlur(rng.uniform(0.6, 1.6))), np.float32)
+        tone = rng.uniform(0.25, 0.6)
+        im = Image.fromarray((255 - (255 - a) * tone).astype(np.uint8))
+    return im
+
+
+def _band(rng, w, h):
     kind = rng.choice(["lace", "floral", "rope", "dots", "zigzag"])
     im = Image.new("L", (w, h), 255)
     d = ImageDraw.Draw(im)

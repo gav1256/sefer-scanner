@@ -47,6 +47,9 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
     for b in bs:
         if any(k["category"] != b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.7 for k in keep):
             continue
+        # the same thing found twice (thin bands come out as a stack of boxes)
+        if any(k["category"] == b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.5 for k in keep):
+            continue
         keep.append(b)
     cats = {b["category"] for b in keep}
     # running head: every short heading-like box at the very top (pieces of
