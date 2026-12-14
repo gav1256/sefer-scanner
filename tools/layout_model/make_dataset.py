@@ -175,6 +175,8 @@ def decorate(page):
         heads = [l for l in text if l["role"] in ("head", "pageno")]
         hy = min((l["bbox"][1] for l in heads), default=ty0)
         top = hy - h - rng.randint(8, 25)
+        if heads and rng.random() < 0.5:
+            top = -1    # band under the head row (head above the band, as in many modern books)
         if top > 15:
             box = (tx0, top, tx1, top + h)
             put("ornament", box, band(rng, tx1 - tx0, h))
@@ -203,6 +205,7 @@ def decorate(page):
                 if rng.random() < 0.4:
                     d.rectangle((box[0] + 5, box[1] + 5, box[2] - 5, box[3] - 5), outline=0, width=1)
                 put("frame", box)
+                l["framed"] = True
         elif r < 0.5:
             pad = rng.randint(6, 14)
             box = (tx0, y0 - pad, tx1, y1 + pad)
@@ -221,9 +224,54 @@ def decorate(page):
             box = (box[0], box[1], box[2], box[1] + fh)
             if box[1] > 0 and not _occupied(text, box) and _blank(im, box):
                 put("ornament", box, fleuron(rng, fw, fh))
+    # 2b. short headings flanked by small fleurons (the heading box takes them in)
+    for l in text:
+        if l["role"] != "heading" or l.get("framed") or rng.random() > 0.3:
+            continue
+        x0, y0, x1, y1 = l["bbox"]
+        hh = y1 - y0
+        if x1 - x0 > 6 * hh:
+            continue
+        fw = int(hh * rng.uniform(1.2, 2.2))
+        boxes = [(x0 - fw - 6, y0, x0 - 6, y1), (x1 + 6, y0, x1 + fw + 6, y1)]
+        if all(not _occupied([t for t in text if t is not l], b, 1) and _blank(im, b) for b in boxes):
+            for b in boxes:
+                put("_flank", b, fleuron(rng, fw, hh))
+            els.pop()
+            els.pop()
+            l["bbox"] = [boxes[0][0], y0, boxes[1][2], y1]
+    # 3a. page number in a cartouche inside a foot band across the page
+    by1 = max((t["bbox"][3] for t in text if t["role"] not in ("pageno", "head")), default=ty1)
+    # many books print the number at the foot: move it there (centre or outer corner)
+    for l in text:
+        if l["role"] == "pageno" and l["bbox"][1] < ty0 + 5 and rng.random() < 0.45:
+            x0, y0, x1, y1 = l["bbox"]
+            patch = im.crop((x0, y0, x1, y1))
+            nx = int((tx0 + tx1) / 2 - (x1 - x0) / 2) if rng.random() < 0.7 else rng.choice([tx0, tx1 - (x1 - x0)])
+            ny = by1 + rng.randint(25, 60)
+            if ny + (y1 - y0) < H - 15 and _blank(im, (nx, ny, nx + x1 - x0, ny + y1 - y0)):
+                ImageDraw.Draw(im).rectangle((x0, y0, x1, y1), fill=255)
+                im.paste(patch, (nx, ny))
+                l["bbox"] = [nx, ny, nx + x1 - x0, ny + y1 - y0]
+    for l in text:
+        if l["role"] == "pageno" and l["bbox"][1] > by1 and rng.random() < 0.5:
+            x0, y0, x1, y1 = l["bbox"]
+            h = max(y1 - y0 + 12, rng.randint(20, 34))
+            cy = (y0 + y1) / 2
+            bx = (tx0, int(cy - h / 2), tx1, int(cy + h / 2))
+            if bx[3] >= H - 2 or _occupied([t for t in text if t is not l], bx, 0):
+                continue
+            patch = band(rng, tx1 - tx0, h)
+            pad = rng.randint(10, 20)
+            ov = (x0 - pad * 2 - tx0, 0, x1 + pad * 2 - tx0, h - 1)
+            d = ImageDraw.Draw(patch)
+            d.ellipse(ov, fill=255, outline=0, width=rng.randint(1, 3))
+            put("ornament", bx, patch)
+            l["cartouche"] = [int(ov[0] + tx0), bx[1], int(ov[2] + tx0), bx[3]]
+            l["in_band"] = True
     # 3. page number in a cartouche
     for l in text:
-        if l["role"] == "pageno" and rng.random() < 0.4:
+        if l["role"] == "pageno" and not l.get("in_band") and rng.random() < 0.4:
             x0, y0, x1, y1 = l["bbox"]
             pad = rng.randint(8, 18)
             box = (x0 - pad * 2, y0 - pad, x1 + pad * 2, y1 + pad)
@@ -260,7 +308,66 @@ def decorate(page):
         box = (x, y, x + pw, y + ph)
         if box[3] < H - 10 and box[2] < W - 10:
             put("picture", box, photo(rng, pw, ph, rng.random() < 0.4), mode="paste")
-    lines.extend(els)
+    # 6. a woodcut border round the whole text block (title and opening pages)
+    if rng.random() < 0.06:
+        bw = rng.randint(30, 70)
+        box = (tx0 - bw - 10, ty0 - bw - 10, tx1 + bw + 10, ty1 + bw + 10)
+        if box[0] > 0 and box[1] > 0 and box[2] < W and box[3] < H:
+            for side in ("t", "b", "l", "r"):
+                if side in "tb":
+                    pb = band(rng, box[2] - box[0], bw)
+                    y = box[1] if side == "t" else box[3] - bw
+                    put("_border", (box[0], y, box[2], y + bw), pb)
+                else:
+                    pb = band(rng, box[3] - box[1] - 2 * bw, bw).rotate(90, expand=True)
+                    x = box[0] if side == "l" else box[2] - bw
+                    put("_border", (x, box[1] + bw, x + bw, box[3] - bw), pb)
+            del els[-4:]
+            put("frame", box, woodcut=True)
+    # 7. a catchword under the last line (a lone word that is not a page number)
+    body = [t for t in text if t["role"] == "body"]
+    if body and rng.random() < 0.25:
+        last = max(body, key=lambda t: t["bbox"][3])
+        lh = last["bbox"][3] - last["bbox"][1]
+        ww = int(lh * rng.uniform(2, 4))
+        src = last["bbox"]
+        if src[2] - src[0] > ww + 4:
+            sx = rng.randint(src[0], src[2] - ww)
+            patch = im.crop((sx, src[1], sx + ww, src[3]))
+            x = tx0 + rng.randint(0, 20)
+            y = src[3] + int(lh * 0.6)
+            if y + lh < H - 5 and _blank(im, (x, y, x + ww, y + lh)):
+                im.paste(patch, (x, y))
+    lines.extend([e for e in els if not e["element"].startswith("_")])
+    # 8. scan wear: neighbour-page sliver or dark binding at a side edge,
+    # a finger, foxing blotches, broken letters, bleed-through
+    a = np.asarray(im).astype(np.int16)
+    g = np.random.default_rng(rng.randint(0, 1 << 30))
+    if rng.random() < 0.2:
+        w = rng.randint(8, 60)
+        ramp = np.linspace(rng.randint(20, 120), 255, w)[None, :]
+        if rng.random() < 0.5:
+            a[:, :w] = np.minimum(a[:, :w], ramp)
+        else:
+            a[:, W - w:] = np.minimum(a[:, W - w:], ramp[:, ::-1])
+    if rng.random() < 0.08:
+        r = rng.randint(60, 140)
+        cx, cy = rng.choice([0, W]), rng.randint(int(H * 0.6), H)
+        yy, xx = np.ogrid[:H, :W]
+        m = ((xx - cx) / (r * 0.7)) ** 2 + ((yy - cy) / r) ** 2 < 1
+        a[m] = rng.randint(90, 170)
+    if rng.random() < 0.25:
+        for _ in range(rng.randint(2, 12)):
+            r = rng.uniform(5, 40)
+            cx, cy = rng.uniform(0, W), rng.uniform(0, H)
+            x0, x1, y0, y1 = int(max(0, cx - r)), int(min(W, cx + r)), int(max(0, cy - r)), int(min(H, cy + r))
+            if x1 > x0 and y1 > y0:
+                a[y0:y1, x0:x1] = np.minimum(a[y0:y1, x0:x1], rng.randint(150, 225))
+    if rng.random() < 0.2:
+        a = np.maximum(a, (g.random(a.shape) < rng.uniform(0.05, 0.25)) * 255)
+    if rng.random() < 0.15:
+        a = np.minimum(a, 255 - (255 - a[:, ::-1]) * rng.uniform(0.1, 0.25))
+    page.im = im = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 
 def _install():
@@ -321,7 +428,8 @@ def regions(gt):
                 gap = b[1] - k[3]
                 if c == "running_head":
                     same = abs((k[1] + k[3]) / 2 - (b[1] + b[3]) / 2) < lh
-                    if same:
+                    near = max(k[0], b[0]) - min(k[2], b[2]) < 2.5 * lh
+                    if same and near:
                         k[:] = [min(k[0], b[0]), min(k[1], b[1]), max(k[2], b[2]), max(k[3], b[3])]
                         break
                     continue
