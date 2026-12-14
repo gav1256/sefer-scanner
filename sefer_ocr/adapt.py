@@ -511,3 +511,155 @@ def fix_split_chet(layouts: list[Path]) -> int:
     if changed:
         print(f"ח printed as two zayins: {len(seen)} words ({changed} lines fixed)", flush=True)
     return changed
+
+
+# ---------------------------------------------------------------- display type
+# Headings, framed titles and the entries of a contents page are set in bold
+# display faces the square-type reader confuses in its own way: ר read as ד,
+# ח as ת or מ, ג as פ or נ, final ם as ס (אידוסין, הדגליים, התזונה, השמתה,
+# להרפיל, לבס). Only words of such lines that are not in the word list are
+# changed, to a common word one or two of these swaps away, and only when one
+# word clearly wins (no other spelling as common). How common a word is
+# counts both the word list and the book's own body text, read well
+# (התוכן, החתונה, השמחה are in every book of this kind, but few in the list).
+DISPLAY_LOOKALIKE = {"ר": "ד", "ד": "ר", "ח": "תמה", "ת": "חמ", "מ": "תח", "ג": "פנ", "פ": "ג", "נ": "ג",
+                     "ם": "ס", "ס": "ם", "ז": "ו", "ו": "ז", "כ": "ב", "ב": "כ", "ה": "ח"}
+DISPLAY_ROLES = ("heading", "title", "index")
+DISPLAY_MIN = 30        # the word chosen must be seen this often in the word list
+DISPLAY_WIN = 4         # ... and this many times more often than the next best
+DISPLAY_TALL = 1.35     # a line this many times the page's body size is display type
+DISPLAY_COMMON = 300    # ... unless the book's body uses it, a word at least this common
+DISPLAY_BOOK = 5        # a word read well in the book's body counts this many times
+DISPLAY_BODY_CONF = 85  # body lines read at least this surely count
+_HEB_WORD = re.compile(r"[א-ת]+")
+# words of a book's own apparatus, printed large in its titles, that the
+# word list (classical texts) has seldom or never
+DISPLAY_WORDS = {w: DISPLAY_COMMON for w in (
+    "התוכן", "תוכן", "הקדמה", "הקדמת", "מבוא", "מפתח", "מפתחות", "הסכמה", "הסכמות", "מהדורה", "שער",
+    "החתונה", "חתונה", "הנישואין", "נישואין", "אירוסין", "שידוכין", "השידוך", "פתח", "דבר", "המערכת",
+    "המחבר", "המו\"ל", "הערות", "מילואים", "הוספות", "תיקונים", "לוח", "ראשי", "תיבות")}
+
+
+def _display_candidates(w: str, lex: dict[str, int], book: dict | None = None) -> list[tuple[int, str]]:
+    seen: dict[str, int] = {}
+    pos = [i for i, c in enumerate(w) if c in DISPLAY_LOOKALIKE]
+    for n in (1, 2):
+        for combo in itertools.combinations(pos, n):
+            for pick in itertools.product(*[DISPLAY_LOOKALIKE[w[i]] for i in combo]):
+                c = list(w)
+                for i, b in zip(combo, pick):
+                    c[i] = b
+                s = "".join(c)
+                # a final letter stays at the end, a plain one inside
+                if s[-1] in "כמנפצ" or any(ch in "ךםןףץ" for ch in s[:-1]):
+                    continue
+                f = max(lex.get(s, 0), DISPLAY_WORDS.get(s, 0)) + DISPLAY_BOOK * (book or {}).get(s, 0)
+                if f:
+                    seen[s] = max(seen.get(s, 0), f * (1 if n == 1 else 0.25))
+        if seen:
+            break          # one swap explains it: two are not tried
+    return sorted(((f, s) for s, f in seen.items()), reverse=True)
+
+
+def display_word(w: str, lex: dict[str, int], book: dict | None = None) -> str:
+    """w as read in display type, or the common word it was misread from.
+    book: word counts of the book's own body text."""
+    if len(w) < 4 or lex.get(w, 0) >= lexicon.MIN_COUNT or (book or {}).get(w, 0) >= 2 or w in DISPLAY_WORDS:
+        return w
+    cands = _display_candidates(w, lex, book)
+    if not cands or cands[0][0] < DISPLAY_MIN:
+        return w
+    if len(cands) > 1 and cands[1][0] * DISPLAY_WIN > cands[0][0]:
+        return w
+    best = cands[0][1]
+    # the word must be one the book itself uses, or a very common one: a
+    # title word the list lacks (התוכן) is not turned into a rarer one (המוכן)
+    if book is not None and book.get(best, 0) < 2 and max(lex.get(best, 0), DISPLAY_WORDS.get(best, 0)) < DISPLAY_COMMON:
+        return w
+    return best
+
+
+def fix_display(layouts: list[Path]) -> int:
+    """Correct display-type misreads in headings, titles and contents
+    entries (see DISPLAY_LOOKALIKE). Pointed words and text typed or read
+    by someone else are left alone. Returns the number of words changed;
+    the layouts are rewritten."""
+    lex = lexicon.load()
+    if lex is None:
+        return 0
+    lays = {}
+    for lp in layouts:
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        if lay.get("extractor") == 3:
+            lays[lp] = lay
+    book: Counter = Counter()
+    for lay in lays.values():
+        body = float(lay.get("body_size") or 0)
+        for sg in lay.get("segments", []):
+            if sg.get("role") in DISPLAY_ROLES or sg.get("role") in ("head", "foot", "pageno"):
+                continue
+            for ln in sg.get("lines", []):
+                if float(ln.get("conf", 0)) >= DISPLAY_BODY_CONF and not \
+                        (body and float(ln.get("body") or 0) >= DISPLAY_TALL * body):
+                    book.update(_HEB_WORD.findall(ln.get("text") or ""))
+    changed = 0
+    for lp, lay in lays.items():
+        body = float(lay.get("body_size") or 0)
+        n0 = changed
+        for sg in lay.get("segments", []):
+            if sg.get("fixed_by") or sg.get("kind") == "keep":
+                continue
+            role_display = sg.get("role") in DISPLAY_ROLES
+            touched = False
+            for ln in sg.get("lines", []):
+                t = ln.get("text") or ""
+                if not t or _NIQQUD_RE.search(t):
+                    continue
+                tall = body and float(ln.get("body") or 0) >= DISPLAY_TALL * body
+                if not (role_display or tall):
+                    continue
+
+                def sub(m):
+                    nonlocal changed
+                    a, b = m.start(), m.end()
+                    # part of an abbreviation (חרב"נ, הרבש"ע) or a name in quotes: left alone
+                    if (a > 0 and t[a - 1] in "\"'״׳") or (b < len(t) and t[b] in "\"'״׳"):
+                        return m.group(0)
+                    new = display_word(m.group(0), lex, book)
+                    if new != m.group(0):
+                        changed += 1
+                    return new
+                nt = _HEB_WORD.sub(sub, t)
+                if sg.get("role") in ("heading", "title"):
+                    st = _strip_flourish(nt)
+                    changed += st != nt
+                    nt = st
+                if nt != t:
+                    ln.setdefault("ocr_text", t)
+                    ln["text"] = nt
+                    touched = True
+            if touched:
+                sg["text"] = " ".join(ln.get("text", "") for ln in sg.get("lines", []))
+        if changed != n0:
+            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    if changed:
+        print(f"display type (headings, titles, contents): {changed} words fixed", flush=True)
+    return changed
+
+
+_NIQQUD_RE = re.compile(r"[֑-ׇ]")
+
+
+def _strip_flourish(t: str) -> str:
+    """A title between two flourishes (~ התוכן ~) reads with a stray letter
+    or figure at each end: "ה התוכן אש", "6 ההכנה לשמחת 4". Both ends go
+    when both are such crumbs and the title itself has two or more letters
+    a side."""
+    toks = t.split()
+    if len(toks) < 3:
+        return t
+    first, last = toks[0], toks[-1]
+    crumb = lambda w: len(w) <= 2 and not any(c in "\"'״׳.:" for c in w)
+    if len(first) == 1 and crumb(last) and all(len(x) >= 2 for x in toks[1:-1]):
+        return " ".join(toks[1:-1])
+    return t
