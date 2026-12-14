@@ -1250,6 +1250,574 @@
      "page": 129
     }
    ]
+  },
+  {
+   "id": 11648,
+   "title": "שרשים -- קמחי, דוד בן יוסף, 1160-1235",
+   "year": 1491,
+   "place": "נאפולי",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 21
+    },
+    {
+     "page": 42
+    },
+    {
+     "page": 63
+    }
+   ]
+  },
+  {
+   "id": 11925,
+   "title": "תפארת ישראל -- יהודה ליואי בן בצלאל, 1512-1609",
+   "year": 1599,
+   "place": "ויניציאה",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 87
+    },
+    {
+     "page": 174
+    },
+    {
+     "page": 260
+    }
+   ]
+  },
+  {
+   "id": 20512,
+   "title": "בין המשפתים - זרעים -- פין, ראובן",
+   "year": 1542,
+   "place": "בני",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 64
+    },
+    {
+     "page": 129
+    },
+    {
+     "page": 193
+    }
+   ]
+  },
+  {
+   "id": 6662,
+   "title": "אור לישרים -- יפה, רפאל בן יעקב",
+   "year": 1778,
+   "place": "דיהרנפורט",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 41
+    },
+    {
+     "page": 82
+    },
+    {
+     "page": 122
+    }
+   ]
+  },
+  {
+   "id": 6939,
+   "title": "ישרש יעקב -- אבולעפיה, חיים בן יעקב",
+   "year": 1729,
+   "place": "אזמיר",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 95
+    },
+    {
+     "page": 190
+    },
+    {
+     "page": 284
+    }
+   ]
+  },
+  {
+   "id": 42118,
+   "title": "חמשה חומשי תורה --",
+   "year": 1682,
+   "place": "אמשטרדם",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 211,
+     "streams": {
+      "torah": "Exodus {c}",
+      "onk": "Onkelos Exodus {c}",
+      "yon": "Targum Jonathan on Exodus {c}",
+      "yer": "Targum Jerusalem, Exodus {c}",
+      "rashi": "Rashi on Exodus {c}"
+     },
+     "chapters": [
+      11,
+      12,
+      13
+     ]
+    },
+    {
+     "page": 422,
+     "streams": {
+      "torah": "Leviticus {c}",
+      "onk": "Onkelos Leviticus {c}",
+      "rashi": "Rashi on Leviticus {c}"
+     },
+     "chapters": [
+      24,
+      25,
+      26
+     ]
+    },
+    {
+     "page": 633,
+     "streams": {
+      "torah": "Deuteronomy {c}",
+      "onk": "Onkelos Deuteronomy {c}",
+      "rashi": "Rashi on Deuteronomy {c}"
+     },
+     "chapters": [
+      12,
+      13,
+      14
+     ]
+    }
+   ]
+  },
+  {
+   "id": 45442,
+   "title": "חמשה חומשי תורה עם הרבה מפרשים חלק א --",
+   "year": 1705,
+   "place": "ברלין",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 105
+    },
+    {
+     "page": 210
+    },
+    {
+     "page": 314
+    }
+   ]
+  },
+  {
+   "id": 43226,
+   "title": "תולדות יצחק -- קרו, יצחק בן יוסף",
+   "year": 1593,
+   "place": "?",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 40
+    },
+    {
+     "page": 80
+    },
+    {
+     "page": 120
+    }
+   ]
+  },
+  {
+   "id": 44888,
+   "title": "פירוש על פירוש - מגילת סתרים -- מוטוט, שמואל, הספרדי",
+   "year": 1554,
+   "place": "ויניציאה",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 26
+    },
+    {
+     "page": 52
+    },
+    {
+     "page": 78
+    }
+   ]
+  },
+  {
+   "id": 24667,
+   "title": "צאן קדשים -- שור, אברהם חיים בן נפתלי צבי הירש",
+   "year": 1755,
+   "place": "זולקווא",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 36
+    },
+    {
+     "page": 72
+    },
+    {
+     "page": 107
+    }
+   ]
+  },
+  {
+   "id": 45165,
+   "title": "קרית מלך רב - חלק ב -- נבון, יהודה בן אפרים",
+   "year": 1751,
+   "place": "קושטאנדיה",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 75
+    },
+    {
+     "page": 151
+    },
+    {
+     "page": 226
+    }
+   ]
+  },
+  {
+   "id": 43503,
+   "title": "קרובות הוא מחזור ליום ראשון של ראש השנה --",
+   "year": 1832,
+   "place": "רעדלהיים",
+   "source": "round 3 widen",
+   "kind": "teitsch+siddur",
+   "pages": [
+    {
+     "page": 66
+    },
+    {
+     "page": 132
+    },
+    {
+     "page": 197
+    }
+   ]
+  },
+  {
+   "id": 21343,
+   "title": "לקוטי שושנים נך -- בירב, יעקב בן משה, 1474-1546",
+   "year": 1602,
+   "place": "ויניצייאה",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 12
+    },
+    {
+     "page": 24
+    },
+    {
+     "page": 36
+    }
+   ]
+  },
+  {
+   "id": 12451,
+   "title": "הפרדס - No. 58 Vol. 9 1984 June --",
+   "year": 1984,
+   "place": "Brooklyn",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 9
+    },
+    {
+     "page": 18
+    },
+    {
+     "page": 27
+    }
+   ]
+  },
+  {
+   "id": 13574,
+   "title": "הנאמן - 10 תש\"ט ניסן --",
+   "year": 1949,
+   "place": "תל אביב",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 19
+    },
+    {
+     "page": 37
+    },
+    {
+     "page": 56
+    }
+   ]
+  },
+  {
+   "id": 12202,
+   "title": "הפרדס - No. 6 Vol. 35 1961 March --",
+   "year": 1961,
+   "place": "Brooklyn",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 13
+    },
+    {
+     "page": 26
+    },
+    {
+     "page": 39
+    }
+   ]
+  },
+  {
+   "id": 23559,
+   "title": "הפרדס Vol. 3 No. 8 Heshvan 5690 -- פרדס, שמואל אהרן הלוי",
+   "year": 1930,
+   "place": "ס. לואיס",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 9
+    },
+    {
+     "page": 19
+    },
+    {
+     "page": 28
+    }
+   ]
+  },
+  {
+   "id": 35470,
+   "title": "צעירי ויזניץ - גליון-43 Kislev 5756 --",
+   "year": 1996,
+   "place": "ויזניץ",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 12
+    },
+    {
+     "page": 24
+    },
+    {
+     "page": 36
+    }
+   ]
+  },
+  {
+   "id": 48489,
+   "title": "קובץ הערות התמימים ואנש - מאריסטאן No. ח (תרסט) Adar 5763 -- ישיבת תומכי תמימים ליובאוויטש מאריסטאן",
+   "year": 2003,
+   "place": "מאריסטאן",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 6
+    },
+    {
+     "page": 12
+    },
+    {
+     "page": 18
+    }
+   ]
+  },
+  {
+   "id": 39902,
+   "title": "ליניען סקול חומש - במדבר - אידיש --",
+   "year": 1915,
+   "place": "פילדלפיה",
+   "source": "round 3 widen",
+   "kind": "teitsch",
+   "pages": [
+    {
+     "page": 28
+    },
+    {
+     "page": 56
+    },
+    {
+     "page": 84
+    }
+   ],
+   "args": [
+    "--hebrew-model",
+    "yiddish"
+   ]
+  },
+  {
+   "id": 24944,
+   "title": "סידורו של שבת - חלק א -- טירר, חיים בן שלמה, נפ’ 1814",
+   "year": 1813,
+   "place": "מאהלוב",
+   "source": "round 3 widen",
+   "kind": "siddur",
+   "pages": [
+    {
+     "page": 58
+    },
+    {
+     "page": 115
+    },
+    {
+     "page": 173
+    }
+   ]
+  },
+  {
+   "id": 55968,
+   "title": "מבשר טוב - תפלה ח\"ב -- רבינוביץ, בצלאל שמחה מנחם בן ציון",
+   "year": 2015,
+   "place": "ירושלים",
+   "source": "round 3 widen",
+   "kind": "siddur",
+   "pages": [
+    {
+     "page": 101
+    },
+    {
+     "page": 202
+    },
+    {
+     "page": 302
+    }
+   ]
+  },
+  {
+   "id": 10740,
+   "title": "הגדה של פסח עם עברי טייטש --",
+   "year": 1870,
+   "place": "ווילנא",
+   "source": "round 3 widen",
+   "kind": "teitsch",
+   "pages": [
+    {
+     "page": 16
+    },
+    {
+     "page": 32
+    },
+    {
+     "page": 48
+    }
+   ]
+  },
+  {
+   "id": 12021,
+   "title": "המסלה - No. 3 Vol. 4 1938 May --",
+   "year": 1938,
+   "place": "New York",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 7
+    },
+    {
+     "page": 14
+    },
+    {
+     "page": 21
+    }
+   ]
+  },
+  {
+   "id": 12193,
+   "title": "הכוכב - No. 1 Vol. 1 1951 October --",
+   "year": 1951,
+   "place": "Brooklyn",
+   "source": "round 3 widen",
+   "kind": "periodical",
+   "pages": [
+    {
+     "page": 9
+    },
+    {
+     "page": 18
+    },
+    {
+     "page": 27
+    }
+   ]
+  },
+  {
+   "id": 23772,
+   "title": "סידור ויעתר יצחק -- סטנוב, יצחק, 1732-1804",
+   "year": 1785,
+   "place": "ברלין",
+   "source": "round 3 widen",
+   "kind": "pre1800+siddur",
+   "pages": [
+    {
+     "page": 80
+    },
+    {
+     "page": 160
+    },
+    {
+     "page": 240
+    }
+   ]
+  },
+  {
+   "id": 7876,
+   "title": "כנסת הגדולה - יורה דעה - חלק ד -- בנבנשתי, חיים בן ישראל, 1603-1673",
+   "year": 1658,
+   "place": "ליוורנו",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 82
+    },
+    {
+     "page": 164
+    },
+    {
+     "page": 245
+    }
+   ]
+  },
+  {
+   "id": 21461,
+   "title": "קול ברמה -- צמח, יעקב בן חיים",
+   "year": 1785,
+   "place": "קארעץ",
+   "source": "round 3 widen",
+   "kind": "pre1800",
+   "pages": [
+    {
+     "page": 65
+    },
+    {
+     "page": 131
+    },
+    {
+     "page": 196
+    }
+   ]
   }
  ]
 }
