@@ -106,7 +106,8 @@ def norm(s: str) -> str:
     cross-references (added by editors) dropped."""
     s = re.sub("<[^>]+>", " ", s)
     s = re.sub(r"\([^)]{0,40}\)", " ", s)
-    s = re.sub("[֑-ׇ]", "", unicodedata.normalize("NFC", s))
+    # a maqaf (־) joins two words (אֶת־הָאָרֶץ): a space, not nothing
+    s = re.sub("[֑-ׇ]", "", unicodedata.normalize("NFC", s).replace("\u05be", " "))
     return " ".join(re.sub("[^א-ת ]", " ", s).split())
 
 
