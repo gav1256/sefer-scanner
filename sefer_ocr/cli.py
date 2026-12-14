@@ -38,6 +38,10 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--known-text", default="auto", choices=["auto", "off"],
                    help="auto (default): lines that read as Tanakh or Targum Onkelos (a Chumash, Psalms in a "
                         "siddur) are corrected from the known text; off: leave every line as read")
+    s.add_argument("--second-reader", default="off", choices=["off", "heocr"],
+                   help="heocr: lines read unsurely are read again by HeOCR's heocr-reader-print (not Tesseract; "
+                        "Apache-2.0, 16 MB, downloaded once; needs onnxruntime) and merged word by word; "
+                        "off (default)")
     s.add_argument("--no-dewarp", action="store_true", help="extractor 2 without straightening curved lines")
     s.add_argument("--workers", type=int, default=None,
                    help="pages read at the same time (default: the SEFER_OCR_WORKERS variable, else the "
@@ -72,7 +76,8 @@ def main(argv=None):
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
             english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text,
-            workers=a.workers, single_pages=a.single_pages)
+            workers=a.workers, single_pages=a.single_pages,
+            second=a.second_reader)
 
 
 if __name__ == "__main__":
