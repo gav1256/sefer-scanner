@@ -163,6 +163,37 @@ def woodcut(rng, w, h):
     return np.where(a < rng.uniform(110, 165), 0, 255).astype(np.uint8)
 
 
+def scene(rng, w, h):
+    """A woodcut picture behind the letter (Haggadah and siddur initials):
+    hatched sky and floor, walls, windows, tables, standing figures."""
+    im = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(im)
+    step = rng.randint(3, 6)
+    for y in range(0, h, step):                      # hatched ground / wall
+        if rng.random() < 0.85:
+            d.line([(0, y), (w, y)], fill=0, width=1)
+    for _ in range(rng.randint(2, 6)):               # white areas: windows, walls, sky
+        x0, y0 = rng.randint(0, w - 20), rng.randint(0, h - 20)
+        x1, y1 = x0 + rng.randint(15, w // 2), y0 + rng.randint(15, h // 2)
+        d.rectangle([x0, y0, x1, y1], fill=255, outline=0, width=rng.randint(1, 2))
+        if rng.random() < 0.5:                        # window bars
+            for xx in range(x0, x1, rng.randint(6, 12)):
+                d.line([(xx, y0), (xx, y1)], fill=0, width=1)
+    for _ in range(rng.randint(1, 4)):               # figures: head, body, limbs
+        cx, cy = rng.randint(15, w - 15), rng.randint(h // 3, h - 20)
+        r = rng.randint(5, 10)
+        d.ellipse([cx - r, cy - 4 * r, cx + r, cy - 2 * r], fill=255, outline=0, width=2)
+        d.polygon([(cx - 2 * r, cy + 3 * r), (cx + 2 * r, cy + 3 * r), (cx + r, cy - 2 * r), (cx - r, cy - 2 * r)],
+                  fill=rng.choice([0, 255, 128]), outline=0)
+        for _ in range(2):
+            d.line([(cx, cy - r), (cx + rng.randint(-3, 3) * r, cy + rng.randint(-2, 2) * r)], fill=0, width=2)
+    if rng.random() < 0.5:                           # a table
+        ty = rng.randint(h // 2, h - 15)
+        d.rectangle([rng.randint(0, w // 3), ty, rng.randint(2 * w // 3, w), ty + rng.randint(3, 8)], fill=0)
+    a = np.asarray(im.filter(ImageFilter.GaussianBlur(rng.uniform(0.3, 0.8))))
+    return np.where(a < 140, 0, 255).astype(np.uint8)
+
+
 def ground(rng, w, h, dense=False):
     r = rng.random()
     if dense and r < 0.7:
@@ -275,11 +306,11 @@ def frame(rng, a, inset):
     return np.array(im)
 
 
-def render(rng, cls, fonts):
+def render(rng, cls, fonts, style=None):
     ch = CLASSES[cls]
-    style = rng.choices(["halo", "inverse", "outline", "plain", "shadow", "hatched", "medallion", "bare"],
-                        weights=[30, 12, 10, 12, 8, 8, 8, 12])[0]
-    box = rng.uniform(0.48, 0.72) if style != "bare" else rng.uniform(0.6, 0.82)
+    style = style or rng.choices(["halo", "inverse", "outline", "plain", "shadow", "hatched", "medallion", "bare", "slab"],
+                        weights=[30, 12, 10, 12, 8, 8, 8, 12, 30])[0]
+    box = rng.uniform(0.6, 0.85) if style in ("bare", "slab") else rng.uniform(0.48, 0.72)
     if ch == "none":
         m = fleuron(rng) if rng.random() < 0.6 else np.zeros((CANVAS, CANVAS), bool)
     else:
@@ -340,6 +371,31 @@ def render(rng, cls, fonts):
         a[disk & ~(((xx - c) / (R - 4)) ** 2 + ((yy - c) / (ry - 4)) ** 2 <= 1)] = 0
         a[dilate(m, rng.randint(3, 7))] = 255
         a[m] = 0
+    elif style == "slab":
+        # a white letter cut in relief: black outline, a dark 3-D side, often
+        # a slab base under it, standing on a scene or a dense woodcut
+        a = scene(rng, CANVAS, CANVAS) if rng.random() < 0.6 else woodcut(rng, CANVAS, CANVAS)
+        m = dilate(m, rng.randint(1, 4))              # relief letters are cut bold
+        depth = rng.randint(3, 9)
+        dx, dy = rng.choice([-1, 1]) * depth, depth
+        side = np.zeros_like(m)
+        for k in range(1, depth + 1):
+            side |= np.roll(np.roll(m, round(dy * k / depth), 0), round(dx * k / depth), 1)
+        ys, xs = np.nonzero(m)
+        if rng.random() < 0.7 and len(ys):            # slab base under the letter
+            yb = ys.max() + rng.randint(2, 8)
+            x0, x1 = xs.min() - rng.randint(0, 15), xs.max() + rng.randint(0, 15)
+            th = rng.randint(8, 18)
+            sk = rng.randint(6, 18) * rng.choice([-1, 1])
+            base = Image.new("L", (CANVAS, CANVAS), 0)
+            ImageDraw.Draw(base).polygon([(x0 + sk, yb), (x1 + sk, yb), (x1, yb + th), (x0, yb + th)], fill=255)
+            bm = np.asarray(base) > 127
+            a[dilate(bm, 1)] = 0
+            a[bm] = 255
+        a[dilate(m | side, 1)] = 0
+        a[side & ~m] = 0 if rng.random() < 0.6 else 110
+        a[m] = 255
+        a[dilate(m, 1) & ~m] = 0
     else:  # bare: a big fancy letter alone, maybe with a few flourishes
         a[m] = 0
         if rng.random() < 0.5:
@@ -382,7 +438,7 @@ def degrade(rng, a, size):
     # aspect: drop-cap boxes are often taller than wide
     w, h = im.size
     if rng.random() < 0.7:
-        im = im.resize((int(w * rng.uniform(0.65, 1.0)), h), Image.BILINEAR)
+        im = im.resize((int(w * rng.uniform(0.4 if rng.random() < 0.2 else 0.65, 1.0)), h), Image.BILINEAR)
     im = im.rotate(rng.uniform(-3, 3), resample=Image.BILINEAR, fillcolor=255, expand=False)
     # print resolution: drop caps are 40-130 px high in a phone scan
     lo = rng.randint(36, 120)
