@@ -62,7 +62,7 @@ def main(argv=None):
     names = model.config.id2label
     out = Path(a.out)
     (out / "vis").mkdir(parents=True, exist_ok=True)
-    res, vis = {}, []
+    res, vis, sizes = {}, [], {}
     for name, im in pages(a.pages, a.dpi, a.pdf_pages):
         im = im.convert("RGB")
         f = min(1.0, 1024 / max(im.size))
@@ -82,10 +82,12 @@ def main(argv=None):
             d.rectangle(b, outline=col, width=3)
             d.text((b[0] + 3, b[1] + 2), f"{c} {s:.2f}", fill=col)
         res[name] = boxes
+        sizes[name] = [im.width, im.height]
         im.save(out / "vis" / f"{name}.jpg", quality=80)
         vis.append(name)
         print(name, len(boxes), "boxes", flush=True)
     (out / "predictions.json").write_text(json.dumps(res, ensure_ascii=False, indent=0), encoding="utf-8")
+    (out / "sizes.json").write_text(json.dumps(sizes, ensure_ascii=False), encoding="utf-8")
     for s in range(0, len(vis), 6):
         tiles = []
         for n in vis[s:s + 6]:
