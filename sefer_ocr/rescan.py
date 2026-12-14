@@ -524,10 +524,9 @@ def _good_words(img: np.ndarray, lang: str, d: Path, name: str) -> int:
     return good
 
 
-def turned(gray: np.ndarray, page_box: list[int], hebrew: bool) -> int:
-    """Degrees (clockwise) the page must be turned to read upright, or 0
-    (upright, or unsure). Only asked of pages that read badly: a square from
-    the middle of the page is read all four ways."""
+def turn_scores(gray: np.ndarray, page_box: list[int], hebrew: bool) -> dict[int, int]:
+    """Words read surely from a square in the middle of the page, for each of
+    the four ways it can be turned: {degrees clockwise: words}."""
     import tempfile
     x0, y0, x1, y1 = page_box
     crop = gray[y0:y1, x0:x1]
@@ -538,10 +537,26 @@ def turned(gray: np.ndarray, page_box: list[int], hebrew: bool) -> int:
         sq = cv2.resize(sq, (900, 900), interpolation=cv2.INTER_AREA)
     lang = "heb+eng" if hebrew else "eng"
     with tempfile.TemporaryDirectory() as d:
-        score = {rot: _good_words(np.ascontiguousarray(np.rot90(sq, k=-rot // 90)), lang, Path(d), f"r{rot}")
-                 for rot in (0, 90, 180, 270)}
+        return {rot: _good_words(np.ascontiguousarray(np.rot90(sq, k=-rot // 90)), lang, Path(d), f"r{rot}")
+                for rot in (0, 90, 180, 270)}
+
+
+def turn_from_scores(score: dict[int, int]) -> int:
     best = max(score, key=score.get)
     return best if best and score[best] >= max(8, 3 * score[0]) else 0
+
+
+def reads_upright(score: dict[int, int]) -> bool:
+    """The page as it stands gives words, and no other way gives nearly as
+    many: it is upright, whatever a weaker test says."""
+    return score[0] >= 8 and score[0] >= 3 * max(score[r] for r in (90, 180, 270))
+
+
+def turned(gray: np.ndarray, page_box: list[int], hebrew: bool) -> int:
+    """Degrees (clockwise) the page must be turned to read upright, or 0
+    (upright, or unsure). Only asked of pages that read badly: a square from
+    the middle of the page is read all four ways."""
+    return turn_from_scores(turn_scores(gray, page_box, hebrew))
 
 
 _LEADER = re.compile(r"(\.\s*){4,}|…{2,}")
