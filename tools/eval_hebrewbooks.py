@@ -127,8 +127,12 @@ def main(argv: list[str]) -> None:
             print(f"{bid}: no pages in {scans}, skipped")
             continue
         if not score_only:
+            # a book may name its own extract options (e.g. a Yiddish
+            # book: ["--hebrew-model", "yiddish"]); the command line's win
+            ba = book.get("args", [])
+            own = [x for i in range(0, len(ba), 2) if ba[i] not in argv for x in ba[i:i + 2]]
             cli_main(["extract", "-o", str(wd), "--source", "Hebrew", "--target", "English",
-                      *argv, *map(str, have)])
+                      *own, *argv, *map(str, have)])
         tot = dict.fromkeys(keys, 0)
         lay_tot = dict.fromkeys(keys, 0)
         lk = ln_ = empty = 0
