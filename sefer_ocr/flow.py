@@ -594,7 +594,12 @@ def page_gutters(ink: np.ndarray, boxes: list[list[int]], pitch: float, xh: floa
                     # text on both sides in this band
                     l = band[rows][:, max(0, a - m):a].any(1)
                     r = band[rows][:, x:min(W, x + m)].any(1)
-                    if (l & r).sum() >= 0.15 * (y1 - y0):
+                    # (the lines of two columns need not stand row by row:
+                    # where they are set on different line steps, or one
+                    # side has a heading's white round it, few rows have
+                    # ink on both sides; each side has text in the band)
+                    if (l & r).sum() >= 0.15 * (y1 - y0) or \
+                            ((l & r).sum() >= 0.03 * (y1 - y0) and min(l.sum(), r.sum()) >= 0.1 * (y1 - y0)):
                         runs.append((a, x))
         runs_per_band.append(runs)
     out = []
@@ -677,8 +682,12 @@ def cut_at_gutters(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: fl
                 at_edge = (c0 is not None and abs(p[0] - c0) < 2 * pitch) or \
                           (c1 is not None and abs(p[2] - c1) < 2 * pitch) or \
                           _ends_with_column(p, boxes, a, b, pitch, xh)
-                if p[0] < a and p[2] > b and y0 <= cy <= y1 and at_edge and not ink[p[1]:p[3], a:b].any():
-                    for q0, q1 in ((p[0], a), (b, p[2])):
+                # (a letter of a column may stand a hair into the gutter as
+                # measured: only its inner part must be white)
+                e = int(0.2 * xh) if b - a >= 1.2 * xh else 0
+                if p[0] < a and p[2] > b and y0 <= cy <= y1 and at_edge and not ink[p[1]:p[3], a + e:b - e].any():
+                    mid = (a + b) // 2
+                    for q0, q1 in ((p[0], mid), (mid, p[2])):
                         cols = np.nonzero(ink[p[1]:p[3], q0:q1].any(0))[0]
                         # (a speck beyond the gutter is not a line)
                         if len(cols) and cols[-1] + 1 - cols[0] >= 1.2 * xh:
@@ -1006,6 +1015,8 @@ def build_blocks(lines: list[Line]) -> list[Block]:
                 continue  # a full-width line under one column
             if len(b.lines) >= 2 and _centred_in(ln, bx0, bx1):
                 continue  # a heading centred under a paragraph, not its last line
+            if len(b.lines) >= 2 and max(bx0 - x0, x1 - bx1) > 3 * max(ln.height, b.lines[-1].height):
+                continue  # runs on far past the column's edge: across a gutter
             if _ov(x0, x1, last.bbox[0], last.bbox[2]) <= 0:
                 continue
             h = max(ln.height, last.height)
