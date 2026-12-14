@@ -308,3 +308,23 @@ def test_fitted_page_numbers_are_written_into_the_layouts(tmp_path, monkeypatch)
     assert json.loads((tmp_path / "layout" / "p003.json").read_text())["page_numbers"][0]["how"] == "counted"
     R.check(tmp_path)
     assert json.loads((tmp_path / "layout" / "p003.json").read_text())["page_numbers"][0]["how"] == "typed"
+
+
+def test_fixed_boxes_are_carried_to_a_second_reading(tmp_path):
+    """The page is read again with the reader tuned to the book: text typed
+    for a box of the first reading goes to the box in the same place."""
+    import json
+    from sefer_ocr import rescan
+    old = {"segments": [{"id": "s1", "bbox": [100, 100, 900, 140], "text": "typed text", "ocr_text": "tvped texl",
+                         "fixed_by": "typed"},
+                        {"id": "s2", "bbox": [100, 200, 900, 240], "text": "as read"},
+                        {"id": "s3", "bbox": [100, 900, 900, 940], "text": "gone", "fixed_by": "typed"}]}
+    new = {"adapted": True, "segments": [{"id": "s1", "bbox": [100, 200, 900, 240], "text": "as read better"},
+                                         {"id": "s2", "bbox": [104, 98, 906, 141], "text": "typed tex1"}]}
+    lp = tmp_path / "p001.json"
+    lp.write_text(json.dumps(new), encoding="utf-8")
+    assert rescan.carry_fixes(old, lp) == 1          # s3's place holds no box now
+    a, b = json.loads(lp.read_text(encoding="utf-8"))["segments"]
+    assert a == new["segments"][0]
+    assert (b["text"], b["fixed_by"], b["ocr_text"], b["id"]) == ("typed text", "typed", "typed tex1", "s2")
+    assert rescan.carry_fixes({"segments": old["segments"][1:2]}, lp) == 0

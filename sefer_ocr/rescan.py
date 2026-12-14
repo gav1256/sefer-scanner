@@ -1404,6 +1404,39 @@ def set_text(work: Path, key: str, seg_id: str, text: str, how: str) -> None:
             f.unlink()
 
 
+def _iou(a: list, b: list) -> float:
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    both = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h
+    return w * h / both if both > 0 else 0.0
+
+
+def carry_fixes(old: dict, lp: Path) -> int:
+    """A page read a second time (with the reader tuned to the book): the
+    boxes of the first reading whose text was settled (fixed_by: typed by
+    the person, read from a close-up, settled by other readers) keep that
+    text in the new layout at lp. A box is the same box when it lies in the
+    same place (the two share at least half their area). Returns the number
+    of boxes carried over; the layout is rewritten if any."""
+    fixed = [x for x in old.get("segments", []) if x.get("fixed_by") and x.get("bbox")]
+    if not fixed:
+        return 0
+    lay = json.loads(Path(lp).read_text(encoding="utf-8"))
+    n = 0
+    for x in fixed:
+        new = max((y for y in lay.get("segments", []) if y.get("bbox") and not y.get("fixed_by")),
+                  key=lambda y: _iou(x["bbox"], y["bbox"]), default=None)
+        if new is None or _iou(x["bbox"], new["bbox"]) < 0.5:
+            continue
+        new["ocr_text"] = new.get("text", "")
+        new["text"], new["fixed_by"] = x["text"], x["fixed_by"]
+        n += 1
+    if n:
+        fileio.write_json(Path(lp), lay)
+    return n
+
+
 def summary(report: dict) -> str:
     """The report in plain words for the person."""
     items = report.get("rescan") or []

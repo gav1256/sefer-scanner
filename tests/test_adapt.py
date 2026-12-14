@@ -193,3 +193,23 @@ def test_yiddish_lines_are_not_repaired_with_hebrew_pairs(tmp_path, monkeypatch)
                   encoding="utf-8")
     assert adapt.fix_square([lp]) == 0
     assert adapt.yiddish_line("דער רבי האט געזאגט") and not adapt.yiddish_line("ויאמר משה אל העם")
+
+
+def test_book_passes_leave_a_box_the_person_fixed(tmp_path, monkeypatch):
+    """fix_square and fix_split_chet rebuild a box's text from its lines; a
+    box with fixed_by (rescan.set_text) holds text a person typed, and its
+    lines are still as OCR read them: it is left alone."""
+    import json
+    lex = {"ואומר": 300, "המנהג": 200, "שמו": 400, "מן": 900, "טוב": 500, **{w: 1000 for w in ("חכמה", "חילא", "רוחא", "רוח", "משח", "מוחין", "פתח", "ברחמי", "דא", "תא")}}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": t, "bbox": [0, 0, 10, 10]} for t in ("ואוטר המנהג טן", "והטנהג שטו טן טוב", "שטו טן ואוטר")]
+    typed = {"lines": [{"text": "שטו טן זזכמה", "bbox": [0, 0, 10, 10]}], "text": "שמו מן חכמתא",
+             "ocr_text": "שטו טן זזכמה", "fixed_by": "typed"}
+    chet = {"lines": [{"text": t} for t in ("זזכמה דא זזילא", "רוזזא תא רוזז", "משזז מוֹזוִין פתזו", "ברוזמי דא")],
+            "text": ""}
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}, typed, chet]},
+                             ensure_ascii=False), encoding="utf-8")
+    assert adapt.fix_square([lp]) == 3 and adapt.fix_split_chet([lp]) == 4
+    got = json.loads(lp.read_text(encoding="utf-8"))["segments"][1]
+    assert got == typed
