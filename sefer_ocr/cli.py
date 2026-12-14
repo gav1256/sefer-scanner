@@ -39,6 +39,10 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
                    help="auto (default): lines that read as Tanakh or Targum Onkelos (a Chumash, Psalms in a "
                         "siddur) are corrected from the known text; off: leave every line as read")
     s.add_argument("--no-dewarp", action="store_true", help="extractor 2 without straightening curved lines")
+    s.add_argument("--workers", type=int, default=None,
+                   help="pages read at the same time (default: the SEFER_OCR_WORKERS variable, else the "
+                        "processor's cores less one, 4 at most); 1 reads them one after another. "
+                        "The result is the same; fewer leaves more of the computer for other programs")
 
 
 def main(argv=None):
@@ -64,7 +68,8 @@ def main(argv=None):
     extract(a.inputs, a.work, a.dpi, a.langs, version=a.extractor, dewarp=not a.no_dewarp,
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
-            english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text)
+            english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text,
+            workers=a.workers)
 
 
 if __name__ == "__main__":

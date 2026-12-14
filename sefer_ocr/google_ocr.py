@@ -25,6 +25,8 @@ import io
 import json
 import os
 import re
+
+from .layout import join_lines
 import urllib.request
 from pathlib import Path
 
@@ -61,7 +63,8 @@ def annotate(img: Path, key: str) -> dict:
         raise RuntimeError(f"Google Vision answered HTTP {e.code}: {e.read()[:300]!r}") from None
     if "error" in ans:
         raise RuntimeError(f"Google Vision: {ans['error'].get('message')}")
-    cache.write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+    from . import fileio
+    fileio.write_text(cache, json.dumps(ans, ensure_ascii=False))
     return ans
 
 
@@ -125,7 +128,7 @@ def apply(layout: dict, ans: dict) -> dict:
             changed = True
         if changed:
             seg["text_ocr"] = seg["text"]
-            seg["text"] = " ".join(t for t in new if t).replace("- ", "")
+            seg["text"] = join_lines(t for t in new if t)
             stats["segments"] += 1
     layout["google_ocr"] = stats
     return stats

@@ -23,6 +23,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .layout import join_lines
 from . import lexicon
 
 from .lexicon import gematria
@@ -371,5 +372,5 @@ def apply(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]
         n += len(ln.get("marks", []))
     for sg in segments:
         if any("marks" in ln for ln in sg.get("lines", [])):
-            sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+            sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return n

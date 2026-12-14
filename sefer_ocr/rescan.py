@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import fileio
 from . import lexicon
 
 # ---------------------------------------------------------------- page numbers
@@ -508,9 +509,9 @@ def _good_words(img: np.ndarray, lang: str, d: Path, name: str) -> int:
     import os
     import subprocess
     p = d / f"{name}.png"
-    cv2.imwrite(str(p), img)
+    fileio.imwrite(p, img)
     try:
-        out = subprocess.run(["tesseract", str(p), "-", "-l", lang, "--psm", "6", "tsv"],
+        out = fileio.run(["tesseract", str(p), "-", "-l", lang, "--psm", "6", "tsv"],
                              capture_output=True, text=True, timeout=60,
                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
@@ -726,12 +727,12 @@ def _tess_words(img: np.ndarray, psm: str, digits_only: bool) -> list[tuple[str,
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "n.png")
-        cv2.imwrite(p, img)
+        fileio.imwrite(p, img)
         cmd = ["tesseract", p, "-", "-l", "eng", "--psm", psm]
         if digits_only:
             cmd += ["-c", "tessedit_char_whitelist=0123456789"]
         try:
-            out = subprocess.run(cmd + ["tsv"], capture_output=True, text=True,
+            out = fileio.run(cmd + ["tsv"], capture_output=True, text=True,
                                  timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
         except (OSError, subprocess.SubprocessError):
             return []
@@ -1007,6 +1008,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         for pi, (a, b) in enumerate(parts):
             box = [a, 0, b, H]
             st = page_stats(gray, per[pi], box, hebrew, lex, hf[pi]) if gray is not None else {"lines": len(per[pi])}
+            if lay.get("error"):     # the reader failed on this page (extract._read_page)
+                st["error"] = str(lay["error"])
             st["contents"] = contents_page(segs_of[pi])
             side = ""
             if len(parts) == 2:
@@ -1018,7 +1021,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
                           "gray": gray, "box": box, "segs": segs_of[pi]})
     if write and fresh != {k: v for k, v in cache.items() if k in fresh}:
         cache_p.parent.mkdir(exist_ok=True)
-        cache_p.write_text(json.dumps(fresh), encoding="utf-8")
+        fileio.write_text(cache_p, json.dumps(fresh))
     # the book's usual values
     book: dict = {}
     for k in ("sharp", "conf", "low_share", "known"):
@@ -1049,6 +1052,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         s["counted"] = bool(s["printed"]) and si in counted
         s["assumed"] = bool(s["printed"]) and si not in read_at and si not in counted
         s["typed"] = bool(s["cands"]) and s["cands"][0][1] >= 9.0
+    if write:
+        _write_page_numbers(work, slots, nums, read_at, counted)
     if debug:  # measures of every page, for tuning
         for s in slots:
             print(s["image"], s["side"], s["printed"], s["cands"][:3],
@@ -1062,6 +1067,9 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             s["stats"]["turned"] = turned(s["gray"], s["box"], s["hebrew"])
             if s["stats"]["turned"]:
                 iss = _issues(s["stats"], book)
+        if s["stats"].get("error"):
+            iss = [{"kind": "error", "level": "rescan",
+                    "text": f"the page could not be read ({_short(s['stats']['error'])})"}]
         if iss:
             pages.append({"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
                           "side": s["side"], "printed": s["printed"], "issues": iss,
@@ -1131,8 +1139,59 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
               "page_numbers": [{**_ref(s), "slot": i} for i, s in enumerate(slots)]}
     report["rescan"] = rescan_list(report)
     if write:
-        (work / "rescan.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        fileio.write_json(work / "rescan.json", report)
     return report
+
+
+def _write_page_numbers(work: Path, slots: list[dict], nums: list, read_at: set, counted: set) -> int:
+    """Put the page number fitted over the whole book into each layout:
+
+      "page_numbers": [{"side", "number", "label", "how"}]   one per printed page of the image
+
+    how: "read" (on this page, and it fits the book's sequence), "typed" (by
+    the person), "counted" (not read here, but certain between two pages
+    that were), "assumed" (guessed past the first or last reading), "none".
+    The page's `pageno` segment (when it has just one) also gets "page_number".
+    What OCR read stays as it is: the segment's text is not touched, since the
+    number may be printed in Hebrew letters or with ornaments round it.
+    A layout is written only when its numbers changed, and keeps its file
+    time (the foot-number cache and the app tell a re-read page by it).
+    Returns the layouts written."""
+    import os
+    by_key: dict[str, list] = {}
+    for si, (s, n) in enumerate(zip(slots, nums)):
+        how = "none" if n is None else "typed" if s.get("typed") and si in read_at else "read" if si in read_at \
+            else "counted" if si in counted else "assumed"
+        num = None if n is None else int(n) if float(n) == int(n) else float(n)
+        seg = [sg.get("id") for sg in s["segs"] if sg.get("role") == "pageno"]
+        by_key.setdefault(s["key"], []).append(
+            ({"side": s["side"], "number": num, "label": s["printed"], "how": how}, seg[0] if len(seg) == 1 else None))
+    written = 0
+    for key, rows in by_key.items():
+        lp = work / "layout" / f"{key}.json"
+        try:
+            lay = json.loads(lp.read_text(encoding="utf-8"))
+            st = lp.stat()
+        except (OSError, ValueError):
+            continue
+        want = [r for r, _ in rows]
+        seg_no = {sid: r["number"] for r, sid in rows if sid is not None and r["number"] is not None}
+        have = {sg.get("id"): sg["page_number"] for sg in lay.get("segments", []) if "page_number" in sg}
+        if lay.get("page_numbers") == want and have == seg_no:
+            continue
+        lay["page_numbers"] = want
+        for sg in lay.get("segments", []):
+            if sg.get("id") in seg_no:
+                sg["page_number"] = seg_no[sg["id"]]
+            else:
+                sg.pop("page_number", None)
+        fileio.write_json(lp, lay)
+        try:
+            os.utime(lp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        except OSError:
+            pass
+        written += 1
+    return written
 
 
 def _ornament(gray: np.ndarray, line: dict) -> bool:
@@ -1218,7 +1277,7 @@ def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
     d = work / "rescan"
     d.mkdir(exist_ok=True)
     rel = f"rescan/{key}_{sg['id']}.png"
-    cv2.imwrite(str(work / rel), crop)
+    fileio.imwrite(work / rel, crop)
     return rel
 
 
@@ -1339,7 +1398,7 @@ def set_text(work: Path, key: str, seg_id: str, text: str, how: str) -> None:
     sg["ocr_text"] = sg.get("ocr_text", sg.get("text", ""))
     sg["text"] = " ".join(text.split())
     sg["fixed_by"] = how
-    lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, lay)
     for f in (Path(work) / "translations" / f"{key}.json", Path(work) / "out" / f"{key}.jpg"):
         if f.exists():
             f.unlink()
@@ -1371,7 +1430,7 @@ def read_closeup(photo: Path, hebrew: bool) -> str:
     cmd = ["tesseract", str(photo), "-"] + (["--tessdata-dir", str(tessdata)] if tessdata else []) + \
         ["-l", lang, "--psm", "6"]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+        out = fileio.run(cmd, capture_output=True, text=True, timeout=300,
                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         return ""

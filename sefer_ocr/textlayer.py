@@ -23,6 +23,9 @@ import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .layout import join_lines
+from . import fileio
+
 HEB = re.compile(r"[א-ת]")
 LAT = re.compile(r"[A-Za-z]")
 POINTS = re.compile(r"[֑-ׇ]")  # vowel points and cantillation
@@ -32,19 +35,23 @@ EDGE_PUNCT = "()[]{},.;:!?\"'“”‘’«»-–—״׳"
 
 # --- reading the text layer -------------------------------------------------
 
-def pdf_lines(pdf: Path) -> list[list[str]]:
-    """The text-layer lines of every page (empty list for a page without text)."""
+def pdf_lines(pdf: Path, boxes: bool = False) -> list[list]:
+    """The text-layer lines of every page (empty list for a page without
+    text). boxes=True: (text, box) pairs, the box as shares of the page's
+    width and height [x0, y0, x1, y1], whatever size the page is rendered at."""
     import pymupdf
     pages = []
     with pymupdf.open(pdf) as doc:
         for page in doc:
             lines = []
+            w, h = max(1e-6, page.rect.width), max(1e-6, page.rect.height)
             for b in page.get_text("dict").get("blocks", []):
                 for ln in b.get("lines", []):
                     t = "".join(sp.get("text", "") for sp in ln.get("spans", []))
                     t = re.sub(r"\s+", " ", unicodedata.normalize("NFC", t)).strip()
                     if t:
-                        lines.append(t)
+                        x0, y0, x1, y1 = ln.get("bbox", (0, 0, 0, 0))
+                        lines.append((t, [x0 / w, y0 / h, x1 / w, y1 / h]) if boxes else t)
             pages.append(lines)
     return pages
 
@@ -140,40 +147,68 @@ def similarity(x: str, y: str) -> float:
 
 # --- a whole page -----------------------------------------------------------
 
-def reconcile(layout: dict, layer_lines: list[str], min_sim: float = 0.45) -> dict:
-    """Improves layout segment texts in place with the page's text-layer lines."""
+def _nearest(ln: dict, size, ties: list[int], layer_boxes: list) -> int:
+    """Of text-layer lines that match a line equally well (the same words
+    printed more than once on the page), the one printed where our line is."""
+    bb = ln.get("bbox")
+    W, H = (size or [0, 0])[:2]
+    if not bb or not W or not H:
+        return ties[0]
+    cx, cy = (bb[0] + bb[2]) / 2 / W, (bb[1] + bb[3]) / 2 / H
+
+    def dist(j: int) -> float:
+        x0, y0, x1, y1 = layer_boxes[j]
+        # the height on the page tells repeated lines apart; side by side, the column
+        return abs((y0 + y1) / 2 - cy) + 0.25 * abs((x0 + x1) / 2 - cx)
+    return min(ties, key=lambda j: (dist(j), j))
+
+
+def reconcile(layout: dict, layer_lines: list[str], min_sim: float = 0.45,
+              layer_boxes: list | None = None) -> dict:
+    """Improves layout line and segment texts in place with the page's
+    text-layer lines. A line whose words changed keeps what OCR read as
+    "text_ocr", and the segment's text is built again from its lines, so
+    passes that rebuild it later (and readers of the lines: the rebuilt
+    page, the rescan check) have the corrections too. layer_boxes
+    (pdf_lines(boxes=True)): where each text-layer line is on the page; used
+    only to choose between text-layer lines that match equally well."""
     stats = {"layer_lines": len(layer_lines), "matched": 0, "words_changed": 0}
     if not layer_lines:
         layout["text_layer"] = stats
         return stats
+    if layer_boxes is not None and len(layer_boxes) != len(layer_lines):
+        layer_boxes = None
     used: set[int] = set()
     for seg in layout["segments"]:
         if seg["kind"] != "text":  # kept Hebrew is re-read by our Hebrew OCR and not translated
             continue
-        new_lines, layer_texts = [], []
+        layer_texts = []
         for ln in seg.get("lines", []):
             ours = ln["text"]
-            best, best_j = 0.0, -1
+            best, ties = 0.0, []
             for j, cand in enumerate(layer_lines):
                 if j in used:
                     continue
                 s = similarity(ours, _better_line_order(cand, ours) if HEB.search(cand) else cand)
                 if s > best:
-                    best, best_j = s, j
-            if best_j < 0 or best < min_sim:
-                new_lines.append(ours)
+                    best, ties = s, [j]
+                elif s == best and ties:
+                    ties.append(j)
+            if not ties or best < min_sim:
                 continue
+            best_j = _nearest(ln, layout.get("size"), ties, layer_boxes) if len(ties) > 1 and layer_boxes else ties[0]
             used.add(best_j)
             stats["matched"] += 1
             layer = _better_line_order(layer_lines[best_j], ours)
             layer_texts.append(layer)
             merged, n = merge_line(ours, float(ln.get("conf", 0)), layer)
             stats["words_changed"] += n
-            new_lines.append(merged)
+            if merged != ours:
+                ln["text_ocr"], ln["text"] = ours, merged
         if layer_texts:
             seg["text_ocr"] = seg["text"]
             seg["text_layer"] = " ".join(layer_texts)
-            seg["text"] = " ".join(new_lines).replace("- ", "")
+            seg["text"] = join_lines(ln["text"] for ln in seg.get("lines", []))
     layout["text_layer"] = stats
     return stats
 
@@ -192,10 +227,11 @@ def apply_to_work(pdf: Path, work: Path) -> dict:
         if "text_layer" in layout:
             continue
         if pages is None:
-            pages = pdf_lines(pdf)
+            pages = pdf_lines(pdf, boxes=True)
         i = int(m.group(1)) - 1
-        st = reconcile(layout, pages[i] if i < len(pages) else [])
-        lp.write_text(json.dumps(layout, ensure_ascii=False, indent=1), encoding="utf-8")
+        page = pages[i] if i < len(pages) else []
+        st = reconcile(layout, [t for t, _ in page], layer_boxes=[b for _, b in page])
+        fileio.write_json(lp, layout)
         total["pages"] += 1
         total["matched"] += st["matched"]
         total["words_changed"] += st["words_changed"]
