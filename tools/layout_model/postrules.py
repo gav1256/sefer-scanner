@@ -67,6 +67,7 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
                and b["bbox"][3] <= 0.035 * H and b["bbox"][2] < 0.65 * W]
     for t in top:
         t["category"], t["rule"] = "running_head", "top heading"
+    retitle(keep, W, H)
     if "page_number" not in cats:
         small = [b for b in keep if b["category"] in ("heading", "text", "initial")
                  and b["bbox"][2] <= 0.12 * W and b["bbox"][3] <= 0.05 * H
@@ -86,6 +87,40 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
             else:
                 keep.append(pn)
     return keep
+
+
+TITLES = ("heading", "running_head", "column_title")
+
+
+def retitle(keep, W, H):
+    """Title lines are found well but often given the wrong title class, so
+    the class comes from the place on the page (Fable review, round 3):
+    above every body block at the top -> running head; sitting right above a
+    narrow body column and no wider than it -> column title; else heading."""
+    body = [b for b in keep if b["category"] in ("text", "commentary", "footnote")]
+    if not body:
+        return
+    top_body = min(b["bbox"][1] for b in body)
+    for t in keep:
+        if t["category"] not in TITLES or t.get("rule") == "top heading":
+            continue
+        x, y, w, h = t["bbox"]
+        cx = x + w / 2
+        if y + h <= top_body + 0.3 * h and y < 0.1 * H and h <= 0.04 * H:
+            new = "running_head"
+        else:
+            below = [b for b in body if b["bbox"][0] - 0.02 * W <= cx <= b["bbox"][0] + b["bbox"][2] + 0.02 * W
+                     and -0.5 * h <= b["bbox"][1] - (y + h) <= 2.5 * h]
+            col = [b for b in below if b["bbox"][2] < 0.6 * W and w <= b["bbox"][2] * 1.05]
+            # column titles are set small; a bold heading over a column stays a heading
+            if col and w < 0.6 * col[0]["bbox"][2] and (h <= 0.0185 * H or t["category"] == "column_title"):
+                new = "column_title"
+            elif below:
+                new = "heading"
+            else:
+                new = t["category"] if t["category"] != "running_head" else "heading"
+        if new != t["category"]:
+            t["category"], t["rule"] = new, "title by position"
 
 
 def _ocr_digits(crop):
