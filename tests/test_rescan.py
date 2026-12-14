@@ -207,3 +207,33 @@ def test_typed_page_number_wins(tmp_path):
     rep = R.check(tmp_path, write=False)
     third = rep["page_numbers"][2]
     assert third["printed"] == "p. 12" and not third["assumed"] and third["typed"]
+
+
+def test_read_digits_bold_face(monkeypatch):
+    """A bold page number the figures-only reader gives up on (511 read as
+    "Sit" by the general reader) or reads with confidence 0 is still read."""
+    def fake(answers):
+        return lambda img, psm, digits: answers.get((psm, digits), [])
+    img = np.zeros((10, 10), np.uint8)
+    monkeypatch.setattr(R, "_tess_words", fake({("7", False): [("Sit", 41.0)]}))
+    assert R._read_digits(img) == ("511", 41.0)
+    monkeypatch.setattr(R, "_tess_words", fake({("7", True): [("106", 0.0)], ("8", True): [("106", 45.0)],
+                                                 ("7", False): [("1O6", 30.0)]}))
+    assert R._read_digits(img) == ("106", 80.0)      # three readers agree
+    monkeypatch.setattr(R, "_tess_words", fake({("7", True): [("314", 95.0)]}))
+    assert R._read_digits(img) == ("314", 95.0)
+    monkeypatch.setattr(R, "_tess_words", fake({("7", False): [("שלום", 90.0)]}))
+    assert R._read_digits(img) is None
+
+
+def test_sure_unknown_words_are_not_unclear():
+    """Yiddish or names read with high confidence are words the list lacks,
+    not a spot to retype; the same words read unsurely are still flagged."""
+    lex = {w: 50 for w in "הוא אמר את זה".split()}
+    text = "עס רוקט זיך קיין מאל נישט אוועק"
+
+    def seg(conf):
+        return {"id": "s1", "kind": "text", "bbox": [0, 0, 900, 40], "text": text,
+                "lines": [{"bbox": [0, 0, 900, 40], "text": text, "conf": conf, "height": 40}]}
+    assert R.unclear_segments([seg(94)], True, lex) == []
+    assert len(R.unclear_segments([seg(75)], True, lex)) == 1
