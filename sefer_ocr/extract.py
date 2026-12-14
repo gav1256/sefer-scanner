@@ -781,6 +781,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                                adapted={"gutter": old.get("gutter"), "curl": old.get("curl")})
     if version == 3 and hebrew:
         _adapt.fix_square(out)
+        _adapt.fix_split_chet(out)
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)

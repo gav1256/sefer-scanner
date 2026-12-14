@@ -265,6 +265,8 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
 
 
 SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
+SQUARE_TWO_WAY_WORDS = 5000   # words read before a pair is trusted both ways ...
+SQUARE_TWO_WAY_RATE = 0.004   # ... each way fixing this share of the letter
 # square letters that differ by a small stroke, which a worn face or a
 # blurred scan loses or adds; other pairs that "fix" words are chance
 # (a modern book's words the word list does not know)
@@ -303,8 +305,15 @@ def fix_square(layouts: list[Path]) -> int:
     # a pair learned both ways (ר->ד and ד->ר) is the word list's own
     # spelling noise, not a worn letter: the swap would turn known
     # abbreviations and names into other words (הרבש"ע -> הדבש"ע)
+    # ... unless both ways are frequent in a book long enough to tell: a worn
+    # face that swaps ד and ר (or ב and כ) both ways all through (Krakow 1580)
+    rate = {(a, b): r for a, al in learned.items() for b, r in al}
+
+    def two_way_ok(a, b):
+        return (sum(words.values()) >= SQUARE_TWO_WAY_WORDS and rate[(a, b)] >= SQUARE_TWO_WAY_RATE
+                and rate[(b, a)] >= SQUARE_TWO_WAY_RATE)
     pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE
-                                      and (b, a) not in both])
+                                      and ((b, a) not in both or two_way_ok(a, b))])
                                  for a, al in learned.items()) if al}
     if not pairs:
         return 0
@@ -337,4 +346,123 @@ def fix_square(layouts: list[Path]) -> int:
     if changed:
         print("square-type confusions: " + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al)
               + f" ({changed} lines fixed)", flush=True)
+    return changed
+
+
+# Some faces (kabbalah prints such as the Tikkunim, older Sephardic type)
+# draw ח as two zayins under a roof. The square-type reader then reads it as
+# two letters (זז, זו, וז): מוֹזוִין for מוֹחִין, זזכמה for חכמה.
+SPLIT_CHET = re.compile("זז|זו|וז")
+SPLIT_CHET_MIN = 5      # distinct unknown words that ח must turn into known ones,
+SPLIT_CHET_ZZ = 3       # of them read with זז (two zayins: rare in real words,
+                        # while זו / וז are common in Yiddish: אזוי)
+
+
+def _clusters(t: str) -> list[str]:
+    """Letters with their points and marks."""
+    out: list[str] = []
+    for ch in t:
+        if out and _POINTS.match(ch):
+            out[-1] += ch
+        else:
+            out.append(ch)
+    return out
+
+
+def _chet_fixes(w: str, lex: dict[str, int]) -> str | None:
+    """The best known word made from W (unpointed) by reading one or two of
+    its זז/זו/וז as ח, or None."""
+    best = None
+    spans = [m.start() for m in re.finditer("(?=זז|זו|וז)", w)]
+    for k in (1, 2):
+        for combo in itertools.combinations(spans, k):
+            if any(b - a < 2 for a, b in zip(combo, combo[1:])):
+                continue
+            s = w
+            for i in reversed(combo):
+                s = s[:i] + "ח" + s[i + 2:]
+            f = lex.get(s, 0)
+            if f >= lexicon.MIN_COUNT and (best is None or f > best[0]):
+                best = (f, s, combo)
+        if best:
+            break
+    return best
+
+
+def fix_split_chet(layouts: list[Path]) -> int:
+    """Read the two-zayin ח as ח in a book whose face draws it so: only in
+    words the word list does not know, and only when the book shows the
+    pattern in at least SPLIT_CHET_MIN different words, SPLIT_CHET_ZZ of
+    them with זז (a modern book's unknown names, and Yiddish, do not). Points stay on their letters.
+    Returns the number of lines changed; the layouts are rewritten."""
+    lex = lexicon.load()
+    if lex is None:
+        return 0
+    lays = {}
+    for lp in layouts:
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        if lay.get("extractor") == 3:
+            lays[lp] = lay
+
+    def square(ln):
+        return ln.get("text") and not ln.get("ocr")
+
+    def plain(t):
+        return _POINTS.sub("", t)
+    seen = set()
+    for lay in lays.values():
+        for s in lay["segments"]:
+            for ln in s["lines"]:
+                if square(ln):
+                    for w in _WORD.findall(plain(ln["text"])):
+                        if SPLIT_CHET.search(w) and lex.get(w, 0) < lexicon.MIN_COUNT and _chet_fixes(w, lex):
+                            seen.add(w)
+    zz = sum(1 for w in seen if "זז" in w)
+    if len(seen) < SPLIT_CHET_MIN or zz < SPLIT_CHET_ZZ:
+        return 0
+
+    def token(m):
+        t = m.group(0)
+        if _ABBREV.search(t):
+            return t
+        cl = _clusters(t)
+        letters = "".join(c[0] for c in cl)
+        out, last = [], 0
+        for wm in _WORD.finditer(letters):
+            w = wm.group(0)
+            if lex.get(w, 0) >= lexicon.MIN_COUNT or not SPLIT_CHET.search(w):
+                continue
+            fx = _chet_fixes(w, lex)
+            if not fx:
+                continue
+            i0 = wm.start()
+            out += cl[last:i0]
+            j = 0
+            for i in fx[2]:
+                out += cl[i0 + j:i0 + i]
+                marks = "".join(dict.fromkeys(cl[i0 + i][1:] + cl[i0 + i + 1][1:]))
+                out.append("ח" + marks)
+                j = i + 2
+            out += cl[i0 + j:wm.end()]
+            last = wm.end()
+        out += cl[last:]
+        return "".join(out)
+    changed = 0
+    for lp, lay in lays.items():
+        n = 0
+        for s in lay["segments"]:
+            hit = False
+            for ln in s["lines"]:
+                if square(ln):
+                    t = re.sub(r"\S+", token, ln["text"])
+                    if t != ln["text"]:
+                        ln["text"], hit = t, True
+                        n += 1
+            if hit:
+                s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
+        if n:
+            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            changed += n
+    if changed:
+        print(f"ח printed as two zayins: {len(seen)} words ({changed} lines fixed)", flush=True)
     return changed
