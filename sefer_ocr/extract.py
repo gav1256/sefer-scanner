@@ -27,6 +27,7 @@ from PIL import Image, ImageFilter
 
 from . import fileio
 from . import flow
+from . import language
 from .fileio import save_png
 from . import layout as L
 from . import preprocess
@@ -958,6 +959,8 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     3. adapt.fix_display: look-alikes in headings, titles and contents
     4. known.fix_layouts: lines of Tanakh and Onkelos (known_text 'off': not done)
     5. write_links: paragraphs that run on to the next page (work/flow.json)
+    6. language.tag_layouts: the book's language from all its text, and each
+       paragraph's ("lang"; work/language.json)
 
     1-4 are for a book in Hebrew letters read with extractor 3. They read
     and rewrite the layout files only (no page is read again), learn from
@@ -976,6 +979,11 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)
+        # the language of the book and of each paragraph, from all the text read (language.py)
+        lang = language.tag_layouts(work, layouts)
+        if lang.get("script"):
+            print(f"language: {lang['script']} over the whole book"
+                  + (f"; {len(lang['differ'])} pages read as something else" if lang["differ"] else ""), flush=True)
     return links
 
 
