@@ -82,10 +82,16 @@ _CHAR = re.compile(r"<span class='ocrx_cinfo' title='x_bboxes[^']*'>([^<]*)</spa
 _CHOICE = re.compile(r"x_confs ([\d.]+)'>([^<]*)</span>")
 
 
+class WordRead(tuple):
+    """(word confidence, letters with their alternatives) of parse_hocr,
+    with the word's box in the image read ("box": x0, y0, x1, y1, or None)."""
+    box = None
+
+
 def parse_hocr(out: str) -> list[list[tuple[float, Word]]]:
     """Pages of tesseract hOCR made with lstm_choice_mode=2 and
     hocr_char_boxes=1, each a list of (word confidence, letters with
-    their alternatives)."""
+    their alternatives); each word also has .box, its place in the image."""
     pages = []
     for pg in out.split("<div class='ocr_page'")[1:]:
         words = []
@@ -97,7 +103,10 @@ def parse_hocr(out: str) -> list[list[tuple[float, Word]]]:
                 alts = [(html.unescape(c), float(p)) for p, c in _CHOICE.findall(parts[k + 1])]
                 chars.append((html.unescape(parts[k]), alts))
             if chars:
-                words.append((float(m.group(1)) if m else 0.0, chars))
+                wr = WordRead((float(m.group(1)) if m else 0.0, chars))
+                b = re.match(r"[^>]*?bbox (\d+) (\d+) (\d+) (\d+)", w)
+                wr.box = tuple(int(v) for v in b.groups()) if b else None
+                words.append(wr)
         pages.append(words)
     return pages
 
