@@ -180,3 +180,16 @@ def test_fix_display_only_in_display_lines(tmp_path, monkeypatch):
     assert out["s3"]["text"] == "שמחה רבה"                   # a tall line is display type
     assert out["s4"]["text"] == 'ברכות הרכש"ע'               # the abbreviation is left alone
     assert out["s5"]["text"] == "כרכות"
+
+
+def test_yiddish_lines_are_not_repaired_with_hebrew_pairs(tmp_path, monkeypatch):
+    """ניט and גוט are Yiddish, not misread נים and גום."""
+    import json
+    lex = {"נים": 50, "גום": 50, "מים": 900, "טוב": 500}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "ער האט ניט געזאגט פון גוט מיט ניט", "bbox": [0, 0, 10, 10]}] * 4
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False),
+                  encoding="utf-8")
+    assert adapt.fix_square([lp]) == 0
+    assert adapt.yiddish_line("דער רבי האט געזאגט") and not adapt.yiddish_line("ויאמר משה אל העם")
