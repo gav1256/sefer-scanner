@@ -56,6 +56,9 @@ def main(argv=None):
                    help="language of the book (Hebrew books are read right to left)")
     s.add_argument("--target", default="Hebrew",
                    help="language it will be translated into (text already in it is kept)")
+    s.add_argument("--single-pages", action="store_true",
+                   help="every image is one flat page already (a scanner app split and flattened them): "
+                        "no fold is looked for and the lines are not straightened again")
     r = sub.add_parser("rescan", help="list the photos to take again (missing pages by the printed page "
                                       "numbers, blurred, glare, cut off, read badly): WORK/rescan.json")
     r.add_argument("work", type=Path)
@@ -69,7 +72,7 @@ def main(argv=None):
             tessdata=a.tessdata_dir, keep_lang=a.keep_lang, source=a.source,
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
             english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text,
-            workers=a.workers)
+            workers=a.workers, single_pages=a.single_pages)
 
 
 if __name__ == "__main__":
