@@ -87,9 +87,12 @@ def _read_crop(image, box, grow):
         f = Path(d) / "c.png"
         out.save(f)
         for psm in ("8", "7"):
-            tsv = subprocess.run(["tesseract", str(f), "-", "--psm", psm, "-c",
-                                  "tessedit_char_whitelist=0123456789", "tsv"],
-                                 capture_output=True, text=True, timeout=60).stdout
+            try:
+                tsv = subprocess.run(["tesseract", str(f), "-", "--psm", psm, "-c",
+                                      "tessedit_char_whitelist=0123456789", "tsv"],
+                                     capture_output=True, text=True, timeout=120).stdout
+            except subprocess.TimeoutExpired:
+                continue
             for line in tsv.splitlines()[1:]:
                 c = line.split("\t")
                 if len(c) >= 12 and re.fullmatch(r"\d{1,4}", c[11].strip()) and float(c[10]) > best[1]:

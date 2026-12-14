@@ -93,9 +93,12 @@ def _ocr_digits(crop):
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "c.png"
         crop.save(f)
-        out = subprocess.run(["tesseract", str(f), "-", "--psm", "11", "-c",
-                              "tessedit_char_whitelist=0123456789", "tsv"],
-                             capture_output=True, text=True, timeout=60).stdout
+        try:
+            out = subprocess.run(["tesseract", str(f), "-", "--psm", "11", "-c",
+                                  "tessedit_char_whitelist=0123456789", "tsv"],
+                                 capture_output=True, text=True, timeout=120).stdout
+        except subprocess.TimeoutExpired:
+            return
     for line in out.splitlines()[1:]:
         f = line.split("\t")
         if len(f) >= 12 and re.fullmatch(r"\d{1,4}", f[11].strip()):
