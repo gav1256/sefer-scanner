@@ -156,6 +156,13 @@ def test_swapped_pairs():
     c = lambda n: [(n, 2.5)] if n else []
     assert R.swapped_pairs([c(1), c(3), c(2), c(4), c(6), c(5)]) == [1, 4]
     assert R.swapped_pairs([c(1), c(2), c(3), c(None)]) == []
+    # one misread number (125 for 135, a stray 925) does not turn good pages round
+    assert R.swapped_pairs([c(n) for n in [133, 134, 125, 136, 137, 925, 139, 140]]) == []
+    assert R.swapped_pairs([c(n) for n in [159, 160, 1, 162, 163, 444, 165]]) == []
+    # small figures at the foot of the text (4, 5, 8, 10) do not either
+    assert R.swapped_pairs([c(n) for n in [37, 38, 4, 5, None, 8, 43, 10, 45, 46, 47]]) == []
+    # a real swapped pair beside a misread is still turned
+    assert R.swapped_pairs([c(n) for n in [10, 11, 13, 12, 14, 95, 16, 17]]) == [2]
     # a whole book saved that way: pairs whose numbers were not read turn too
     nums = [2, 1, 4, 3, 6, 5, 8, 7, None, None, 12, 11, 14, 13, 16, 15, 18, 17]
     assert R.swapped_pairs([c(n) for n in nums]) == list(range(0, 18, 2))
@@ -202,7 +209,9 @@ def test_typed_page_number_wins(tmp_path):
         (tmp_path / "layout" / f"p{i:03d}.json").write_text(json.dumps(lay))
     rep = R.check(tmp_path, write=False)
     third = rep["page_numbers"][2]
-    assert third["printed"] == "p. 12" and third["assumed"]
+    # between p. 11 and p. 13 it can only be p. 12: counted, nothing to check
+    assert third["printed"] == "p. 12" and third["counted"] and not third["assumed"]
+    assert not any(e["action"] == "assumed" for e in rep["rescan"])
     (tmp_path / "page_numbers.json").write_text(json.dumps({"p003": 12}))
     rep = R.check(tmp_path, write=False)
     third = rep["page_numbers"][2]
@@ -237,3 +246,26 @@ def test_sure_unknown_words_are_not_unclear():
                 "lines": [{"bbox": [0, 0, 900, 40], "text": text, "conf": conf, "height": 40}]}
     assert R.unclear_segments([seg(94)], True, lex) == []
     assert len(R.unclear_segments([seg(75)], True, lex)) == 1
+
+
+def test_page_number_past_the_last_reading_is_assumed(tmp_path):
+    """A number counted on past the last page that was read is only a guess
+    (an index, a blank page may lie between): the person is asked to check it.
+    One counted between two readings is not."""
+    import json
+    (tmp_path / "layout").mkdir()
+    for i, n in enumerate([10, None, 12, 13, None], 1):
+        lines = [{"bbox": [100, 200 + 40 * k, 900, 230 + 40 * k], "text": f"word{k} other text here", "conf": 90,
+                  "height": 30} for k in range(6)]
+        if n:
+            lines.append({"bbox": [480, 1650, 540, 1690], "text": str(n), "conf": 90, "height": 40})
+        lay = {"size": [1000, 1700], "image": f"p{i:03d}.png", "segments": [
+            {"id": "s1", "kind": "text", "bbox": [100, 200, 900, 1690], "lines": lines,
+             "text": " ".join(l["text"] for l in lines)}]}
+        (tmp_path / "layout" / f"p{i:03d}.json").write_text(json.dumps(lay))
+    rep = R.check(tmp_path, write=False)
+    pn = rep["page_numbers"]
+    assert pn[1]["printed"] == "p. 11" and pn[1]["counted"] and not pn[1]["assumed"]
+    assert pn[4]["printed"] == "p. 14" and pn[4]["assumed"] and not pn[4]["counted"]
+    asked = [e for e in rep["rescan"] if e["action"] == "assumed"]
+    assert len(asked) == 1 and [r["key"] for r in asked[0]["pages"]] == ["p005"]

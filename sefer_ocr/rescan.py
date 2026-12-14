@@ -186,6 +186,20 @@ def number_of_slots(n_slots: int, chain: list, step: float) -> list[float | None
     return out
 
 
+def counted_slots(chain: list, step: float) -> set[int]:
+    """Slots without a reading of their own whose number is certain all the
+    same: they lie between two readings and the count of pages between
+    agrees with the numbers (p. 202 ... p. 204 with one page between is
+    p. 203: a section title printed without its number, a number cut off
+    at the edge of the photo). Pages before the first or after the last
+    reading are only extrapolated, so they are not in this set."""
+    out: set[int] = set()
+    for (s1, n1), (s2, n2) in zip(chain, chain[1:]):
+        if s2 - s1 > 1 and abs((n2 - n1) - (s2 - s1) * step) <= (0.5 if step < 1 else 0):
+            out.update(range(s1 + 1, s2))
+    return out
+
+
 def page_label(n: float | None, step: float, hebrew: bool) -> str:
     if n is None:
         return ""
@@ -529,6 +543,28 @@ def turned(gray: np.ndarray, page_box: list[int], hebrew: bool) -> int:
     return best if best and score[best] >= max(8, 3 * score[0]) else 0
 
 
+_LEADER = re.compile(r"(\.\s*){4,}|…{2,}")
+
+
+def _title_page(st: dict) -> bool:
+    """A page of a few short lines: a section title, a dedication."""
+    return 0 < st.get("text_lines", 0) <= 10 and st.get("chars", 0) < 400
+
+
+def contents_page(segs: list[dict]) -> bool:
+    """A table of contents (or an index): most lines are entries, with a
+    row of dots to a page number. OCR reads such lines less surely (the
+    dots, the numbers, the short headings between), however clear the
+    photo, so low confidence there is no reason to take it again."""
+    lines = [(sg, ln) for sg in segs for ln in sg.get("lines", []) if (ln.get("text") or "").strip()
+             and sg.get("role") not in ("head", "foot", "pageno")]
+    if len(lines) < 6:
+        return False
+    entries = sum(1 for sg, ln in lines if sg.get("role") == "index" or ln.get("page_ref") is not None
+                  or _LEADER.search(ln["text"]))
+    return entries >= 0.3 * len(lines)
+
+
 def _issues(st: dict, book: dict) -> list[dict]:
     """Problems of one page against the book's medians. Each issue:
     {"kind", "level": "rescan" | "check", "text"}."""
@@ -553,6 +589,12 @@ def _issues(st: dict, book: dict) -> list[dict]:
     known, bk = st.get("known"), book.get("known")
     reads_well = conf is not None and bc is not None and conf >= bc - 6 and \
         (known is None or bk is None or known >= bk - 0.08)
+    # small footnote type reads with less confidence, but when nearly as
+    # many of its words are real words as on the rest of the book, the
+    # photo was sharp enough (a new one would not read better)
+    words_fine = known is not None and bk is not None and known >= bk - 0.04 and \
+        conf is not None and bc is not None and conf >= bc - 15
+    reads_well = reads_well or words_fine
     if sharp is not None and bs and not reads_well:
         if sharp < 0.4 * bs:
             add("blur", "rescan", "blurred (out of focus or moved)")
@@ -577,11 +619,16 @@ def _issues(st: dict, book: dict) -> list[dict]:
     # a cover, a picture or a diagram: little real text, and what OCR "read"
     # in the picture is junk. Not a reason to retake a sharp photo.
     picture = st.get("text_lines", 0) < 5 and not blurred
-    if conf is not None and bc is not None and not picture:
+    if conf is not None and bc is not None and not picture and st.get("contents") and not blurred:
+        if conf < bc - 12 and conf < 75:
+            add("contents", "check", f"a contents page: OCR is unsure of part of it (confidence {conf:.0f}); "
+                                     "the photo is clear, so a new one will not help")
+    elif conf is not None and bc is not None and not picture:
         if conf < bc - 20 and conf < 70:
             add("confidence", "rescan", f"OCR is unsure of much of the text (confidence {conf:.0f} vs {bc:.0f} "
                                        "on most pages)")
-        elif (conf < bc - 12 and conf < 75) or st.get("low_share", 0) > max(0.3, book.get("low_share", 0) + 0.2):
+        elif ((conf < bc - 12 and conf < 75) or st.get("low_share", 0) > max(0.3, book.get("low_share", 0) + 0.2)) \
+                and not (known is not None and bk is not None and known >= bk - 0.01):
             add("confidence", "check", f"OCR is unsure of part of the text (confidence {conf:.0f})")
     if st.get("bad_where") and not any(i["kind"] in ("glare", "faint", "cut") for i in out):
         for i in out:
@@ -771,11 +818,51 @@ def swapped_pairs(slots: list[list[tuple[int, float]]], min_score: float = 2.0) 
     between them (pages whose number was not read) are turned too."""
     sw = _swaps(slots, min_score, -0.1)
     best = [c[0][0] if c and c[0][1] >= min_score else None for c in slots]
+    # a turn is kept only where it puts more pages in step with the pages
+    # around them than it takes out: small figures read on contents pages or
+    # at the foot of the text (4, 5, 8, 10) run upwards too, and one misread
+    # number beside good ones is no reason to turn them
+    # (each turn judged with the other turns made)
+    sw = _supported(best, sw)
     in_order = sum(1 for j in range(len(best) - 1)
                    if best[j] is not None and best[j + 1] is not None and best[j + 1] == best[j] + 1)
     if len(sw) >= 6 and in_order <= 0.2 * len(sw):
         sw = _swaps(slots, min_score, 0.05)
     return sw
+
+
+def _supported(best: list, sw: list[int]) -> list[int]:
+    """The turns in sw that put more pages in step than they take out,
+    each judged with the other kept turns made (until none is dropped)."""
+    keep = list(sw)
+    while True:
+        arr = list(best)
+        for i in keep:
+            arr[i], arr[i + 1] = arr[i + 1], arr[i]
+        drop = None
+        for i in keep:
+            undone = list(arr)
+            undone[i], undone[i + 1] = undone[i + 1], undone[i]
+            if _in_step(arr, i) <= _in_step(undone, i):
+                drop = i
+                break
+        if drop is None:
+            return keep
+        keep.remove(drop)
+
+
+def _in_step(vals_all: list, i: int, reach: int = 4) -> int:
+    """Pairs of pages, one of them slot i or i + 1, whose numbers read
+    differ by as many as the pages between them."""
+    lo, hi = max(0, i - reach), min(len(vals_all), i + 2 + reach)
+    vals = vals_all[lo:hi]
+    n = 0
+    for a in range(len(vals)):
+        for b in range(a + 1, len(vals)):
+            if vals[a] is not None and vals[b] is not None and vals[b] - vals[a] == b - a \
+                    and (a in (i - lo, i + 1 - lo) or b in (i - lo, i + 1 - lo)):
+                n += 1
+    return n
 
 
 def _swaps(slots: list[list[tuple[int, float]]], min_score: float, prior: float) -> list[int]:
@@ -787,18 +874,23 @@ def _swaps(slots: list[list[tuple[int, float]]], min_score: float, prior: float)
     best = [c[0][0] if c and c[0][1] >= min_score else None for c in slots]
     n = len(best)
 
-    def step(last, v, pos):
-        # last: (number, position) of the last page with a number read
+    def steps(last, v, pos):
+        # last: (number, position) of the last page with a number read.
+        # Each way to take the reading v: (score, new last)
         if v is None:
-            return 0.0, last
+            return [(0.0, last)]
         if last is None:
-            return 0.0, (v, pos)
+            return [(0.0, (v, pos))]
         p, at = last
         if v - p == pos - at:
-            return 1.0, (v, pos)       # as many pages between as numbers
+            return [(1.0, (v, pos))]       # as many pages between as numbers
+        # a reading out of the sequence may be a misread figure (125 for
+        # 135, a stray 925): it can be passed over at a small cost, so that
+        # one bad reading does not turn its good neighbours round
+        skip = (-0.6, last)
         if p < v <= p + 8:
-            return 0.5, (v, pos)
-        return (-2.0 if v < p else -0.3), (v, pos)
+            return [(0.5, (v, pos)), skip]
+        return [((-2.0 if v < p else -0.3), (v, pos)), skip]
 
     memo: list[dict | None] = [None] * (n + 2)
     memo[0] = {None: (0.0, ())}
@@ -809,18 +901,18 @@ def _swaps(slots: list[list[tuple[int, float]]], min_score: float, prior: float)
         if len(cur) > 6:
             cur = dict(sorted(cur.items(), key=lambda kv: -kv[1][0])[:6])
         for last, (sc, sw) in cur.items():
-            d, l = step(last, best[i], i)
             nxt = memo[i + 1] or {}
-            if l not in nxt or nxt[l][0] < sc + d:
-                nxt[l] = (sc + d, sw)
+            for d, l in steps(last, best[i], i):
+                if l not in nxt or nxt[l][0] < sc + d:
+                    nxt[l] = (sc + d, sw)
             memo[i + 1] = nxt
             if i + 1 < n and (prior > 0 or best[i] is not None or best[i + 1] is not None):
-                d1, l1 = step(last, best[i + 1], i)
-                d2, l2 = step(l1, best[i], i + 1)
-                tot = sc + d1 + d2 + prior    # a turn needs evidence, unless the book says so
                 nxt = memo[i + 2] or {}
-                if l2 not in nxt or nxt[l2][0] < tot:
-                    nxt[l2] = (tot, sw + (i,))
+                for d1, l1 in steps(last, best[i + 1], i):
+                    for d2, l2 in steps(l1, best[i], i + 1):
+                        tot = sc + d1 + d2 + prior    # a turn needs evidence, unless the book says so
+                        if l2 not in nxt or nxt[l2][0] < tot:
+                            nxt[l2] = (tot, sw + (i,))
                 memo[i + 2] = nxt
     return list(max(memo[n].values(), key=lambda t: t[0])[1]) if memo[n] else []
 
@@ -915,6 +1007,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         for pi, (a, b) in enumerate(parts):
             box = [a, 0, b, H]
             st = page_stats(gray, per[pi], box, hebrew, lex, hf[pi]) if gray is not None else {"lines": len(per[pi])}
+            st["contents"] = contents_page(segs_of[pi])
             side = ""
             if len(parts) == 2:
                 side = ("right" if pi == 0 else "left") if rtl else ("left" if pi == 0 else "right")
@@ -947,10 +1040,14 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     nums = number_of_slots(len(slots), chain, step)
     hebrew = any(s["hebrew"] for s in slots)
     read_at = {si for si, _ in chain}
+    counted = counted_slots(chain, step)
     for si, (s, n) in enumerate(zip(slots, nums)):
         s["printed"] = page_label(n, step, hebrew)
-        # a number not read on the page but counted from its neighbours
-        s["assumed"] = bool(s["printed"]) and si not in read_at
+        # a number not read on the page: counted for certain between two
+        # pages that were read ("counted"), or only guessed past the first or
+        # last reading ("assumed", for the person to check)
+        s["counted"] = bool(s["printed"]) and si in counted
+        s["assumed"] = bool(s["printed"]) and si not in read_at and si not in counted
         s["typed"] = bool(s["cands"]) and s["cands"][0][1] >= 9.0
     if debug:  # measures of every page, for tuning
         for s in slots:
@@ -1006,8 +1103,15 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     for p in seq:
         if p["type"] == "missing":
             a, b = slots[p["after"]], slots[p["before"]]
-            problems.append({"type": "missing", "numbers": p["numbers"], "count": p["count"], "exact": p["exact"],
-                             "after": _ref(a), "before": _ref(b), "folio": step < 1})
+            q = {"type": "missing", "numbers": p["numbers"], "count": p["count"], "exact": p["exact"],
+                 "after": _ref(a), "before": _ref(b), "folio": step < 1}
+            # one page short beside a section title page printed without a
+            # number: most likely the title's blank back, left out on purpose
+            title = next((slots[k] for k in range(p["after"], p["before"] + 1)
+                          if _title_page(slots[k]["stats"]) and not slots[k]["cands"]), None)
+            if p["count"] == 1 and step == 1.0 and title is not None:
+                q["blank"] = _ref(title)
+            problems.append(q)
         else:
             s = slots[p["slot"]]
             q = {"type": p["type"], "where": _ref(s), "number": p.get("number")}
@@ -1092,6 +1196,9 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
         ws = _hebrew_words(text) if hebrew and lex else []
         if bad and len(ws) >= 3 and sum(1 for w in ws if w in lex) >= 0.75 * len(ws):
             bad = False     # unsure, but the words it read are real words
+        elif bad and len(ws) == 2 and all(w in lex for w in ws) and \
+                not re.search(r"[^\s\w\"'׳״()\[\].,:;\-–]", text):
+            bad = False     # a short title (פרשת תרומה תשס"ז): both words real, nothing stray
         if not bad and ws and _seg_conf(sg) < SURE_CONF:
             # words not in the list, read with high confidence, are words the
             # list lacks (Yiddish, names, modern Hebrew), not misreads
@@ -1118,7 +1225,7 @@ def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
 def _ref(s: dict) -> dict:
     return {"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
             "side": s["side"], "printed": s["printed"], "assumed": s.get("assumed", False),
-            "typed": s.get("typed", False)}
+            "counted": s.get("counted", False), "typed": s.get("typed", False)}
 
 
 def describe(ref: dict, with_side: bool = True) -> str:
@@ -1168,6 +1275,13 @@ def rescan_list(report: dict) -> list[dict]:
             what = _numbers(p["numbers"], p.get("folio")) or f"{p['count']} page{'s' if p['count'] > 1 else ''}"
             if not p["exact"] and p["numbers"]:
                 what = f"{p['count']} of {what}"
+            if p.get("blank"):
+                out.append({"action": "add", "after": p["after"], "before": p["before"], "blank": p["blank"],
+                            "text": f"Missing {what}: most likely the blank back of the section title page "
+                                    f"({describe(p['blank'], False)}). Only if it has print on it, photograph "
+                                    f"it and add it between {describe(p['after'], False)} and "
+                                    f"{describe(p['before'], False)}."})
+                continue
             out.append({"action": "add", "after": p["after"], "before": p["before"],
                         "text": f"Missing {what}: photograph and add {'them' if p['count'] > 1 else 'it'} between "
                                 f"{describe(p['after'], False)} and {describe(p['before'], False)}."})
@@ -1203,7 +1317,8 @@ def rescan_list(report: dict) -> list[dict]:
                             f"Unclear spot on {describe(u['where'])}: OCR read “{_short(u['ocr'])}”. Send a "
                             "clear close-up photo of it, or type the text."})
     order = {"order": 0, "add": 1, "retake": 2, "move": 3, "remove": 4, "unclear": 5, "check": 6, "assumed": 7}
-    out.sort(key=lambda e: order[e["action"]])
+    # a page that is most likely blank comes after the photos to check
+    out.sort(key=lambda e: 6.5 if e.get("blank") else order[e["action"]])
     return out
 
 

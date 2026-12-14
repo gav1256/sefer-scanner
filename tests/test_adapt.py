@@ -134,3 +134,49 @@ def test_fix_square_rare_listed_word_is_a_misread(tmp_path, monkeypatch):
     out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"][0]["text"].split()
     # נכד (grandson) stays: נכר is not SQUARE_RARE_RATIO times more common
     assert out == ["אמר", "דבר", "ואמר", "נאמר", "איתו", "נכד"]
+
+
+def test_display_word_uses_the_book_and_the_list():
+    lex = {"ברכות": 900, "מבואר": 400, "המוכן": 47, "השמחה": 161, "השחתה": 85}
+    book = {"שמחה": 300, "השמחה": 80}
+    assert adapt.display_word("כרכות", lex, book) == "ברכות"      # כ for ב
+    assert adapt.display_word("מכואר", lex, book) == "מבואר"
+    assert adapt.display_word("שמהה", lex, book) == "שמחה"        # ה for ח: the book's own word
+    assert adapt.display_word("השמתה", lex, book) == "השמחה"      # the book decides between two
+    assert adapt.display_word("השמתה", lex, {}) == "השמתה"        # without it, no clear winner
+    assert adapt.display_word("המוכן", lex, book) == "המוכן"      # a listed word stays
+    assert adapt.display_word("לבס", lex, book) == "לבס"          # too short to judge
+    assert adapt.display_word("קקקק", lex, book) == "קקקק"
+
+
+def test_strip_flourish():
+    assert adapt._strip_flourish("ה התוכן אש") == "התוכן"
+    assert adapt._strip_flourish("6 ההכנה לשמחת הנישואין 4") == "ההכנה לשמחת הנישואין"
+    assert adapt._strip_flourish("פרק א") == "פרק א"
+    assert adapt._strip_flourish("א. עניני שמחה") == "א. עניני שמחה"
+    assert adapt._strip_flourish('ב שער ה"ב') == 'ב שער ה"ב'
+
+
+def test_fix_display_only_in_display_lines(tmp_path, monkeypatch):
+    """Headings, titles, contents entries and tall lines are fixed; body
+    text, abbreviations and text someone typed are not."""
+    import json
+    lex = {"ברכות": 900, "הבדלה": 300, "שמחה": 50}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    body = [{"text": "שמחה שמחה גדולה", "conf": 95, "body": 20, "bbox": [0, 0, 1, 1]}] * 3
+    segs = [{"id": "s1", "role": "", "lines": body + [{"text": "כרכות", "conf": 60, "body": 20}], "text": ""},
+            {"id": "s2", "role": "heading", "lines": [{"text": "ה כרכות הכדלה אש", "conf": 50, "body": 30}],
+             "text": ""},
+            {"id": "s3", "role": "", "lines": [{"text": "שמהה רבה", "conf": 50, "body": 34}], "text": ""},
+            {"id": "s4", "role": "title", "lines": [{"text": 'כרכות הרכש"ע', "conf": 50, "body": 30}], "text": ""},
+            {"id": "s5", "role": "heading", "fixed_by": "typed", "lines": [{"text": "כרכות", "body": 30}],
+             "text": "כרכות"}]
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "body_size": 20, "segments": segs}, ensure_ascii=False))
+    adapt.fix_display([lp])
+    out = {s["id"]: s for s in json.loads(lp.read_text(encoding="utf-8"))["segments"]}
+    assert out["s1"]["lines"][-1]["text"] == "כרכות"          # body type: left to the other fixers
+    assert out["s2"]["text"] == "ברכות הבדלה"
+    assert out["s3"]["text"] == "שמחה רבה"                   # a tall line is display type
+    assert out["s4"]["text"] == 'ברכות הרכש"ע'               # the abbreviation is left alone
+    assert out["s5"]["text"] == "כרכות"
