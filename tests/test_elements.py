@@ -114,3 +114,85 @@ def test_set_initial(tmp_path):
     assert out["segments"][0]["text"] == "רוב השיחות"
     assert out["elements"][0]["read_by"] == "ai" and "guessed" not in out["elements"][0]
     assert E.initials(tmp_path, write=False)[0]["letter"] == "ר"
+
+
+def _head_page():
+    gray = np.full((600, 1200), 255, np.uint8)
+    ink = np.zeros((600, 1200), np.uint8)
+    body = [{"id": "s1", "role": "", "bbox": [100, 150, 1100, 500],
+             "lines": [{"bbox": [100, 150 + 40 * i, 1100, 180 + 40 * i], "text": "שורה של טקסט רגיל",
+                        "conf": 95, "height": 30, "body": 18} for i in range(8)]}]
+    return E.Page(gray, ink, body), body
+
+
+def test_running_head_read_badly_gives_up_its_page_number():
+    """A head read as one unsure line ("ז8סדר ..."): its pieces, set far
+    apart, are read again on their own, and the digits at its end become
+    the page number (Midrash Rabbah p.90)."""
+    pg, body = _head_page()
+    wb = [[1050, 40, 1090, 70], [800, 40, 860, 70], [740, 40, 790, 70], [300, 40, 400, 70], [240, 40, 290, 70]]
+    head = {"id": "s2", "role": "head", "bbox": [240, 40, 1090, 70],
+            "lines": [{"bbox": [240, 40, 1090, 70], "text": "ז8סדר לך פרשה לט", "conf": 46, "height": 30,
+                       "body": 18, "_wb": wb}]}
+    lay = {"segments": body + [head], "direction": "rtl"}
+
+    def read(boxes, what):
+        names = {1050: "48", 740: "סדר לך", 240: "פרשה לט"}
+        if what == "number":
+            return ["48" if b[0] == 1050 else "x" for b in boxes]
+        return [names.get(b[0], "") for b in boxes]
+
+    new = []
+    E._split_heads(lay, pg, new, read)
+    assert head["text"] == "סדר לך"
+    assert [(n["role"], n["text"]) for n in new] == [("pageno", "48"), ("head", "פרשה לט")]
+
+
+def test_hebrew_numeral_beside_digits_is_read_as_the_same_leaf():
+    """"95 מח": the Hebrew numeral beside the digits counts the leaf (95 is
+    on leaf 48); a reading of ח as ת is put right by it."""
+    def read(boxes, what):
+        return ["מ"] if what == "letters" else ["מת"]
+    assert E._numeral_beside("מ", [0, 0, 40, 30], 95, read) == "מח"
+    assert E._numeral_beside("מח", [0, 0, 40, 30], 95, read) == "מח"
+    assert E._numeral_beside("מד", [0, 0, 40, 30], 95, lambda b, w: ["מד"]) == "מח"
+    assert E._numeral_beside("ל", [0, 0, 40, 30], 95, lambda b, w: ["ל"]) == "ל"
+
+
+def test_a_word_read_as_digits_at_a_heads_end_is_no_page_number():
+    """רשי at the end of a Mikraot Gedolot head: the Latin reader makes
+    "34" of it, but the digits-only reading and the line's own disagree."""
+    pg, body = _head_page()
+    wb = [[1050, 40, 1090, 70], [700, 40, 860, 70], [240, 40, 300, 70]]
+    head = {"id": "s2", "role": "head", "bbox": [240, 40, 1090, 70],
+            "lines": [{"bbox": [240, 40, 1090, 70], "text": "x בראשית y", "conf": 30, "height": 30,
+                       "body": 18, "_wb": wb}]}
+    lay = {"segments": body + [head], "direction": "rtl"}
+
+    def read(boxes, what):
+        if what == "number":
+            return ["226" if b[0] == 1050 else "34" if b[0] == 240 else "x" for b in boxes]
+        if what == "digits":
+            return ["226" if b[0] == 1050 else "9" for b in boxes]
+        return [{1050: "226", 700: "בראשית", 240: "1"}.get(b[0], "") for b in boxes]
+
+    new = []
+    E._split_heads(lay, pg, new, read)
+    assert [(n["role"], n["text"]) for n in new if n["role"] == "pageno"] == [("pageno", "226")]
+
+
+def test_a_siman_letter_inside_the_head_row_is_no_page_number():
+    """"לבוש הלכות ק"ש" over a Levush page: the lone ק, set apart in the
+    middle of the head row, is part of the head, not its page number."""
+    pg, body = _head_page()
+    pg.W = 4000
+    wb = [[2000, 40, 2100, 70], [1500, 40, 1700, 70], [1170, 40, 1230, 70]]
+    head = {"id": "s2", "role": "head", "bbox": [1170, 40, 2100, 70],
+            "lines": [{"bbox": [1170, 40, 2100, 70], "text": "לבוש הלכות ק", "conf": 85, "height": 30,
+                       "body": 18, "_wb": wb}]}
+    other = {"id": "s3", "role": "head", "bbox": [660, 40, 920, 70],
+             "lines": [{"bbox": [660, 40, 920, 70], "text": "התכלת", "conf": 85, "height": 30, "body": 18}]}
+    lay = {"segments": body + [head, other], "direction": "rtl"}
+    new = []
+    E._split_heads(lay, pg, new, lambda boxes, what: ["ק" if b[0] == 1170 else "" for b in boxes])
+    assert not [n for n in new if n["role"] == "pageno"]

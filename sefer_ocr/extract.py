@@ -586,6 +586,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
     elements.analyse(lay, np.array(preprocess.normalize(im).convert("L")), np.array(im.convert("L")),
                      page_ink, lambda boxes, what: read_number(im, boxes, heb_lang) if what == "number"
+                     else read_small(im, boxes, "eng", height=0, digits=True) if what == "digits"
                      else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
                      read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
     segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
@@ -628,7 +629,8 @@ def read_number(im: Image.Image, boxes: list[list[int]], heb: str | None) -> lis
     return out
 
 
-def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48) -> list[str]:
+def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48,
+               digits: bool = False) -> list[str]:
     """Read small boxes (note markers) one by one, each enlarged to about
     `height` px on a white margin, as one line."""
     out = []
@@ -639,13 +641,15 @@ def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int =
             x0, y0, x1, y1 = b
             pad = max(2, (y1 - y0) // 4)
             c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
-            k = height / max(1, c.height)
+            k = (height or max(40, y1 - y0)) / max(1, c.height)
             c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
-            canvas = Image.new("L", (c.width + 2 * height, c.height + height), 255)
-            canvas.paste(c, (height, height // 2))
+            m = height or 40
+            canvas = Image.new("L", (c.width + 2 * m, c.height + m), 255)
+            canvas.paste(c, (m, m // 2))
             canvas.save(p)
             try:
-                r = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "7"), capture_output=True,
+                args = ["-c", "tessedit_char_whitelist=0123456789"] if digits else []
+                r = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
                                    text=True, timeout=60, encoding="utf-8", errors="replace").stdout
             except subprocess.TimeoutExpired:
                 r = ""
