@@ -917,6 +917,18 @@ def _known_words(text: str) -> bool:
     return bool(lex) and all(t in lex for t in toks)
 
 
+def _outermost(lay: dict, pg: Page, s: dict, gb) -> bool:
+    """Does box gb (a piece of head s) stand at the page's outer edge, in
+    its outer quarter, with nothing of the head row further out?"""
+    if not (gb[2] < 0.25 * pg.W or gb[0] > 0.75 * pg.W):
+        return False
+    left_end = gb[2] < 0.5 * pg.W
+    return not any(o is not s and o.get("role") in ("head", "pageno") and
+                   _ov(o["bbox"][1], o["bbox"][3], gb[1], gb[3]) > 0 and
+                   (o["bbox"][2] <= gb[0] if left_end else o["bbox"][0] >= gb[2])
+                   for o in lay["segments"])
+
+
 def _numeral_ok(num: str, box, lh: float) -> bool:
     """A Hebrew-letter page number no wider than its letters (an ornament
     scroll or a word read as letters is wider)."""
@@ -1015,14 +1027,7 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
                     if re.sub(r"[^א-ת]", "", texts[gi]) != "".join(v for v in (vals[::-1] if rtl else vals)):
                         if len(vals) != 1 or re.sub(r"[^א-ת]", "", texts[gi]) != vals[0]:
                             continue
-                    gb = boxes[gi]
-                    if not (gb[2] < 0.25 * pg.W or gb[0] > 0.75 * pg.W):
-                        continue
-                    left_end = gb[2] < 0.5 * pg.W
-                    if any(o is not s and o.get("role") in ("head", "pageno") and
-                           _ov(o["bbox"][1], o["bbox"][3], gb[1], gb[3]) > 0 and
-                           (o["bbox"][2] <= gb[0] if left_end else o["bbox"][0] >= gb[2])
-                           for o in lay["segments"]):
+                    if not _outermost(lay, pg, s, boxes[gi]):
                         continue
                 if any(v.isdigit() for v in vals):
                     # digits read three ways (the number reader, the line's
@@ -1073,8 +1078,11 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
                 pieces = [(texts[gi], boxes[gi])]
                 # (a piece read again that only reads as a number is not
                 # trusted: the number test above did not pass it)
-                role = "pageno" if sure and _page_number(texts[gi]) and \
-                    _numeral_ok(_page_number(texts[gi]), boxes[gi], pg.lh) else "head"
+                num = _page_number(texts[gi]) if sure else None
+                if num and not num.isdigit() and not re.search(r"[\"'׳״]", texts[gi]) and \
+                        not _outermost(lay, pg, s, boxes[gi]):
+                    num = None   # a chapter or siman letter inside the head row
+                role = "pageno" if num and _numeral_ok(num, boxes[gi], pg.lh) else "head"
             else:
                 role = "pageno"
             for t, mb in pieces:
