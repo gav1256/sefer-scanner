@@ -31,6 +31,7 @@ from . import rashi
 from . import marks
 from . import elements
 from . import adapt as _adapt
+from . import known
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
 # take 20 min instead of 10 s); one thread per process is the documented fix
@@ -624,9 +625,22 @@ def read_number(im: Image.Image, boxes: list[list[int]], heb: str | None) -> lis
     he = read_small(im, boxes, heb, height=40) if heb else [""] * len(boxes)
     out = []
     for a, b in zip(lat, he):
+        a = _digit_looks(a)
         a2 = re.sub(r"[^0-9]", "", a)
         out.append(a2 if a2 and len(a2) >= len(re.sub(r"\W", "", a)) - 1 else (b or a))
     return out
+
+
+# letters the Latin reader gives for the digits of an old-style or worn page
+# number ("i28" for 128: a 1 with a long serif)
+_DIGIT_LOOKS = str.maketrans({"i": "1", "l": "1", "I": "1", "|": "1", "!": "1", "O": "0", "o": "0"})
+
+
+def _digit_looks(t: str) -> str:
+    """A word read with digits and digit look-alikes, as digits ("i28" ->
+    "128"); a word without a digit is left as read."""
+    return " ".join(w.translate(_DIGIT_LOOKS) if re.search(r"\d", w) and re.fullmatch(r"[0-9ilI|!Oo]+", w) else w
+                    for w in t.split())
 
 
 def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48,
@@ -725,7 +739,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
-            english_ocr: str = "tesseract", adapt: str = "auto") -> list[Path]:
+            english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto") -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
@@ -735,7 +749,9 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     needs an API key in the environment, sends page images to Google).
     adapt: 'auto' (default) tunes the Rashi-script reader to the book's
     typeface when many words it reads are not in the word list, and reads
-    the book again (adapt.py); 'on' always; 'off' never."""
+    the book again (adapt.py); 'on' always; 'off' never. known_text:
+    'auto' (default) corrects lines that read as Tanakh or Targum Onkelos
+    from the known text (known.py); 'off' leaves them as read."""
     global TESSDATA
     TESSDATA = tessdata
     gkey = None
@@ -787,6 +803,8 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
         _adapt.fix_square(out)
         _adapt.fix_split_chet(out)
         _adapt.fix_display(out)
+        if known_text != "off":
+            known.fix_layouts(out)
     if version == 3:
         links = write_links(work)
         print(f"{len(links)} paragraphs run on to the next page", flush=True)
