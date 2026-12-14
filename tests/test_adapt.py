@@ -94,3 +94,21 @@ def test_fix_split_chet_reads_two_zayins_as_chet(tmp_path, monkeypatch):
     lay["segments"][0]["lines"] = [{"text": t} for t in ("אזוי פוז", "זומ מוז")]
     lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
     assert adapt.fix_split_chet([lp]) == 0
+
+
+def test_fix_square_rare_listed_word_is_a_misread(tmp_path, monkeypatch):
+    """A word the list holds only once or twice (its own typo: נאמד) is
+    swapped for one far more common (נאמר); ו/י swaps of a listed word are
+    spelling, not misreads, and are left (איתו)."""
+    import json
+    lex = {"אמר": 500, "דבר": 400, "ואמר": 300, "נאמר": 6657, "נאמד": 2, "איתו": 3, "אותו": 15000,
+           "נכד": 4, "נכר": 300}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "אמד דבד ואמד נאמד איתו נכד", "bbox": [0, 0, 10, 10]}] * 4
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False),
+                  encoding="utf-8")
+    adapt.fix_square([lp])
+    out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"][0]["text"].split()
+    # נכד (grandson) stays: נכר is not SQUARE_RARE_RATIO times more common
+    assert out == ["אמר", "דבר", "ואמר", "נאמר", "איתו", "נכד"]

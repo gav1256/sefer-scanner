@@ -267,6 +267,8 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
 SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
 SQUARE_TWO_WAY_WORDS = 5000   # words read before a pair is trusted both ways ...
 SQUARE_TWO_WAY_RATE = 0.004   # ... each way fixing this share of the letter
+SQUARE_RARE = 5         # a word seen fewer times than this may still be a misread (נאמד: 2, נאמר: 6657)
+SQUARE_RARE_RATIO = 100  # ... when a swap makes one this many times more common
 # square letters that differ by a small stroke, which a worn face or a
 # blurred scan loses or adds; other pairs that "fix" words are chance
 # (a modern book's words the word list does not know)
@@ -320,7 +322,17 @@ def fix_square(layouts: list[Path]) -> int:
 
     def fix(m):
         w = m.group(0)
-        return w if lex.get(w, 0) >= lexicon.MIN_COUNT else fix_word(w, pairs, lex)
+        f0 = lex.get(w, 0)
+        if f0 < lexicon.MIN_COUNT:
+            return fix_word(w, pairs, lex)
+        if f0 < SQUARE_RARE:
+            # a word the list holds only once or twice may be its own typo
+            # (נאמד 2, נאמר 6657): swapped for one far more common, by a pair
+            # of shapes only (ו/י is spelling: איתו, הייתה are words)
+            best = max(((lex.get(s, 0), s) for i, c in enumerate(w) for b, _ in pairs.get(c, [])
+                        if c + b not in ("וי", "יו") for s in [_swap(w, i, b)]), default=(0, w))
+            return best[1] if best[0] >= SQUARE_RARE_RATIO * f0 else w
+        return w
 
     def token(m):
         t = m.group(0)

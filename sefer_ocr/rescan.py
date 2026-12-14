@@ -603,7 +603,10 @@ def _pdf_page(name: str) -> int | None:
 def _digit_groups(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, H: int) -> list:
     """Groups of 1-4 figure-sized blobs side by side, each drawn alone on
     white (so a frame, an oval or a lace border round a page number is
-    gone): (distance of the group from the band's centre, image)."""
+    gone): (distance of the group from the band's centre, images, cut,
+    number of blobs).
+    images: the whole group, then (2 blobs or more) without its first and
+    without its last blob."""
     band = gray[y0:y1, x0:x1]
     if band.size == 0:
         return []
@@ -629,39 +632,92 @@ def _digit_groups(gray: np.ndarray, y0: int, y1: int, x0: int, x1: int, H: int) 
                 used.add(m)
         if len(g) > 4:
             continue
+        # a curl of the border can sit against the figures (an ornament
+        # before "222"): the group is also read without its first or last blob
+        variants = [g] + ([g[1:], g[:-1]] if len(g) >= 2 else [])
+        imgs = []
+        for v in variants:
+            gx0, gx1 = min(c[0] for c in v), max(c[0] + c[2] for c in v)
+            gy0, gy1 = min(c[1] for c in v), max(c[1] + c[3] for c in v)
+            h = gy1 - gy0
+            pad = int(0.6 * h)
+            # the figures' own grey (thin strokes of a light print survive),
+            # everything else in their box made white
+            img = np.full((h + 2 * pad, gx1 - gx0 + 2 * pad), 255, np.uint8)
+            # (the figures' blobs grown by a pixel or two, so the thin
+            # strokes of a light print that the threshold left out are kept)
+            lb = lab[gy0:gy1, gx0:gx1]
+            sub = np.isin(lb, [c[4] for c in v])
+            grow = max(1, int(round(0.04 * h)))
+            sub = cv2.dilate(sub.astype(np.uint8), np.ones((2 * grow + 1, 2 * grow + 1), np.uint8)) > 0
+            sub &= (lb == 0) | np.isin(lb, [c[4] for c in v])
+            ink = band[gy0:gy1, gx0:gx1]
+            img[pad:pad + h, pad:pad + gx1 - gx0][sub] = ink[sub]
+            k = 48.0 / max(1, h)
+            img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
+            imgs.append(img)
         gx0, gx1 = min(c[0] for c in g), max(c[0] + c[2] for c in g)
         gy0, gy1 = min(c[1] for c in g), max(c[1] + c[3] for c in g)
-        h = gy1 - gy0
-        pad = int(0.6 * h)
-        img = np.full((h + 2 * pad, gx1 - gx0 + 2 * pad), 255, np.uint8)
-        sub = np.isin(lab[gy0:gy1, gx0:gx1], [c[4] for c in g])
-        img[pad:pad + h, pad:pad + gx1 - gx0][sub] = 0
-        k = 48.0 / max(1, h)
-        img = cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC)
         # figures that run into the edge of the photo are cut off: what is
         # read of them is a guess
         cut = gy1 >= band.shape[0] - 2 if y1 >= H else gy0 <= 1
-        out.append((abs((gx0 + gx1) / 2 - band.shape[1] / 2), img, cut))
-    return sorted(out, key=lambda t: t[0])[:3]
+        out.append((abs((gx0 + gx1) / 2 - band.shape[1] / 2), imgs, cut, len(g)))
+    return sorted(out, key=lambda t: t[0])[:6]
 
 
-def _read_digits(img: np.ndarray) -> tuple[str, float] | None:
+# letters the general reader gives for figures in a bold or worn face
+# (511 read as "Sit", 106 as "1O6")
+_DIGIT_LOOKALIKE = str.maketrans({"S": "5", "s": "5", "$": "5", "i": "1", "l": "1", "I": "1", "t": "1",
+                                  "|": "1", "!": "1", "]": "1", "[": "1", "j": "1", "O": "0", "o": "0",
+                                  "D": "0", "Q": "0", "B": "8", "Z": "2", "z": "2", "g": "9", "q": "9",
+                                  "G": "6", "b": "6", "A": "4", "T": "7"})
+
+
+def _tess_words(img: np.ndarray, psm: str, digits_only: bool) -> list[tuple[str, float]]:
     import os
     import subprocess
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "n.png")
         cv2.imwrite(p, img)
+        cmd = ["tesseract", p, "-", "-l", "eng", "--psm", psm]
+        if digits_only:
+            cmd += ["-c", "tessedit_char_whitelist=0123456789"]
         try:
-            out = subprocess.run(["tesseract", p, "-", "-l", "eng", "--psm", "7", "-c",
-                                  "tessedit_char_whitelist=0123456789", "tsv"], capture_output=True, text=True,
+            out = subprocess.run(cmd + ["tsv"], capture_output=True, text=True,
                                  timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
         except (OSError, subprocess.SubprocessError):
-            return None
-    toks = [f for f in (r.split("\t") for r in out.splitlines()[1:]) if len(f) >= 12 and f[0] == "5" and f[11].strip()]
-    if len(toks) != 1 or not toks[0][11].strip().isdigit():
+            return []
+    return [(f[11].strip(), float(f[10])) for f in (r.split("\t") for r in out.splitlines()[1:])
+            if len(f) >= 12 and f[0] == "5" and f[11].strip()]
+
+
+def _read_digits(img: np.ndarray) -> tuple[str, float] | None:
+    """A page number drawn alone (from _digit_groups): (figures, confidence).
+    The figures-only line reader is tried first; it often gives a right
+    reading a confidence of 0, or nothing at all for a bold face, so the
+    word reader and the general reader (its look-alike letters turned into
+    figures) read it too, and two readers that agree are trusted."""
+    first = _tess_words(img, "7", True)
+    if len(first) == 1 and first[0][0].isdigit() and first[0][1] >= 60:
+        return first[0]
+    reads: list[tuple[str, float]] = []
+    for toks in (first, _tess_words(img, "8", True), _tess_words(img, "7", False)):
+        if len(toks) != 1:
+            continue
+        t = toks[0][0].translate(_DIGIT_LOOKALIKE).strip(".,'\"-_")
+        if t.isdigit() and len(t) <= 4:
+            reads.append((t, toks[0][1]))
+    if not reads:
         return None
-    return toks[0][11].strip(), float(toks[0][10])
+    votes: dict[str, list[float]] = {}
+    for t, c in reads:
+        votes.setdefault(t, []).append(c)
+    t, cs = max(votes.items(), key=lambda kv: (len(kv[1]), max(kv[1])))
+    conf = max(cs)
+    if len(cs) >= 2:
+        conf = max(conf, 80.0)
+    return t, conf
 
 
 def printed_number(gray: np.ndarray, page_box: list[int]) -> list[tuple[int, float]]:
@@ -673,20 +729,37 @@ def printed_number(gray: np.ndarray, page_box: list[int]) -> list[tuple[int, flo
     W = x1 - x0
     out: dict[int, float] = {}
     for y0, y1, at in ((int(0.9 * H), H, "foot"), (0, int(0.1 * H), "head")):
-        for _, img, cut in _digit_groups(gray, y0, y1, x0 + int(0.25 * W), x0 + int(0.75 * W), H):
-            r = _read_digits(img)
+        for _, imgs, cut, blobs in _digit_groups(gray, y0, y1, x0 + int(0.25 * W), x0 + int(0.75 * W), H):
+            r = _read_digits(imgs[0])
+            weak = False
             if not r or r[1] < 60:
-                continue
+                # the group without a border curl at one end: kept when one
+                # figure fewer than the blobs is read
+                t = next((x for x in map(_read_digits, imgs[1:])
+                          if x and x[1] >= 40 and len(x[0]) == blobs - 1 >= 2), None)
+                if t is None and r and len(r[0]) == blobs >= 2:
+                    # read unsure, but one figure for each blob: a weak
+                    # candidate that the numbers around it can confirm
+                    weak = True
+                elif t is None:
+                    continue
+                else:
+                    r = t
             n = int(r[0])
             if not 0 < n <= 3000:
                 continue
             # one figure alone is often a bit of the border read as a digit
             sc = 1.5 + (0.5 if r[1] >= 85 else 0) if len(r[0]) >= 2 else 1.2
+            if weak:
+                sc = 0.8
             if cut:
-                sc = 1.0
+                sc = min(sc, 1.0)
             out[n] = max(out.get(n, 0), sc)
         if out:
             break
+    if any(n >= 10 for n in out):
+        # a lone figure beside a number read whole is a bit of the border
+        out = {n: sc for n, sc in out.items() if n >= 10}
     return sorted(out.items(), key=lambda kv: -kv[1])
 
 
@@ -791,6 +864,12 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         else:
             extra = printed_number(gray, box)
         fresh[ck] = {"stamp": stamp, "cands": [list(x) for x in extra]}
+        whole = [n for n, sc in extra if n >= 10 and sc >= 1.5]
+        if whole:
+            # the number read alone at the foot beats what the page's OCR made
+            # of the same corner: a lone figure (a curl of the border, a note
+            # marker) or the number with a bit of its oval ("1330" for 330)
+            c = [(n, sc) for n, sc in c if n >= 10 and not any(n != m and str(m) in str(n) for m in whole)]
         merged = dict(c)
         for n, sc in extra:
             # read alone, cleaned of its frame: the better reading of the two
@@ -994,6 +1073,9 @@ def _seg_conf(sg: dict) -> float:
     return sum(float(l.get("conf", 0)) * len(l["text"]) for l in ls) / w if w else 0.0
 
 
+SURE_CONF = 88.0    # a box read this surely is not unclear for its unknown words alone
+
+
 def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf: float = 62) -> list[dict]:
     """Text boxes OCR read badly: low confidence, or (Hebrew) mostly words
     not in the word list. Running heads, page numbers, junk read in
@@ -1008,9 +1090,11 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
             continue
         bad = _seg_conf(sg) < max_conf
         ws = _hebrew_words(text) if hebrew and lex else []
-        if bad and len(ws) >= 3 and sum(1 for w in ws if w in lex) >= 0.8 * len(ws):
+        if bad and len(ws) >= 3 and sum(1 for w in ws if w in lex) >= 0.75 * len(ws):
             bad = False     # unsure, but the words it read are real words
-        if not bad and ws:
+        if not bad and ws and _seg_conf(sg) < SURE_CONF:
+            # words not in the list, read with high confidence, are words the
+            # list lacks (Yiddish, names, modern Hebrew), not misreads
             bad = len(ws) >= 4 and sum(1 for w in ws if w not in lex) > 0.5 * len(ws)
         if bad:
             out.append(sg)
