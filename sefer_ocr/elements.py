@@ -975,7 +975,8 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
         if len(groups) < 2:
             continue
         boxes = [_union([wb[i] for i in g]) for g in groups]
-        if len(wb) == len(toks) and ln.get("conf", 0) >= 60:
+        sure = len(wb) == len(toks) and ln.get("conf", 0) >= 60
+        if sure:
             texts = [" ".join(toks[i] for i in sorted(g, key=lambda i: -wb[i][0] if rtl else wb[i][0]))
                      for g in groups]
         elif read is not None:
@@ -1070,7 +1071,10 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
                 if not texts[gi]:
                     continue
                 pieces = [(texts[gi], boxes[gi])]
-                role = "pageno" if _page_number(texts[gi]) and _numeral_ok(_page_number(texts[gi]), boxes[gi], pg.lh) else "head"
+                # (a piece read again that only reads as a number is not
+                # trusted: the number test above did not pass it)
+                role = "pageno" if sure and _page_number(texts[gi]) and \
+                    _numeral_ok(_page_number(texts[gi]), boxes[gi], pg.lh) else "head"
             else:
                 role = "pageno"
             for t, mb in pieces:
