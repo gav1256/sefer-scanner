@@ -739,10 +739,12 @@ def _failed_before(lp: Path) -> bool:
 
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
-               adapted: dict | None = None) -> Path:
+               adapted: dict | None = None, single: bool = False) -> Path:
     """Read one page image into layout_dir/<stem>.json (kept if it is
     there). adapted: read the page again with the book's tuned model; the
     layout there stays until the new one is complete and takes its place.
+    single: the image is one flat page (a scanner app's own page): no fold
+    is looked for and its lines are not straightened again.
 
     A page that cannot be read does not stop the book: the error is printed
     and a layout with no segments and an "error" field is written (rescan
@@ -753,7 +755,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
         return lp
     try:
         return _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
-                             rashi_mode, heb, gkey, adapted)
+                             rashi_mode, heb, gkey, adapted, single)
     except Exception as e:
         import traceback
         why = f"{type(e).__name__}: {e}"
@@ -775,18 +777,19 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
 
 def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, dewarp: bool,
                   keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
-                  adapted: dict | None = None) -> Path:
+                  adapted: dict | None = None, single: bool = False) -> Path:
     if not adapted:
         upright(img)
+    flat = {"gutter": 0, "curl": []}     # a single flat page: 0 = no fold, nothing straightened
     if version == 1:
         data = analyse(img, langs)
     elif version == 2:
-        info = prepare(img, dewarp=dewarp)
+        info = flat if single else prepare(img, dewarp=dewarp)
         data = analyse_v2(img, langs, gutter=info["gutter"], keep_lang=keep_lang)
         data["curl"] = info["curl"]
     else:
         # a page read again with the tuned model is already turned and straightened
-        info = adapted or prepare(img, dewarp=dewarp)
+        info = flat if single else (adapted or prepare(img, dewarp=dewarp))
         # kept target-script text is re-read in that script: Hebrew with the
         # Hebrew model; English in a Hebrew book (a letter, an approbation,
         # an English title page) with the English one, as the page itself
@@ -878,31 +881,87 @@ def _worker_init(tessdata: str | None) -> None:
         pass
 
 
-def _read_pages(jobs: list[tuple], workers: int) -> list[Path]:
+def _read_pages(jobs: list[tuple], workers: int, progress=None) -> list[Path]:
     """Run _read_page for each job (its arguments), `workers` pages at a
     time in processes of their own, and return the layout paths in the
     order given. Each page is read just as it is alone (a page's reading
     depends on nothing but its image), so the result does not depend on
     `workers`. If the processes cannot be started or one dies, the pages
-    left are read one after another."""
-    # a job with `adapted` (a 13th argument) reads its page again
-    todo = [i for i, j in enumerate(jobs) if (len(j) > 12 and j[12]) or not (j[2] / (j[0].stem + ".json")).exists()]
+    left are read one after another. progress(done, total, image name) is
+    called in this process after each page that had to be read (pages read
+    on an earlier run are not counted); if it raises, reading stops there:
+    pages already read keep their layouts, and the error goes on up."""
+    def waiting(j: tuple) -> bool:
+        # a job with `adapted` (a 13th argument) reads its page again
+        lp = j[2] / (j[0].stem + ".json")
+        return bool(len(j) > 12 and j[12]) or not lp.exists() or _failed_before(lp)
+    todo = [i for i, j in enumerate(jobs) if waiting(j)]
     done: dict[int, Path] = {}
+
+    def tell(i: int) -> None:
+        if progress:
+            progress(len(done), len(todo), jobs[i][0].name)
     n = min(workers, len(todo))
     if n > 1:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor
         from concurrent.futures.process import BrokenProcessPool
+        futs: list = []
         try:
             # "spawn" everywhere: what Windows does, and safe with the
             # threads OpenCV has already started in this process
             with ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"),
                                      initializer=_worker_init, initargs=(TESSDATA,)) as ex:
-                for i, f in [(i, ex.submit(_read_page, *jobs[i])) for i in todo]:
-                    done[i] = f.result()
+                try:
+                    futs = [(i, ex.submit(_read_page, *jobs[i])) for i in todo]
+                    for i, f in futs:
+                        done[i] = f.result()
+                        tell(i)
+                except BaseException:
+                    # the workers broke, or progress() stopped the reading:
+                    # pages not begun are dropped (the ones being read finish)
+                    for _, f in futs:
+                        f.cancel()
+                    raise
         except BrokenProcessPool as e:
             print(f"reading pages one at a time (the page workers stopped: {e})", flush=True)
-    return [done[i] if i in done else _read_page(*j) for i, j in enumerate(jobs)]
+    for i in todo:
+        if i not in done:
+            done[i] = _read_page(*jobs[i])
+            tell(i)
+    return [done[i] if i in done else j[2] / (j[0].stem + ".json") for i, j in enumerate(jobs)]
+
+
+def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int = 3,
+           known_text: str = "auto") -> list:
+    """The passes over a whole book after its pages are read, in their one
+    order (every way of reading a book ends here: read_book, and so the
+    command line and the desktop app):
+
+    1. adapt.fix_square: a reader's letter confusions in this typeface
+    2. adapt.fix_split_chet: ח printed as two zayins
+    3. adapt.fix_display: look-alikes in headings, titles and contents
+    4. known.fix_layouts: lines of Tanakh and Onkelos (known_text 'off': not done)
+    5. write_links: paragraphs that run on to the next page (work/flow.json)
+
+    1-4 are for a book in Hebrew letters read with extractor 3. They read
+    and rewrite the layout files only (no page is read again), learn from
+    all the book's layouts given and change only what is still as the OCR
+    read it, so they are run again over the whole book each time pages are
+    added: a pair of letters or a word the book's first pages were too few
+    to show is then corrected on them too. Returns the links."""
+    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+    if version == 3 and hebrew:
+        _adapt.fix_square(layouts)
+        _adapt.fix_split_chet(layouts)
+        _adapt.fix_display(layouts)
+        if known_text != "off":
+            known.fix_layouts(layouts)
+    links = []
+    if version == 3:
+        links = write_links(work)
+        print(f"{len(links)} paragraphs run on to the next page", flush=True)
+    return links
 
 
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
@@ -910,8 +969,27 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
             english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
-            workers: int | None = None) -> list[Path]:
-    """version=1 reproduces the original extractor exactly (same segment ids),
+            workers: int | None = None, single_pages: bool = False, progress=None) -> list[Path]:
+    """Read a book: the same as read_book (the name the command line and
+    older callers use)."""
+    return read_book(inputs, work, dpi=dpi, langs=langs, version=version, dewarp=dewarp, tessdata=tessdata,
+                     keep_lang=keep_lang, source=source, target=target, rashi_mode=rashi_mode,
+                     hebrew_model=hebrew_model, english_ocr=english_ocr, adapt=adapt, known_text=known_text,
+                     workers=workers, single_pages=single_pages, progress=progress)
+
+
+def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
+              version: int = 3, dewarp: bool = True, tessdata: str | None = None,
+              keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
+              rashi_mode: str = "auto", hebrew_model: str = "rivok",
+              english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
+              workers: int | None = None, single_pages: bool = False, progress=None) -> list[Path]:
+    """The one way a book is read (the command line, and the desktop app for
+    PDFs, photos and a scanner app's single pages): every input page not
+    read yet is read into work/layout/, then the book's passes are run
+    (finish). Returns the layout files in the inputs' order.
+
+    version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
     'rivok' (default) reads Hebrew with Rivok Labs' heb_rivok (models.py),
@@ -924,7 +1002,19 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     'auto' (default) corrects lines that read as Tanakh or Targum Onkelos
     from the known text (known.py); 'off' leaves them as read. workers:
     pages read at the same time, each in a process of its own (None:
-    default_workers(); 1: one after another); the result is the same."""
+    default_workers(); 1: one after another); the result is the same.
+    single_pages: every image is one flat page already (a scanner app
+    flattened and split them): no fold is looked for (gutter 0) and the
+    lines are not straightened again. progress(done, total, image name):
+    called after each page read on this run (see _read_pages); the count
+    starts again if the book is read a second time with its tuned reader.
+
+    Pages added later: a page that has its layout is not read again, so a
+    run after new photos were added reads only those; the book's passes
+    (finish) run over all pages. A book whose reader was tuned on an
+    earlier run keeps that tuned reader: only the pages not yet read with
+    it are read again with it (the tuning itself, minutes of training, and
+    the second reading of the whole book happen once per book)."""
     global TESSDATA
     TESSDATA = tessdata
     gkey = None
@@ -944,7 +1034,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     pages_dir.mkdir(parents=True, exist_ok=True)
     workers = default_workers() if workers is None else max(1, int(workers))
     hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
-    imgs_all: list[Path] = []
+    single = bool(single_pages)
     jobs: list[tuple] = []
     names = _page_names(inputs)
     for src in inputs:
@@ -952,7 +1042,8 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             imgs = render_pdf(src, pages_dir, dpi, prefix=names[src])
         else:
             # page photos are copied into the work folder (they are turned
-            # and straightened in place, and render/translate look there)
+            # and straightened in place, and render/translate look there);
+            # a page image already there (the desktop app's own) is read where it is
             dst = pages_dir / (names[src] + ".png")
             if not dst.exists():
                 try:
@@ -961,34 +1052,32 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                     print(f"ERROR: {src} could not be opened ({type(e).__name__}: {e})", flush=True)
                     dst.unlink(missing_ok=True)
             imgs = [dst]
-        imgs_all += imgs
         jobs += [(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source, target,
-                  rashi_mode, heb, gkey) for img in imgs]
+                  rashi_mode, heb, gkey, None, single) for img in imgs]
     if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
         rashi.ensure_model(TESSDATA)   # downloaded once here, not by every worker at once
-    out = _read_pages(jobs, workers)
+    out = _read_pages(jobs, workers, progress)
     if version == 3 and hebrew and rashi_mode != "off" and adapt != "off":
         lays = {lp: json.loads(lp.read_text(encoding="utf-8")) for lp in out}
         if not all(x.get("adapted") for x in lays.values()):
-            tuned = _adapt.tune(work, out, rashi.ensure_model(TESSDATA), force=adapt == "on")
+            base = rashi.ensure_model(TESSDATA)
+            # tuned on an earlier run (some pages were read with it): the
+            # same reader goes on; else the book is judged, and tuned if it needs it
+            tuned = _adapt.tuned_model(work) if any(x.get("adapted") for x in lays.values()) else None
             if tuned:
-                # read the book again with the tuned model
-                TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None,
-                                                rashi.ensure_model(TESSDATA)]))
+                print("reading the new pages with the reader tuned to this book", flush=True)
+            else:
+                tuned = _adapt.tune(work, out, base, force=adapt == "on")
+            if tuned:
+                # read the pages again with the tuned model
+                TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None, base]))
                 again = []
-                for lp, img in zip(out, imgs_all):
+                for lp, job in zip(out, jobs):
                     old = lays[lp]
-                    again.append((img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
-                                  source, target, rashi_mode, heb, gkey,
-                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}))
-                _read_pages(again, workers)
-    if version == 3 and hebrew:
-        _adapt.fix_square(out)
-        _adapt.fix_split_chet(out)
-        _adapt.fix_display(out)
-        if known_text != "off":
-            known.fix_layouts(out)
-    if version == 3:
-        links = write_links(work)
-        print(f"{len(links)} paragraphs run on to the next page", flush=True)
+                    if old.get("adapted") or old.get("error"):
+                        continue
+                    again.append((*job[:1], old.get("source", job[0].name), *job[2:12],
+                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}, single))
+                _read_pages(again, workers, progress)
+    finish(work, out, source=source, version=version, known_text=known_text)
     return out

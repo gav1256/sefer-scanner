@@ -152,3 +152,31 @@ def test_read_pages_goes_on_one_by_one_when_the_pool_breaks(tmp_path, monkeypatc
     monkeypatch.setattr(extract, "_read_page", lambda img, *a: seen.append(img) or img)
     jobs = [(tmp_path / f"p{i}.png", "src", tmp_path) for i in range(3)]
     assert extract._read_pages(jobs, 3) == [j[0] for j in jobs] and len(seen) == 3
+
+
+def test_progress_counts_only_pages_read_now_and_can_stop(tmp_path, monkeypatch):
+    def fake(img, src, layout_dir, *a):
+        lp = layout_dir / (img.stem + ".json")
+        lp.write_text("{}", encoding="utf-8")
+        return lp
+    monkeypatch.setattr(extract, "_read_page", fake)
+    jobs = [(tmp_path / f"p{i}.png", "src", tmp_path) for i in range(4)]
+    (tmp_path / "p1.json").write_text("{}", encoding="utf-8")      # read on an earlier run
+    seen = []
+    out = extract._read_pages(jobs, 1, lambda done, total, name: seen.append((done, total, name)))
+    assert out == [tmp_path / f"p{i}.json" for i in range(4)]
+    assert seen == [(1, 3, "p0.png"), (2, 3, "p2.png"), (3, 3, "p3.png")]
+
+    # a caller stops the reading by raising from progress(): what was read stays
+    for i in (2, 3):
+        (tmp_path / f"p{i}.json").unlink()
+
+    class Stop(Exception):
+        pass
+
+    def stop(done, total, name):
+        raise Stop
+    import pytest
+    with pytest.raises(Stop):
+        extract._read_pages(jobs, 1, stop)
+    assert (tmp_path / "p2.json").exists() and not (tmp_path / "p3.json").exists()

@@ -266,6 +266,13 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
     return got
 
 
+def tuned_model(work: Path, model: str = "DictaRashi") -> Path | None:
+    """The reader tune() made for this book on an earlier run, if it is
+    still there (work/adapt/model/)."""
+    p = work / "adapt" / "model" / f"{model}.traineddata"
+    return p if p.is_file() and p.stat().st_size > 0 else None
+
+
 SQUARE_PAIR_MIN = 3     # words a letter pair must fix in square-type lines
 SQUARE_TWO_WAY_WORDS = 5000   # words read before a pair is trusted both ways ...
 SQUARE_TWO_WAY_RATE = 0.004   # ... each way fixing this share of the letter
