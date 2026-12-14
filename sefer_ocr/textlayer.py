@@ -23,6 +23,8 @@ import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from . import fileio
+
 HEB = re.compile(r"[א-ת]")
 LAT = re.compile(r"[A-Za-z]")
 POINTS = re.compile(r"[֑-ׇ]")  # vowel points and cantillation
@@ -195,7 +197,7 @@ def apply_to_work(pdf: Path, work: Path) -> dict:
             pages = pdf_lines(pdf)
         i = int(m.group(1)) - 1
         st = reconcile(layout, pages[i] if i < len(pages) else [])
-        lp.write_text(json.dumps(layout, ensure_ascii=False, indent=1), encoding="utf-8")
+        fileio.write_json(lp, layout)
         total["pages"] += 1
         total["matched"] += st["matched"]
         total["words_changed"] += st["words_changed"]

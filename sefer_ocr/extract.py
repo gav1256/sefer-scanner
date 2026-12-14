@@ -24,6 +24,7 @@ import numpy as np
 import pymupdf
 from PIL import Image, ImageFilter
 
+from . import fileio
 from . import flow
 from .fileio import save_png
 from . import layout as L
@@ -111,7 +112,7 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
 def _osd(img: Path) -> tuple[int, float]:
     """(degrees clockwise to turn upright, tesseract's confidence)."""
     try:
-        o = subprocess.run(["tesseract", str(img), "-", "--psm", "0"],
+        o = fileio.run(["tesseract", str(img), "-", "--psm", "0"],
                            capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
     except subprocess.TimeoutExpired:
         return 0, 0.0
@@ -194,7 +195,7 @@ class Segment:
 def _ocr_tsv(img: Path, langs: str, psms=("3", "4")) -> list[dict]:
     for psm in psms:
         try:
-            out = subprocess.run(_tess(str(img), "-", "-l", langs, "--psm", psm, "tsv"),
+            out = fileio.run(_tess(str(img), "-", "-l", langs, "--psm", psm, "tsv"),
                                  capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace").stdout
             return list(csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE))
         except subprocess.TimeoutExpired:
@@ -421,7 +422,7 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
         p = Path(d) / "k.png"
         save_png(crop, p, temp=True)
         try:
-            out = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
+            out = fileio.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
                                  capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
         except subprocess.TimeoutExpired:
             return None
@@ -614,7 +615,7 @@ def read_letter(arr: np.ndarray, lang: str) -> str:
             img = img.resize((max(1, round(arr.shape[1] * 80 / h)), 80), Image.LANCZOS)
         save_png(img, p, temp=True)
         try:
-            return subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
+            return fileio.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout.strip()
         except subprocess.TimeoutExpired:
             return ""
@@ -689,7 +690,7 @@ def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int =
 
         def run(target: Path, timeout: int) -> str:
             try:
-                return subprocess.run(_tess(str(target), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
+                return fileio.run(_tess(str(target), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
                                       text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout
             except subprocess.TimeoutExpired:
                 return ""
@@ -721,17 +722,19 @@ def write_links(work: Path) -> list:
     links = flow.link_pages(pages)
     # a link inside one photo (right page to left page of a spread) is kept too;
     # "review": pages whose layout kind differs from the rest of the book
-    (work / "flow.json").write_text(json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
-                                               indent=1), encoding="utf-8")
+    fileio.write_text(work / "flow.json", json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
+                                                     indent=1))
     return links
 
 
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
                adapted: dict | None = None) -> Path:
-    """Read one page image into layout_dir/<stem>.json (kept if it is there)."""
+    """Read one page image into layout_dir/<stem>.json (kept if it is
+    there). adapted: read the page again with the book's tuned model; the
+    layout there stays until the new one is complete and takes its place."""
     lp = layout_dir / (img.stem + ".json")
-    if lp.exists():
+    if lp.exists() and not adapted:
         return lp
     if not adapted:
         upright(img)
@@ -763,7 +766,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
             from . import google_ocr
             google_ocr.apply(data, google_ocr.annotate(img, gkey))
     data["source"] = src_name
-    lp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, data)
     print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
     return lp
 
@@ -816,7 +819,9 @@ def _read_pages(jobs: list[tuple], workers: int) -> list[Path]:
     depends on nothing but its image), so the result does not depend on
     `workers`. If the processes cannot be started or one dies, the pages
     left are read one after another."""
-    todo = [j for j in jobs if not (j[2] / (j[0].stem + ".json")).exists()]
+    # a job with `adapted` (a 13th argument) reads its page again
+    todo = [i for i, j in enumerate(jobs) if (len(j) > 12 and j[12]) or not (j[2] / (j[0].stem + ".json")).exists()]
+    done: dict[int, Path] = {}
     n = min(workers, len(todo))
     if n > 1:
         import multiprocessing
@@ -827,11 +832,11 @@ def _read_pages(jobs: list[tuple], workers: int) -> list[Path]:
             # threads OpenCV has already started in this process
             with ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"),
                                      initializer=_worker_init, initargs=(TESSDATA,)) as ex:
-                for f in [ex.submit(_read_page, *j) for j in todo]:
-                    f.result()
+                for i, f in [(i, ex.submit(_read_page, *jobs[i])) for i in todo]:
+                    done[i] = f.result()
         except BrokenProcessPool as e:
             print(f"reading pages one at a time (the page workers stopped: {e})", flush=True)
-    return [_read_page(*j) for j in jobs]
+    return [done[i] if i in done else _read_page(*j) for i, j in enumerate(jobs)]
 
 
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
@@ -902,7 +907,6 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                 again = []
                 for lp, img in zip(out, imgs_all):
                     old = lays[lp]
-                    lp.unlink()
                     again.append((img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
                                   source, target, rashi_mode, heb, gkey,
                                   {"gutter": old.get("gutter"), "curl": old.get("curl")}))
