@@ -401,6 +401,8 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
     for lp, lay in lays.items():
         n = 0
         for s in lay["segments"]:
+            if s.get("fixed_by"):       # text a person typed or other readers settled: the lines are
+                continue                # still as OCR read them, and the box's text is not built from them
             hit = False
             for ln in s["lines"]:
                 if mine(ln, lay):
@@ -522,6 +524,8 @@ def fix_split_chet(layouts: list[Path]) -> int:
     for lp, lay in lays.items():
         n = 0
         for s in lay["segments"]:
+            if s.get("fixed_by"):
+                continue
             hit = False
             for ln in s["lines"]:
                 if square(ln):
