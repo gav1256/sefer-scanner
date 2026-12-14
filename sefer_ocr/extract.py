@@ -110,6 +110,11 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
     return paths
 
 
+# tesseract's orientation confidence from which its word alone turns a page
+# on which no way of reading gave words (a page of large display type)
+TURN_CONF = 6.0
+
+
 def _osd(img: Path) -> tuple[int, float]:
     """(degrees clockwise to turn upright, tesseract's confidence)."""
     try:
@@ -151,14 +156,23 @@ def upright(img: Path) -> int:
     rot, conf = _osd(img)
     if conf < 1.0:
         rot = 0
-    if conf < 3.0:
-        # unsure (a page of pictures, a photo with little text): read the
-        # middle of the page all four ways and take the way that gives words
-        from .rescan import turned
+    if rot or conf < 3.0:
+        # tesseract is unsure (a page of pictures, a photo with little text),
+        # or it says the page lies on its side or upside down. Its test looks
+        # at single letters, and on small or soft print (a Talmud page at
+        # 100 dpi) it says "sideways" of an upright page with a confidence
+        # of 2 to 5. So the middle of the page is read all four ways, and
+        # the way that gives words wins; a page that reads well as it
+        # stands is never turned.
+        from . import rescan
         g = np.array(Image.open(img).convert("L"))
-        t = turned(g, [0, 0, g.shape[1], g.shape[0]], hebrew=True)
+        score = rescan.turn_scores(g, [0, 0, g.shape[1], g.shape[0]], hebrew=True)
+        t = rescan.turn_from_scores(score)
         if t:
             rot = t
+        elif rescan.reads_upright(score) or conf < TURN_CONF or score[rot] < score[0]:
+            # no words any way and a weak say-so is not enough to turn a page
+            rot = 0
     if rot:
         im = Image.open(img)
         save_png(im.rotate(-rot, expand=True), img)
