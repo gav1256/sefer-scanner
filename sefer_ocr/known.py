@@ -312,7 +312,9 @@ def fix_layouts(layouts: list[Path]) -> int:
         if lay.get("extractor") != 3:
             continue
         n = 0
-        segs = [s for s in lay["segments"] if s.get("role") not in ("head", "foot", "pageno")]
+        # a box whose text a person typed (fixed_by) is left as they left it
+        segs = [s for s in lay["segments"] if s.get("role") not in ("head", "foot", "pageno")
+                and not s.get("fixed_by")]
         found = _find(segs, own=True)
         # a line without vowel points is corrected only on a page of the
         # known text (a Tanakh, Tehillim printed plain): elsewhere it quotes
