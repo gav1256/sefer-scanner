@@ -71,6 +71,13 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
   (`rescan.set_text()` puts their text in). A spot on a sharp photo that
   OCR still misread (an unusual typeface) is marked `clear`: typing it, or
   the AI reader, helps there, not another photo;
+* single unclear words in boxes that read well otherwise (`"unclear_words"`
+  in `rescan.json`, apart from the list above): each line of the layout
+  keeps the words tesseract read, `"words": [[text, x0, x1, confidence], ...]`
+  (optional; `layout.line_words()` pairs them with the line's text as it
+  stands), and a word read with very low confidence, or a Hebrew word the
+  word list lacks that was read less than surely, is listed with its box and
+  a crop of it among its neighbours; `rescan.set_word()` puts the right word in;
 * facing pages saved in swapped order (299, 298, 301, 300...: some scanner
   apps save a spread's two pages the wrong way round), found by the page
   numbers and listed under `swapped` for the app to put right;

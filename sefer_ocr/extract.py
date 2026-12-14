@@ -613,6 +613,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
+            L.keep_words(ln)
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
