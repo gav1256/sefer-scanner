@@ -42,10 +42,16 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
     for b in bs:
         if b["category"] == "heading" and b["bbox"][1] < 0.05 * H:
             b["score"] += 1.0
+    for b in bs:
+        if b["category"] == "footnote" and b["bbox"][1] > 0.7 * H:
+            b["score"] += 0.3      # notes sit at the foot; body labels there are the usual mistake
     bs.sort(key=lambda b: -b["score"])
     keep: list[dict] = []
     for b in bs:
-        if any(k["category"] != b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.7 for k in keep):
+        # a frame shares its box with what it frames, so it is never dropped for it
+        if b["category"] not in ("frame",) and any(
+                k["category"] != b["category"] and k["category"] != "frame"
+                and _iou(k["bbox"], b["bbox"]) >= 0.7 for k in keep):
             continue
         # the same thing found twice (thin bands come out as a stack of boxes)
         if any(k["category"] == b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.5 for k in keep):
@@ -103,6 +109,8 @@ def retitle(keep, W, H):
     top_body = min(b["bbox"][1] for b in body)
     for t in keep:
         if t["category"] not in TITLES or t.get("rule") == "top heading":
+            continue
+        if t["category"] == "column_title" and t.get("score", 0) >= 0.5:   # the model is sure
             continue
         x, y, w, h = t["bbox"]
         cx = x + w / 2
