@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import fileio
 from . import lexicon
 
 # ---------------------------------------------------------------- page numbers
@@ -508,9 +509,9 @@ def _good_words(img: np.ndarray, lang: str, d: Path, name: str) -> int:
     import os
     import subprocess
     p = d / f"{name}.png"
-    cv2.imwrite(str(p), img)
+    fileio.imwrite(p, img)
     try:
-        out = subprocess.run(["tesseract", str(p), "-", "-l", lang, "--psm", "6", "tsv"],
+        out = fileio.run(["tesseract", str(p), "-", "-l", lang, "--psm", "6", "tsv"],
                              capture_output=True, text=True, timeout=60,
                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
@@ -726,12 +727,12 @@ def _tess_words(img: np.ndarray, psm: str, digits_only: bool) -> list[tuple[str,
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "n.png")
-        cv2.imwrite(p, img)
+        fileio.imwrite(p, img)
         cmd = ["tesseract", p, "-", "-l", "eng", "--psm", psm]
         if digits_only:
             cmd += ["-c", "tessedit_char_whitelist=0123456789"]
         try:
-            out = subprocess.run(cmd + ["tsv"], capture_output=True, text=True,
+            out = fileio.run(cmd + ["tsv"], capture_output=True, text=True,
                                  timeout=30, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout
         except (OSError, subprocess.SubprocessError):
             return []
@@ -1018,7 +1019,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
                           "gray": gray, "box": box, "segs": segs_of[pi]})
     if write and fresh != {k: v for k, v in cache.items() if k in fresh}:
         cache_p.parent.mkdir(exist_ok=True)
-        cache_p.write_text(json.dumps(fresh), encoding="utf-8")
+        fileio.write_text(cache_p, json.dumps(fresh))
     # the book's usual values
     book: dict = {}
     for k in ("sharp", "conf", "low_share", "known"):
@@ -1131,7 +1132,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
               "page_numbers": [{**_ref(s), "slot": i} for i, s in enumerate(slots)]}
     report["rescan"] = rescan_list(report)
     if write:
-        (work / "rescan.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+        fileio.write_json(work / "rescan.json", report)
     return report
 
 
@@ -1218,7 +1219,7 @@ def _save_crop(work: Path, key: str, sg: dict, gray: np.ndarray) -> str:
     d = work / "rescan"
     d.mkdir(exist_ok=True)
     rel = f"rescan/{key}_{sg['id']}.png"
-    cv2.imwrite(str(work / rel), crop)
+    fileio.imwrite(work / rel, crop)
     return rel
 
 
@@ -1339,7 +1340,7 @@ def set_text(work: Path, key: str, seg_id: str, text: str, how: str) -> None:
     sg["ocr_text"] = sg.get("ocr_text", sg.get("text", ""))
     sg["text"] = " ".join(text.split())
     sg["fixed_by"] = how
-    lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, lay)
     for f in (Path(work) / "translations" / f"{key}.json", Path(work) / "out" / f"{key}.jpg"):
         if f.exists():
             f.unlink()
@@ -1371,7 +1372,7 @@ def read_closeup(photo: Path, hebrew: bool) -> str:
     cmd = ["tesseract", str(photo), "-"] + (["--tessdata-dir", str(tessdata)] if tessdata else []) + \
         ["-l", lang, "--psm", "6"]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=300,
+        out = fileio.run(cmd, capture_output=True, text=True, timeout=300,
                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}, encoding="utf-8", errors="replace").stdout
     except (OSError, subprocess.SubprocessError):
         return ""

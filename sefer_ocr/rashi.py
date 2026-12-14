@@ -40,6 +40,8 @@ from pathlib import Path
 
 from PIL import Image
 
+from . import fileio
+
 MODEL = "DictaRashi"
 COMMIT = "fc3b92ca07a8703b2726a63600afc71d8ba2525d"
 URL = (f"https://raw.githubusercontent.com/Dicta-Israel-Center-for-Text-Analysis/dicta_ocr/"
@@ -158,7 +160,7 @@ def _read_raw(im: Image.Image, lines: list[dict], model_dir: Path | str | None, 
             # the same text and confidences as plain output, in the same
             # time, plus the second choices lexicon.fix_word() needs
             tess = ["--tessdata-dir", str(model_dir)] if model_dir else []
-            out = subprocess.run(["tesseract", str(lst), "-", "--psm", "13", *tess,
+            out = fileio.run(["tesseract", str(lst), "-", "--psm", "13", *tess,
                                   "-l", model, "-c", "lstm_choice_mode=2", "-c", "tessedit_create_hocr=1",
                                   "-c", "hocr_char_boxes=1", "-c", "tessedit_create_txt=0"],
                                  capture_output=True, text=True, env=env, timeout=1800, encoding="utf-8", errors="replace").stdout

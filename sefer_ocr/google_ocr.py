@@ -61,7 +61,8 @@ def annotate(img: Path, key: str) -> dict:
         raise RuntimeError(f"Google Vision answered HTTP {e.code}: {e.read()[:300]!r}") from None
     if "error" in ans:
         raise RuntimeError(f"Google Vision: {ans['error'].get('message')}")
-    cache.write_text(json.dumps(ans, ensure_ascii=False), encoding="utf-8")
+    from . import fileio
+    fileio.write_text(cache, json.dumps(ans, ensure_ascii=False))
     return ans
 
 

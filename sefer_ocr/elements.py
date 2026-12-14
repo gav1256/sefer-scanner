@@ -32,6 +32,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from . import fileio
 from . import lexicon
 from . import marks as _marks
 
@@ -1294,7 +1295,7 @@ def initials(work: Path, write: bool = True, only_guessed: bool = False) -> list
                     crop = gray[max(0, b[1] - pad):min(H, b[3] + pad), max(0, b[0] - pad):min(W, b[2] + pad)]
                     (work / "rescan").mkdir(exist_ok=True)
                     rel = f"rescan/initial_{lp.stem}_{i}.png"
-                    cv2.imwrite(str(work / rel), crop)
+                    fileio.imwrite(work / rel, crop)
                     item["crop"] = rel
             out.append(item)
     return out
@@ -1330,7 +1331,7 @@ def set_initial(work: Path, key: str, index: int, letter: str, how: str = "ai") 
     e.setdefault("ocr_text", e.get("text", ""))
     e["text"], e["word"], e["read_by"] = letter, word, how
     e.pop("guessed", None)
-    lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, lay)
     for f in (work / "translations" / f"{key}.json", work / "out" / f"{key}.jpg"):
         if f.exists():
             f.unlink()

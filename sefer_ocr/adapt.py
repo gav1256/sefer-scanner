@@ -48,6 +48,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from . import fileio
 from . import lexicon
 
 GATE_OOV = 0.04        # share of words not in the list from which a book is adapted
@@ -216,7 +217,7 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
     cfg.write_text("file_type .bl\ntessedit_train_line_recognizer T\ntextord_no_rejects T\n"
                    "tessedit_init_config_only T\n", encoding="utf-8")
     for png in sorted(data.glob("*.png")):
-        subprocess.run([tess, str(png), str(png.with_suffix("")), "--tessdata-dir", str(model_dir),
+        fileio.run([tess, str(png), str(png.with_suffix("")), "--tessdata-dir", str(model_dir),
                         "-l", model, "--psm", "13", str(cfg)], capture_output=True, env=one)
     lst = sorted(data.glob("*.lstmf"))
     if len(lst) < MIN_LINES:
@@ -224,8 +225,8 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
     (data / "list.txt").write_text("\n".join(str(p) for p in lst) + "\n", encoding="utf-8")
     with tempfile.TemporaryDirectory() as d:
         start = Path(d) / "start.lstm"
-        subprocess.run([comb, "-e", str(base), str(start)], capture_output=True, check=True)
-        r = subprocess.run([lstm, "--continue_from", str(start), "--traineddata", str(base),
+        fileio.run([comb, "-e", str(base), str(start)], capture_output=True, check=True)
+        r = fileio.run([lstm, "--continue_from", str(start), "--traineddata", str(base),
                             "--model_output", str(Path(d) / "m"), "--train_listfile", str(data / "list.txt"),
                             "--max_iterations", str(iterations), "--target_error_rate", "0.001"],
                            capture_output=True, text=True, env=env, encoding="utf-8", errors="replace")
@@ -235,7 +236,7 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
             return None
         out.mkdir(parents=True, exist_ok=True)
         dst = out / f"{model}.traineddata"
-        subprocess.run([lstm, "--stop_training", "--continue_from", str(ck), "--traineddata", str(base),
+        fileio.run([lstm, "--stop_training", "--continue_from", str(ck), "--traineddata", str(base),
                         "--model_output", str(dst)], capture_output=True, check=True)
     return dst
 
@@ -402,7 +403,7 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
             if hit:
                 s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
         if n:
-            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            fileio.write_json(lp, lay)
             changed += n
     if changed:
         print(f"{'square-type' if not reader else reader} confusions: "
@@ -523,7 +524,7 @@ def fix_split_chet(layouts: list[Path]) -> int:
             if hit:
                 s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
         if n:
-            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            fileio.write_json(lp, lay)
             changed += n
     if changed:
         print(f"ח printed as two zayins: {len(seen)} words ({changed} lines fixed)", flush=True)
@@ -658,7 +659,7 @@ def fix_display(layouts: list[Path]) -> int:
             if touched:
                 sg["text"] = " ".join(ln.get("text", "") for ln in sg.get("lines", []))
         if changed != n0:
-            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            fileio.write_json(lp, lay)
     if changed:
         print(f"display type (headings, titles, contents): {changed} words fixed", flush=True)
     return changed
