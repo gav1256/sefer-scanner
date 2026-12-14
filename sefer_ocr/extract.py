@@ -1079,5 +1079,11 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
                     again.append((*job[:1], old.get("source", job[0].name), *job[2:12],
                                   {"gutter": old.get("gutter"), "curl": old.get("curl")}, single))
                 _read_pages(again, workers, progress)
+                # text the person typed for a spot, or other readers settled, stays
+                from . import rescan as _rescan
+                kept = sum(_rescan.carry_fixes(old, lp) for lp, old in lays.items()
+                           if not (old.get("adapted") or old.get("error")))
+                if kept:
+                    print(f"{kept} spots settled before keep their text", flush=True)
     finish(work, out, source=source, version=version, known_text=known_text)
     return out
