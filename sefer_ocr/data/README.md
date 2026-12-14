@@ -14,3 +14,13 @@ mostly Wikisource, CC0 1.6 M, CC-BY 0.3 M). The counts are shared under
 CC BY-SA 4.0, with credit to Sefaria and the Wikisource contributors.
 Books with pages in the Dicta Rashi test set are left out, so
 `tools/eval_dicta_rashi.py` measures the correction honestly.
+
+# known-texts.tsv.gz
+
+Texts a printed page often carries word for word (`ref<TAB>pointed text`,
+one verse a line, gzip, 1.3 MB), used by `sefer_ocr/known.py` to correct
+lines that read as one of them: Tanakh, "Tanach with Nikkud" (the
+Westminster Leningrad Codex, public domain, https://tanach.us), vowels
+kept and cantillation dropped; and Targum Onkelos on the Torah, "Torat
+Emet" (CC BY-NC; this program is not for commercial use). Both from
+Sefaria's exports; built with `tools/build_known.py`.

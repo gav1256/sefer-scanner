@@ -310,6 +310,23 @@ def fix_square(layouts: list[Path]) -> int:
     return changed
 
 
+# words of Yiddish (Teitsch) that Hebrew and Aramaic text does not use
+# (אין, די, אז, צו are left out: Hebrew or Aramaic words too)
+YIDDISH_WORDS = frozenset("פון דער און איז מיט אויף ניט נישט זיך דאס וואס זיינען האט געווען ווערט אויך נאך "
+                          "זייער זיי מען אונז ביי ווען ווייל דעם דעמ עס האבן קען וועט גאט".split())
+
+
+def yiddish_line(text: str) -> bool:
+    """A line in Yiddish (a Teitsch translation, a Yiddish book): the
+    Hebrew word list does not hold its words, so the look-alike repairs
+    learned from it must not touch it (ניט is no misread נים)."""
+    if re.search("[\u05f0-\u05f2\ufb1f]", text):
+        return True
+    ws = _WORD.findall(_POINTS.sub("", text))
+    k = sum(w in YIDDISH_WORDS for w in ws)
+    return k >= 2 or (k >= 1 and len(ws) <= 4)
+
+
 RASHI_READERS = ("DictaRashi",)
 # a pair for DictaRashi's lines must turn this many different unknown words
 # into known ones: one root the list lacks, repeated (הטביעה, דנטבע in a
@@ -324,7 +341,7 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
     look = SQUARE_LOOKALIKE | (RASHI_LOOKALIKE if reader else set())
 
     def mine(ln, lay):
-        if not ln.get("text") or (ln.get("ocr") or "") != reader:
+        if not ln.get("text") or (ln.get("ocr") or "") != reader or yiddish_line(ln["text"]):
             return False
         return not (reader and lay.get("adapted"))
     words = Counter(w for lay in lays.values() for s in lay["segments"] for ln in s["lines"] if mine(ln, lay)
@@ -450,7 +467,7 @@ def fix_split_chet(layouts: list[Path]) -> int:
             lays[lp] = lay
 
     def square(ln):
-        return ln.get("text") and not ln.get("ocr")
+        return ln.get("text") and not ln.get("ocr") and not yiddish_line(ln["text"])
 
     def plain(t):
         return _POINTS.sub("", t)
@@ -613,7 +630,7 @@ def fix_display(layouts: list[Path]) -> int:
             touched = False
             for ln in sg.get("lines", []):
                 t = ln.get("text") or ""
-                if not t or _NIQQUD_RE.search(t):
+                if not t or _NIQQUD_RE.search(t) or yiddish_line(t):
                     continue
                 tall = body and float(ln.get("body") or 0) >= DISPLAY_TALL * body
                 if not (role_display or tall):
