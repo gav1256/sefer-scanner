@@ -1052,6 +1052,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         s["counted"] = bool(s["printed"]) and si in counted
         s["assumed"] = bool(s["printed"]) and si not in read_at and si not in counted
         s["typed"] = bool(s["cands"]) and s["cands"][0][1] >= 9.0
+    if write:
+        _write_page_numbers(work, slots, nums, read_at, counted)
     if debug:  # measures of every page, for tuning
         for s in slots:
             print(s["image"], s["side"], s["printed"], s["cands"][:3],
@@ -1139,6 +1141,57 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     if write:
         fileio.write_json(work / "rescan.json", report)
     return report
+
+
+def _write_page_numbers(work: Path, slots: list[dict], nums: list, read_at: set, counted: set) -> int:
+    """Put the page number fitted over the whole book into each layout:
+
+      "page_numbers": [{"side", "number", "label", "how"}]   one per printed page of the image
+
+    how: "read" (on this page, and it fits the book's sequence), "typed" (by
+    the person), "counted" (not read here, but certain between two pages
+    that were), "assumed" (guessed past the first or last reading), "none".
+    The page's `pageno` segment (when it has just one) also gets "page_number".
+    What OCR read stays as it is: the segment's text is not touched, since the
+    number may be printed in Hebrew letters or with ornaments round it.
+    A layout is written only when its numbers changed, and keeps its file
+    time (the foot-number cache and the app tell a re-read page by it).
+    Returns the layouts written."""
+    import os
+    by_key: dict[str, list] = {}
+    for si, (s, n) in enumerate(zip(slots, nums)):
+        how = "none" if n is None else "typed" if s.get("typed") and si in read_at else "read" if si in read_at \
+            else "counted" if si in counted else "assumed"
+        num = None if n is None else int(n) if float(n) == int(n) else float(n)
+        seg = [sg.get("id") for sg in s["segs"] if sg.get("role") == "pageno"]
+        by_key.setdefault(s["key"], []).append(
+            ({"side": s["side"], "number": num, "label": s["printed"], "how": how}, seg[0] if len(seg) == 1 else None))
+    written = 0
+    for key, rows in by_key.items():
+        lp = work / "layout" / f"{key}.json"
+        try:
+            lay = json.loads(lp.read_text(encoding="utf-8"))
+            st = lp.stat()
+        except (OSError, ValueError):
+            continue
+        want = [r for r, _ in rows]
+        seg_no = {sid: r["number"] for r, sid in rows if sid is not None and r["number"] is not None}
+        have = {sg.get("id"): sg["page_number"] for sg in lay.get("segments", []) if "page_number" in sg}
+        if lay.get("page_numbers") == want and have == seg_no:
+            continue
+        lay["page_numbers"] = want
+        for sg in lay.get("segments", []):
+            if sg.get("id") in seg_no:
+                sg["page_number"] = seg_no[sg["id"]]
+            else:
+                sg.pop("page_number", None)
+        fileio.write_json(lp, lay)
+        try:
+            os.utime(lp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        except OSError:
+            pass
+        written += 1
+    return written
 
 
 def _ornament(gray: np.ndarray, line: dict) -> bool:
