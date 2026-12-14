@@ -309,6 +309,10 @@ def fix_square(layouts: list[Path]) -> int:
 
 
 RASHI_READERS = ("DictaRashi",)
+# a pair for DictaRashi's lines must turn this many different unknown words
+# into known ones: one root the list lacks, repeated (הטביעה, דנטבע in a
+# responsum about a drowned man), is not a worn letter
+READER_PAIR_WORDS = 4
 # Rashi-type look-alikes (see the docstring at the top): ש/ס, ש/ט, ע/ט, ד/ר, נ/כ, צ/ב
 RASHI_LOOKALIKE = {frozenset(p) for p in ("סש", "טש", "עט", "דר", "נכ", "בצ")}
 
@@ -336,8 +340,12 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
     def two_way_ok(a, b):
         return (sum(words.values()) >= SQUARE_TWO_WAY_WORDS and rate[(a, b)] >= SQUARE_TWO_WAY_RATE
                 and rate[(b, a)] >= SQUARE_TWO_WAY_RATE)
+    def distinct(a, b):
+        return sum(1 for w in words if len(w) >= 2 and lex.get(w, 0) < lexicon.MIN_COUNT
+                   and any(c == a and lex.get(_swap(w, i, b), 0) >= 5 for i, c in enumerate(w)))
     pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in look
-                                      and ((b, a) not in both or two_way_ok(a, b))])
+                                      and ((b, a) not in both or two_way_ok(a, b))
+                                      and (not reader or distinct(a, b) >= READER_PAIR_WORDS)])
                                  for a, al in learned.items()) if al}
     if not pairs:
         return 0
