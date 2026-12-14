@@ -179,3 +179,20 @@ def test_a_word_read_as_digits_at_a_heads_end_is_no_page_number():
     new = []
     E._split_heads(lay, pg, new, read)
     assert [(n["role"], n["text"]) for n in new if n["role"] == "pageno"] == [("pageno", "226")]
+
+
+def test_a_siman_letter_inside_the_head_row_is_no_page_number():
+    """"לבוש הלכות ק"ש" over a Levush page: the lone ק, set apart in the
+    middle of the head row, is part of the head, not its page number."""
+    pg, body = _head_page()
+    pg.W = 4000
+    wb = [[2000, 40, 2100, 70], [1500, 40, 1700, 70], [1170, 40, 1230, 70]]
+    head = {"id": "s2", "role": "head", "bbox": [1170, 40, 2100, 70],
+            "lines": [{"bbox": [1170, 40, 2100, 70], "text": "לבוש הלכות ק", "conf": 85, "height": 30,
+                       "body": 18, "_wb": wb}]}
+    other = {"id": "s3", "role": "head", "bbox": [660, 40, 920, 70],
+             "lines": [{"bbox": [660, 40, 920, 70], "text": "התכלת", "conf": 85, "height": 30, "body": 18}]}
+    lay = {"segments": body + [head, other], "direction": "rtl"}
+    new = []
+    E._split_heads(lay, pg, new, lambda boxes, what: ["ק" if b[0] == 1170 else "" for b in boxes])
+    assert not [n for n in new if n["role"] == "pageno"]
