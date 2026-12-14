@@ -146,9 +146,11 @@ def join_lines(texts) -> str:
 # ----------------------------------------------------------- words of a line
 # A line of the layout may carry "words": the words as tesseract read them,
 # in reading order, each [text, x0, x1, confidence] (x in page pixels, the
-# line's own top and bottom are the word's; confidence 0-100, or None when
-# the line was read again by another reader, whose word confidences we do
-# not have). The field is optional: older layouts, lines found by other
+# line's own top and bottom are the word's; confidence 0-100). A line read
+# again by a line reader (DictaRashi, the book's tuned reader, the square
+# model on a Talmud page: rashi.py) carries that reader's words, boxes and
+# confidences; None stands where a reader's confidences are not known
+# (layouts written before this was kept). The field is optional: older layouts, lines found by other
 # means and lines of a retake do not have it. Later passes change a line's
 # "text" (the word list's fixes, a known text, a second reader, note
 # markers) and leave "words" alone, so "words" is evidence about the first
@@ -161,14 +163,16 @@ def _letters_of(tok: str) -> str:
 def keep_words(ln: dict) -> None:
     """End of the page analysis: the private word list of a line ("_w0")
     becomes its "words". Words that left the line since (a running head
-    split into its pieces) are dropped, and a line read again by another
-    model keeps the boxes without the first reader's confidences."""
+    split into its pieces) are dropped. A line read again by another
+    model has that model's words (rashi._own_words); if it could not give
+    them, the boxes stay without the first reader's confidences."""
     w0 = ln.pop("_w0", None)
+    own = ln.pop("_wr", False)   # the words are the line reader's own (rashi._own_words)
     if not w0:
         return
     x0, _, x1, _ = ln["bbox"]
     ws = [w for w in w0 if x0 - 2 <= (w[1] + w[2]) / 2 <= x1 + 2]
-    if ln.get("ocr"):
+    if ln.get("ocr") and not own:
         ws = [[w[0], w[1], w[2], None] for w in ws]
     if ws:
         ln["words"] = ws

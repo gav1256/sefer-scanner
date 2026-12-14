@@ -68,17 +68,46 @@ def _runs(word, f):
     return out
 
 
+# A word may carry a raised note marker after it: "word" + MARK_SEP + "יב"
+# (only the note books of notes_corpus() make such words). The marker is
+# set small and raised, as a footnote call is.
+MARK_SEP = "\ue000"
+MARK_SIZE, MARK_RISE = 0.58, 0.40
+MARK_GAP = [0.06]      # white between a word and its marker, in type sizes (book_notes sets it per book)
+
+
+def _mark_font(f):
+    name = next(k for k, v in _fc.items() if v is f)[0]
+    name = name[:-2] if name.endswith("_b") else name
+    return font("frank" if name.startswith("rashi") else name, max(8, round(f.size * MARK_SIZE)))
+
+
 def wlen(word, f):
+    if MARK_SEP in word:
+        word, mark = word.split(MARK_SEP)
+        return wlen(word, f) + MARK_GAP[0] * f.size + _mark_font(f).getlength(mark, direction="rtl")
     return sum(g.getlength(t, direction="rtl") for t, g in _runs(word, f))
 
 
 def draw_word(d, x_right, y, word, f):
-    """Draw a word right to left ending at x_right (its right edge)."""
+    """Draw a word right to left ending at x_right (its right edge).
+    Returns the box of its raised marker, if it has one."""
+    mark = None
+    if MARK_SEP in word:
+        word, mark = word.split(MARK_SEP)
     x = x_right
     for t, g in _runs(word, f):
         w = g.getlength(t, direction="rtl")
         d.text((x - w, y), t, font=g, fill=0, direction="rtl", anchor="ls")
         x -= w
+    if mark:
+        g = _mark_font(f)
+        w = g.getlength(mark, direction="rtl")
+        x -= MARK_GAP[0] * f.size
+        yb = y - MARK_RISE * f.size
+        d.text((x - w, yb), mark, font=g, fill=0, direction="rtl", anchor="ls")
+        return [int(x - w), int(yb - 0.78 * g.size), int(x), int(yb + 0.1 * g.size)]
+    return None
 
 
 class Page:
@@ -107,14 +136,20 @@ class Page:
         else:
             x = x1
         right = x
-        for w, f, ww in zip(words, fs, ws):
-            draw_word(self.d, x, y, w, f)
+        marks = []
+        for i, (w, f, ww) in enumerate(zip(words, fs, ws)):
+            mb = draw_word(self.d, x, y, w, f)
+            if mb:
+                marks.append({"text": w.split(MARK_SEP)[1], "bbox": mb, "after": i})
             x -= ww + gap
         left = x + gap
         asc = int(0.78 * size)
-        self.lines.append({"text": " ".join(words), "bbox": [int(left), int(y - asc), int(right), int(y + 0.28 * size)],
+        self.lines.append({"text": " ".join(w.split(MARK_SEP)[0] for w in words),
+                           "bbox": [int(left), int(y - asc), int(right), int(y + 0.28 * size)],
                            "stream": stream, "para": para, "role": role, "size": size,
                            "font": fname})
+        if marks:
+            self.lines[-1]["marks"] = marks
 
     def save(self, out: Path):
         rng = self.rng
@@ -141,7 +176,7 @@ class Page:
             dx, dy = x - W / 2, y - H / 2
             return W / 2 + c * dx + s * dy, H / 2 - s * dx + c * dy
 
-        for l in self.lines:
+        for l in self.lines + [m for l in self.lines for m in l.get("marks", [])]:
             x0, y0, x1, y1 = l["bbox"]
             pts = [rot(x, y) for x in (x0, x1) for y in (y0, y1)]
             l["bbox"] = [int(min(p[0] for p in pts)), int(min(p[1] for p in pts)),
@@ -307,6 +342,110 @@ def book_prose(name, paras, title, chapter_titles, rng, out, n_pages=4, notes=No
             if flow.i < nxt:
                 break
         pg.save(out / f"p{n + 1:03d}.jpg")
+
+
+def book_notes(name, paras, note_texts, title, rng, out, n_pages=4, first=1, digits=False, fname="frank",
+               every=(22, 55), gap=0.06):
+    """Prose with footnotes called from the text: a raised numeral after a
+    word (Hebrew letters, or digits), and at the foot of the same page the
+    note that opens with that numeral and a stop. Ground truth: each main
+    line's "marks" (text, bbox, the word it follows), and each note's
+    lines under the paragraph id "n<number>"."""
+    label = (lambda v: str(v)) if digits else _heb_num
+    MARK_GAP[0] = gap
+    # a marker after a word every so often (not after a heading, nor the last word of a paragraph)
+    n, gap, marked = first, rng.randint(*every), []
+    for pid, words, bold in paras:
+        words = list(words)
+        if not pid.startswith("H"):
+            for i in range(len(words) - 1):
+                gap -= 1
+                if gap <= 0 and len(words[i]) >= 2:
+                    words[i] += MARK_SEP + label(n)
+                    n, gap = n + 1, rng.randint(*every)
+        marked.append((pid, words, bold))
+    flow = Flow(marked)
+    size = rng.choice([34, 36, 38])
+    lead = rng.choice([1.5, 1.6])
+    nsize, nlead = size - 10, 1.4
+    npitch = nsize * nlead
+    k = 0
+    for pn in range(n_pages):
+        pg = Page(name, pn + 1, rng)
+        pg.family = "notes"
+        top = running_head(pg, title, 31 + pn)
+        pg.head_phrase = " ".join(title)
+        y = top + 90
+        y_max = H - 150 - rng.choice([560, 640, 720])
+        while not flow.done() and y <= y_max:
+            pid, words, _ = flow.paras[flow.i]
+            if pid.startswith("H") and flow.w == 0:
+                hs = size + 14
+                if y + hs * 3 > y_max:
+                    break
+                y += int(hs * 0.6) if y > top + 120 else 0
+                pg.word_line(words, 150, W - 150, y, fname + "_b", hs, False, "main", pid, "heading", align="center")
+                y += int(hs * 1.9)
+                flow.i += 1
+                continue
+            nxt = next((j for j in range(flow.i, len(flow.paras)) if flow.paras[j][0].startswith("H")),
+                       len(flow.paras))
+            sub = Flow(flow.paras[:nxt])
+            sub.i, sub.w = flow.i, flow.w
+            y = sub.fill(pg, 150, W - 150, y, y_max, fname, size, lead, "main", indent=size * 2)
+            flow.i, flow.w = sub.i, sub.w
+            if flow.i < nxt:
+                break
+        # the notes of the markers set on this page, in the room under the rule
+        called = [m["text"] for l in pg.lines for m in l.get("marks", [])]
+        foot_top = int(y - size * lead + 0.28 * size) + 110
+        pg.d.line([(W - 150 - 500, foot_top - 40), (W - 150, foot_top - 40)], fill=0, width=2)
+        room = max(len(called), int((H - 150 - foot_top) / npitch) + 1)
+        f = font(fname, nsize)
+        per_line = (W - 300) / (f.getlength("מילה ") or 1)
+        ny = foot_top
+        for j, lab in enumerate(called):
+            lines_left = room - (len(called) - j - 1)       # every later note keeps a line
+            want = min(lines_left, rng.choice([1, 2, 2, 3]))
+            text = note_texts[k % len(note_texts)].split()
+            k += 1
+            words = [lab + "."] + text[:max(3, int(per_line * (want - rng.uniform(0.2, 0.7))))]
+            nf = Flow([(f"n{lab}", words, 1)])
+            before = len(pg.lines)
+            ny = nf.fill(pg, 150, W - 150, ny, H - 100, fname, nsize, nlead, "notes")
+            room -= len(pg.lines) - before
+        pg.save(out / f"p{pn + 1:03d}.jpg")
+
+
+def _heb_num(n):
+    """n (1-499) in Hebrew letters."""
+    h, r = divmod(n, 100)
+    return "".join(["", "ק", "ר", "ש", "ת"][h]) + _heb(r)
+
+
+def notes_corpus(out_root: Path, seed=11):
+    """Books whose footnotes are called by raised numerals in the text, with
+    the truth of every marker and note (book_notes). Kept apart from main():
+    the regression baseline is made on main()'s books."""
+    rng = random.Random(seed)
+    out_root.mkdir(parents=True, exist_ok=True)
+    notes = [t for c in (20, 21, 22, 23) for t in S.paragraphs(f"Kitzur Shulchan Arukh {c}")]
+    manifest = []
+    # markers set off from their word (gap 0.12-0.16 of the type size), and set tight against it (0.06)
+    for ch, first, digits, fname, gap in ((2, 1, False, "frank", 0.14), (4, 12, False, "david", 0.06),
+                                          (6, 154, False, "frank", 0.12), (8, 1, True, "frank", 0.16),
+                                          (10, 37, True, "david", 0.12), (13, 88, False, "frank", 0.06)):
+        ps = []
+        for c in (ch, ch + 1):
+            ps.append((f"H{c}", ["פרק", HEB_NUM[c]], 0))
+            ps += [(f"c{c}p{i}", t.split(), 0) for i, t in enumerate(S.paragraphs(f"Mesilat Yesharim {c}"))]
+        name = f"notes-mesilat-{ch}"
+        d = out_root / name
+        d.mkdir(exist_ok=True)
+        book_notes(name, ps, notes, ["מסילת", "ישרים"], rng, d, first=first, digits=digits, fname=fname, gap=gap)
+        manifest.append({"book": name, "source": f"Mesilat Yesharim {ch} + Kitzur notes", "family": "notes",
+                         "first_note": first, "digits": digits, "marker_gap": gap})
+    (out_root / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def book_twocol(name, paras, title, rng, out, n_pages=4):
@@ -520,4 +659,7 @@ def main(out_root: Path, seed=7):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if "--notes" in sys.argv:      # python synth.py OUT --notes: the note-marker books only
+        notes_corpus(Path([a for a in sys.argv[1:] if a != "--notes"][0]))
+    else:
+        main(Path(sys.argv[1]))

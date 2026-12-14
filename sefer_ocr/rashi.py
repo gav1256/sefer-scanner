@@ -127,6 +127,24 @@ def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
     return c
 
 
+def _own_words(im: Image.Image, ln: dict, ws: list[dict]) -> None:
+    """The line now carries the text of a line reader: its words (combine
+    .words_of dicts: text, the reader's own word confidence, box in the
+    line crop) replace the page reader's as the line's kept words
+    (layout.keep_words), with the boxes back in page pixels."""
+    if not ws or any(w.get("box") is None for w in ws):
+        return
+    x0, y0, x1, y1 = ln["bbox"]
+    body = ln.get("body", 0)
+    scale = min(4.0, max(1.0, 30.0 / max(body or max(1, y1 - y0) * 0.6, 1)))   # as _crop
+    if scale <= 1.05:
+        scale = 1.0
+    ox = max(0, x0 - 2)
+    ln["_w0"] = [[w["s"], int(round(ox + w["box"][0] / scale)), int(round(ox + w["box"][2] / scale)),
+                  int(round(w["wc"]))] for w in ws]
+    ln["_wr"] = True
+
+
 # tesseract processes one call of read_lines() may start; None: up to 4.
 # extract's page pool sets it to 1 in its workers, so pools do not multiply.
 LINE_WORKERS: int | None = None
@@ -343,7 +361,8 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
         return _apply_talmud(im, todo, lines, got, dwords, square, tessdata)
     forced = _lexicon_vote(todo, level, rashi_main, reading, side) if mode == "auto" else set()
     changed = 0
-    for ln, (text, conf) in zip(lines, got):
+    dwords += [None] * (len(lines) - len(dwords))
+    for ln, (text, conf), dw in zip(lines, got, dwords):
         if not text:
             continue
         new, old = score(text, conf), score(ln.get("text", ""), ln.get("conf", 0))
@@ -352,6 +371,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
         # does a pointed line (a verse quoted in square type)
         if mode == "all" or id(ln) in forced or (side[id(ln)] and new + 10 >= old and not _pointed(ln.get("text", ""))):
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
+            _own_words(im, ln, dw)
             changed += 1
     for sg in todo:
         sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
@@ -496,13 +516,17 @@ def _apply_talmud(im: Image.Image, todo: list[dict], lines: list[dict], got: lis
             continue
         diff = score(text, conf) - score(t2, c2)
         if text and t2 and dw and vw:
-            merged, _ = combine.merge(dw, vw, diff, ln.get("text", ""), lex, fix_mirrored_brackets)
+            mw: list = []
+            merged, _ = combine.merge(dw, vw, diff, ln.get("text", ""), lex, fix_mirrored_brackets, mw)
             ln["text"], ln["conf"], ln["ocr"] = merged, round(conf, 1), MODEL
+            _own_words(im, ln, mw)
         elif text and diff + TALMUD_MARGIN >= 0:
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
+            _own_words(im, ln, dw)
         else:
             ln["text"], ln["conf"] = fix_mirrored_brackets(t2), round(c2, 1)
             ln.pop("ocr", None)
+            _own_words(im, ln, vw)
         changed += 1
     for sg in todo:
         sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
