@@ -1008,6 +1008,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         for pi, (a, b) in enumerate(parts):
             box = [a, 0, b, H]
             st = page_stats(gray, per[pi], box, hebrew, lex, hf[pi]) if gray is not None else {"lines": len(per[pi])}
+            if lay.get("error"):     # the reader failed on this page (extract._read_page)
+                st["error"] = str(lay["error"])
             st["contents"] = contents_page(segs_of[pi])
             side = ""
             if len(parts) == 2:
@@ -1063,6 +1065,9 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             s["stats"]["turned"] = turned(s["gray"], s["box"], s["hebrew"])
             if s["stats"]["turned"]:
                 iss = _issues(s["stats"], book)
+        if s["stats"].get("error"):
+            iss = [{"kind": "error", "level": "rescan",
+                    "text": f"the page could not be read ({_short(s['stats']['error'])})"}]
         if iss:
             pages.append({"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
                           "side": s["side"], "printed": s["printed"], "issues": iss,

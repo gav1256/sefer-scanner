@@ -9,6 +9,7 @@ Kinds:
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
@@ -96,7 +97,7 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
                pages: set[int] | None = None) -> list[Path]:
     """One PNG per page (or per page in `pages`, counted from 1)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    prefix = prefix or re.sub(r"\W+", "_", pdf.stem.strip()).strip("_").lower()
+    prefix = prefix or _pdf_prefix(pdf)
     paths = []
     with pymupdf.open(pdf) as doc:
         for i, page in enumerate(doc, 1):
@@ -727,15 +728,53 @@ def write_links(work: Path) -> list:
     return links
 
 
+def _failed_before(lp: Path) -> bool:
+    """Is the layout there only a note that the page could not be read?"""
+    try:
+        return lp.stat().st_size < 4000 and bool(json.loads(lp.read_text(encoding="utf-8")).get("error"))
+    except (OSError, ValueError):
+        return False
+
+
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
                adapted: dict | None = None) -> Path:
     """Read one page image into layout_dir/<stem>.json (kept if it is
     there). adapted: read the page again with the book's tuned model; the
-    layout there stays until the new one is complete and takes its place."""
+    layout there stays until the new one is complete and takes its place.
+
+    A page that cannot be read does not stop the book: the error is printed
+    and a layout with no segments and an "error" field is written (rescan
+    lists the page as not read), and the next run tries the page again. A
+    page that fails on the re-read keeps the layout it had."""
     lp = layout_dir / (img.stem + ".json")
-    if lp.exists() and not adapted:
+    if lp.exists() and not adapted and not _failed_before(lp):
         return lp
+    try:
+        return _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
+                             rashi_mode, heb, gkey, adapted)
+    except Exception as e:
+        import traceback
+        why = f"{type(e).__name__}: {e}"
+        print(f"ERROR: {img.name} could not be read ({why}); going on with the next page", flush=True)
+        traceback.print_exc(file=sys.stderr)
+        if adapted and lp.exists():
+            return lp
+        try:
+            with Image.open(img) as im:
+                size = list(im.size)
+        except Exception:
+            size = [0, 0]
+        fileio.write_json(lp, {"image": img.name, "size": size, "body_size": 0.0, "segments": [], "paragraphs": [],
+                               "streams": [], "page_kinds": [], "direction": flow.direction_of(source),
+                               "source": src_name, "target": target, "extractor": version, "gutter": None,
+                               "error": why[:300]})
+        return lp
+
+
+def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, dewarp: bool,
+                  keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
+                  adapted: dict | None = None) -> Path:
     if not adapted:
         upright(img)
     if version == 1:
@@ -769,6 +808,32 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
     fileio.write_json(lp, data)
     print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
     return lp
+
+
+def _pdf_prefix(pdf: Path) -> str:
+    return re.sub(r"\W+", "_", pdf.stem.strip()).strip("_").lower()
+
+
+def _page_names(inputs: list[Path]) -> dict:
+    """input -> the name its page files get in the work folder: a photo's
+    file name without the ending, a PDF's name made plain (render_pdf adds
+    the page). Two inputs with the same name from different folders
+    (vol1/p001.jpg, vol2/p001.jpg), which used to share one page file so
+    that the second was never read, are told apart: the first keeps the
+    name, each later one gets a short code made from its own path, the
+    same on every run. The same file given twice keeps one name."""
+    names: dict = {}
+    taken: dict[str, str] = {}    # name in use (lower case: Windows file names) -> the file that has it
+    for src in inputs:
+        pdf = src.suffix.lower() == ".pdf"
+        name = _pdf_prefix(src) if pdf else src.stem
+        full = os.path.abspath(str(src))
+        key = ("pdf:" if pdf else "img:") + name.lower()
+        if taken.setdefault(key, full) != full:
+            name = f"{name}_{hashlib.sha1(full.encode('utf-8')).hexdigest()[:6]}"
+            print(f"{src} has the same name as {taken[key]}: its pages are kept as {name}", flush=True)
+        names[src] = name
+    return names
 
 
 WORKERS_ENV = "SEFER_OCR_WORKERS"
@@ -880,15 +945,20 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
     imgs_all: list[Path] = []
     jobs: list[tuple] = []
+    names = _page_names(inputs)
     for src in inputs:
         if src.suffix.lower() == ".pdf":
-            imgs = render_pdf(src, pages_dir, dpi)
+            imgs = render_pdf(src, pages_dir, dpi, prefix=names[src])
         else:
             # page photos are copied into the work folder (they are turned
             # and straightened in place, and render/translate look there)
-            dst = pages_dir / (src.stem + ".png")
+            dst = pages_dir / (names[src] + ".png")
             if not dst.exists():
-                save_png(Image.open(src).convert("RGB"), dst)
+                try:
+                    save_png(Image.open(src).convert("RGB"), dst)
+                except Exception as e:   # not an image, or a broken one: _read_page notes the page as not read
+                    print(f"ERROR: {src} could not be opened ({type(e).__name__}: {e})", flush=True)
+                    dst.unlink(missing_ok=True)
             imgs = [dst]
         imgs_all += imgs
         jobs += [(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source, target,
