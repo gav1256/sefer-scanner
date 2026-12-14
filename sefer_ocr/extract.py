@@ -14,6 +14,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -767,11 +768,78 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
     return lp
 
 
+WORKERS_ENV = "SEFER_OCR_WORKERS"
+
+
+def default_workers() -> int:
+    """Pages read at the same time when the caller does not say: the
+    SEFER_OCR_WORKERS variable, else the processor's cores less one, 4 at
+    most (the computer is usually doing other work too). 1 reads the pages
+    one after another, as before. A program packed into one file
+    (PyInstaller) gets 1 unless the variable is set: it must call
+    multiprocessing.freeze_support() first, or each worker would open the
+    whole program again."""
+    env = os.environ.get(WORKERS_ENV, "").strip()
+    if env:
+        try:
+            return max(1, int(env))
+        except ValueError:
+            pass
+    if getattr(sys, "frozen", False):
+        return 1
+    return max(1, min(4, (os.cpu_count() or 2) - 1))
+
+
+def _worker_init(tessdata: str | None) -> None:
+    """Set up one process of the page pool: the model folder (a module
+    global, which a new process does not inherit on Windows), one tesseract
+    process per line batch so pools do not multiply, and a lower priority,
+    so the computer stays usable while a book is read."""
+    global TESSDATA
+    TESSDATA = tessdata
+    rashi.LINE_WORKERS = 1
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.SetPriorityClass(k.GetCurrentProcess(), 0x00004000)   # BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            os.nice(5)
+    except Exception:
+        pass
+
+
+def _read_pages(jobs: list[tuple], workers: int) -> list[Path]:
+    """Run _read_page for each job (its arguments), `workers` pages at a
+    time in processes of their own, and return the layout paths in the
+    order given. Each page is read just as it is alone (a page's reading
+    depends on nothing but its image), so the result does not depend on
+    `workers`. If the processes cannot be started or one dies, the pages
+    left are read one after another."""
+    todo = [j for j in jobs if not (j[2] / (j[0].stem + ".json")).exists()]
+    n = min(workers, len(todo))
+    if n > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures.process import BrokenProcessPool
+        try:
+            # "spawn" everywhere: what Windows does, and safe with the
+            # threads OpenCV has already started in this process
+            with ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_worker_init, initargs=(TESSDATA,)) as ex:
+                for f in [ex.submit(_read_page, *j) for j in todo]:
+                    f.result()
+        except BrokenProcessPool as e:
+            print(f"reading pages one at a time (the page workers stopped: {e})", flush=True)
+    return [_read_page(*j) for j in jobs]
+
+
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
-            english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto") -> list[Path]:
+            english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
+            workers: int | None = None) -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
@@ -783,7 +851,9 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     typeface when many words it reads are not in the word list, and reads
     the book again (adapt.py); 'on' always; 'off' never. known_text:
     'auto' (default) corrects lines that read as Tanakh or Targum Onkelos
-    from the known text (known.py); 'off' leaves them as read."""
+    from the known text (known.py); 'off' leaves them as read. workers:
+    pages read at the same time, each in a process of its own (None:
+    default_workers(); 1: one after another); the result is the same."""
     global TESSDATA
     TESSDATA = tessdata
     gkey = None
@@ -801,22 +871,26 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     layout_dir = work / "layout"
     layout_dir.mkdir(parents=True, exist_ok=True)
     pages_dir.mkdir(parents=True, exist_ok=True)
-    out = []
+    workers = default_workers() if workers is None else max(1, int(workers))
+    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
     imgs_all: list[Path] = []
+    jobs: list[tuple] = []
     for src in inputs:
         if src.suffix.lower() == ".pdf":
-            imgs_all += render_pdf(src, pages_dir, dpi)
+            imgs = render_pdf(src, pages_dir, dpi)
         else:
             # page photos are copied into the work folder (they are turned
             # and straightened in place, and render/translate look there)
             dst = pages_dir / (src.stem + ".png")
             if not dst.exists():
                 save_png(Image.open(src).convert("RGB"), dst)
-            imgs_all.append(dst)
-        for img in imgs_all[len(out):]:
-            out.append(_read_page(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source,
-                                  target, rashi_mode, heb, gkey))
-    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+            imgs = [dst]
+        imgs_all += imgs
+        jobs += [(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source, target,
+                  rashi_mode, heb, gkey) for img in imgs]
+    if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
+        rashi.ensure_model(TESSDATA)   # downloaded once here, not by every worker at once
+    out = _read_pages(jobs, workers)
     if version == 3 and hebrew and rashi_mode != "off" and adapt != "off":
         lays = {lp: json.loads(lp.read_text(encoding="utf-8")) for lp in out}
         if not all(x.get("adapted") for x in lays.values()):
@@ -825,12 +899,14 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                 # read the book again with the tuned model
                 TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None,
                                                 rashi.ensure_model(TESSDATA)]))
+                again = []
                 for lp, img in zip(out, imgs_all):
                     old = lays[lp]
                     lp.unlink()
-                    _read_page(img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
-                               source, target, rashi_mode, heb, gkey,
-                               adapted={"gutter": old.get("gutter"), "curl": old.get("curl")})
+                    again.append((img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
+                                  source, target, rashi_mode, heb, gkey,
+                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}))
+                _read_pages(again, workers)
     if version == 3 and hebrew:
         _adapt.fix_square(out)
         _adapt.fix_split_chet(out)

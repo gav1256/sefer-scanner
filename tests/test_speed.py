@@ -106,3 +106,49 @@ def test_vote_sample_reads_nothing_on_a_pointed_page_and_all_with_commentary():
     assert rashi._vote_settled(plain, {id(ln): ("אלא שאגי", 60.0) for ln in sample})
     # a stream that reads better as Rashi script is never settled early
     assert not rashi._vote_settled(plain, {id(ln): (SQUARE, 99.0) for ln in sample})
+
+
+@needs_tesseract
+def test_pages_read_in_a_pool_give_the_same_files_as_one_by_one(tmp_path):
+    from .conftest import make_page
+    imgs = []
+    for i in (1, 2, 3):
+        p = tmp_path / f"page_{i:03d}.png"
+        make_page(p, i)
+        imgs.append(p)
+    outs = {}
+    for w in (1, 2):
+        work = tmp_path / f"w{w}"
+        got = extract.extract(imgs, work, rashi_mode="off", workers=w)
+        assert [p.stem for p in got] == ["page_001", "page_002", "page_003"]
+        outs[w] = [p.read_bytes() for p in got] + [(work / "flow.json").read_bytes()]
+    assert outs[1] == outs[2]
+
+
+def test_default_workers_can_be_set_and_is_modest(monkeypatch):
+    monkeypatch.delenv(extract.WORKERS_ENV, raising=False)
+    assert 1 <= extract.default_workers() <= 4
+    monkeypatch.setenv(extract.WORKERS_ENV, "1")
+    assert extract.default_workers() == 1
+    monkeypatch.setenv(extract.WORKERS_ENV, "6")
+    assert extract.default_workers() == 6
+    monkeypatch.setenv(extract.WORKERS_ENV, "many")
+    monkeypatch.setattr(extract.sys, "frozen", True, raising=False)
+    assert extract.default_workers() == 1
+
+
+def test_read_pages_goes_on_one_by_one_when_the_pool_breaks(tmp_path, monkeypatch):
+    import concurrent.futures as cf
+    from concurrent.futures.process import BrokenProcessPool
+
+    class Broken:
+        def __init__(self, *a, **k): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def submit(self, *a): raise BrokenProcessPool("no workers")
+
+    seen = []
+    monkeypatch.setattr(cf, "ProcessPoolExecutor", Broken)
+    monkeypatch.setattr(extract, "_read_page", lambda img, *a: seen.append(img) or img)
+    jobs = [(tmp_path / f"p{i}.png", "src", tmp_path) for i in range(3)]
+    assert extract._read_pages(jobs, 3) == [j[0] for j in jobs] and len(seen) == 3
