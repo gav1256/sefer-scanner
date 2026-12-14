@@ -78,6 +78,28 @@ def test_fix_square_leaves_abbreviations_and_two_way_pairs(tmp_path, monkeypatch
     assert out == ["רבר", "אמד", "מן", "ואומר", "הרבש\"ע"]
 
 
+def test_fix_square_learns_dictarashi_lines_on_their_own(tmp_path, monkeypatch):
+    """Bold square type read by DictaRashi fills the gap of its ה (חבשר):
+    those lines get their own pairs; a page re-read by a tuned reader is left
+    alone, and the square reader's lines learn nothing from them."""
+    import json
+    lex = {"הבשר": 400, "הדבר": 500, "שלמה": 300, "הוא": 900, "וחלב": 50}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    dr = [{"text": "חבשר חדבר שלמח חוא", "bbox": [0, 0, 10, 10], "ocr": "DictaRashi"}] * 3
+    sq = [{"text": "חבשר", "bbox": [0, 0, 10, 10]}]
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": dr + sq, "text": ""}]}, ensure_ascii=False),
+                  encoding="utf-8")
+    tuned = tmp_path / "q.json"
+    tuned.write_text(json.dumps({"extractor": 3, "adapted": True, "segments": [{"lines": dr[:1], "text": ""}]},
+                                ensure_ascii=False), encoding="utf-8")
+    assert adapt.fix_square([lp, tuned]) == 3
+    out = json.loads(lp.read_text(encoding="utf-8"))["segments"][0]["lines"]
+    assert out[0]["text"] == "הבשר הדבר שלמה הוא"
+    assert out[3]["text"] == "חבשר"
+    assert json.loads(tuned.read_text(encoding="utf-8"))["segments"][0]["lines"][0]["text"] == "חבשר חדבר שלמח חוא"
+
+
 def test_fix_split_chet_reads_two_zayins_as_chet(tmp_path, monkeypatch):
     import json
     from sefer_ocr import adapt, lexicon

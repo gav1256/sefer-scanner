@@ -276,16 +276,22 @@ _ABBREV = re.compile("[\"'\u05f3\u05f4\u201c\u201d]")
 
 
 def fix_square(layouts: list[Path]) -> int:
-    """Undo the square-type reader's letter confusions in one book, without
-    training: a worn or old face (the Baer siddur of 1901 reads ט for מ
-    and כ for ב all through) makes the same few swaps everywhere. Letter
-    pairs are learned from the book's own unpointed square-type lines
-    (learn_pairs) and applied only to words not in the word list, never to
-    pointed words, and only pairs of look-alike letters
-    (SQUARE_LOOKALIKE); a word the list knows is left alone (שים is not changed
+    """Undo a reader's letter confusions in one book, without training: a
+    worn or old face (the Baer siddur of 1901 reads ט for מ and כ for ב all
+    through) makes the same few swaps everywhere. Letter pairs are learned
+    from the book's own unpointed lines (learn_pairs), separately for each
+    reader (the square-type reader, and DictaRashi on lines it read), and
+    applied only to words not in the word list, never to pointed words, and
+    only pairs of look-alike letters (SQUARE_LOOKALIKE; for DictaRashi also
+    RASHI_LOOKALIKE); a word the list knows is left alone (שים is not changed
     to the commoner שום). A typeface the reader knows yields no pairs (Vilna,
     Dicta, Bomberg, the format pages in square print) and nothing changes.
-    Returns the number of lines changed; the layouts are rewritten."""
+    DictaRashi's lines on a page read again by a reader tuned to the book
+    (tune: "adapted") are left as they are: the tuning saw those confusions.
+    Bold square type that DictaRashi reads better than the square reader
+    (lexicon vote) still fills the gap of its ה: חקב"ח, חפרח (HebrewBooks
+    2230, New York 1921). Returns the number of lines changed; the layouts are
+    rewritten."""
     lex = lexicon.load()
     if lex is None:
         return 0
@@ -294,10 +300,28 @@ def fix_square(layouts: list[Path]) -> int:
         lay = json.loads(lp.read_text(encoding="utf-8"))
         if lay.get("extractor") == 3:
             lays[lp] = lay
+    readers = {ln.get("ocr") or "" for lay in lays.values() for s in lay["segments"] for ln in s["lines"]
+               if ln.get("text") and (not ln.get("ocr") or ln.get("ocr") in RASHI_READERS)}
+    changed = 0
+    for reader in sorted(readers):
+        changed += _fix_reader(lays, reader, lex)
+    return changed
 
-    def square(ln):
-        return ln.get("text") and not ln.get("ocr")
-    words = Counter(w for lay in lays.values() for s in lay["segments"] for ln in s["lines"] if square(ln)
+
+RASHI_READERS = ("DictaRashi",)
+# Rashi-type look-alikes (see the docstring at the top): ש/ס, ש/ט, ע/ט, ד/ר, נ/כ, צ/ב
+RASHI_LOOKALIKE = {frozenset(p) for p in ("סש", "טש", "עט", "דר", "נכ", "בצ")}
+
+
+def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
+    """fix_square for the lines one reader read ("" = the square-type reader)."""
+    look = SQUARE_LOOKALIKE | (RASHI_LOOKALIKE if reader else set())
+
+    def mine(ln, lay):
+        if not ln.get("text") or (ln.get("ocr") or "") != reader:
+            return False
+        return not (reader and lay.get("adapted"))
+    words = Counter(w for lay in lays.values() for s in lay["segments"] for ln in s["lines"] if mine(ln, lay)
                     for t in _POINTS.sub("", ln["text"]).split() if not _ABBREV.search(t)
                     for w in _WORD.findall(t))
     learned = learn_pairs(words, lex, SQUARE_PAIR_MIN)
@@ -312,7 +336,7 @@ def fix_square(layouts: list[Path]) -> int:
     def two_way_ok(a, b):
         return (sum(words.values()) >= SQUARE_TWO_WAY_WORDS and rate[(a, b)] >= SQUARE_TWO_WAY_RATE
                 and rate[(b, a)] >= SQUARE_TWO_WAY_RATE)
-    pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in SQUARE_LOOKALIKE
+    pairs = {a: al for a, al in ((a, [(b, r) for b, r in al if frozenset(a + b) in look
                                       and ((b, a) not in both or two_way_ok(a, b))])
                                  for a, al in learned.items()) if al}
     if not pairs:
@@ -333,7 +357,7 @@ def fix_square(layouts: list[Path]) -> int:
         for s in lay["segments"]:
             hit = False
             for ln in s["lines"]:
-                if square(ln):
+                if mine(ln, lay):
                     t = re.sub(r"\S+", token, ln["text"])
                     if t != ln["text"]:
                         ln["text"], hit = t, True
@@ -344,7 +368,8 @@ def fix_square(layouts: list[Path]) -> int:
             lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
             changed += n
     if changed:
-        print("square-type confusions: " + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al)
+        print(f"{'square-type' if not reader else reader} confusions: "
+              + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al)
               + f" ({changed} lines fixed)", flush=True)
     return changed
 
