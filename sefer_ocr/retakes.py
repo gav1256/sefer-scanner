@@ -32,6 +32,7 @@ from PIL import Image
 
 from difflib import SequenceMatcher
 
+from .layout import join_lines
 from . import fileio
 
 MIN_WORDS = 30          # a page needs this many words to be matched by its words
@@ -129,7 +130,7 @@ def _line_sim(a: str, b: str) -> float:
 
 
 def _joined(lines: list[dict]) -> str:
-    return " ".join(l["text"] for l in lines if l.get("text")).replace("- ", "")
+    return join_lines(l["text"] for l in lines if l.get("text"))
 
 
 _STRIP = "()[],.;:\"'׳״!?-–—"

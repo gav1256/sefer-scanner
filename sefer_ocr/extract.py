@@ -373,7 +373,8 @@ def analyse(img: Path, langs: str = "eng+heb", keep_script: re.Pattern = HEB,
         s.__dict__.pop("bbox_x0", None); s.__dict__.pop("bbox_x1", None)
         s.id = f"s{i}"
         s.bbox = _union([l.bbox for l in s.lines])
-        s.text = " ".join(l.text for l in s.lines).replace("- ", "")
+        # extractor 1 is kept exactly as it was (its translations are stored by text)
+        s.text = L.join_lines(l.text for l in s.lines) if mixed else " ".join(l.text for l in s.lines).replace("- ", "")
     w, h = Image.open(img).size
     out = [asdict(s) for s in segs]
     # pages are often photographed as two-page spreads: heads and feet per half

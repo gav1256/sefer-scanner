@@ -32,6 +32,7 @@ from typing import Callable
 import cv2
 import numpy as np
 
+from .layout import join_lines
 from . import fileio
 from . import lexicon
 from . import marks as _marks
@@ -737,7 +738,7 @@ def drop_caps(lay: dict, pg: Page, read_letter, cands: list[list[int]], directio
         if not letter:
             continue
         ln["text"] = " ".join(toks)
-        s["text"] = " ".join(l["text"] for l in s["lines"] if l["text"]).replace("- ", "")
+        s["text"] = join_lines(l["text"] for l in s["lines"] if l["text"])
         e = {"type": "initial", "bbox": [int(v) for v in b], "holds": [s["id"]], "text": letter, "drop_cap": True,
              "rest": rest, "word": toks[0], "line": [int(v) for v in lb]}
         if guessed:
@@ -1187,7 +1188,7 @@ def _drop_lines(lay: dict) -> None:
             gone.add(s["id"])
             continue
         s["lines"] = keep
-        s["text"] = " ".join(ln["text"] for ln in keep if ln["text"]).replace("- ", "")
+        s["text"] = join_lines(ln["text"] for ln in keep if ln["text"])
         s["bbox"] = _union([ln["bbox"] for ln in keep])
     if not gone:
         return
@@ -1327,7 +1328,7 @@ def set_initial(work: Path, key: str, index: int, letter: str, how: str = "ai") 
         if toks and (toks[0] == old or not old):
             toks[0] = word
             ln["text"] = " ".join(toks)
-            sg["text"] = " ".join(l["text"] for l in sg["lines"] if l["text"]).replace("- ", "")
+            sg["text"] = join_lines(l["text"] for l in sg["lines"] if l["text"])
     e.setdefault("ocr_text", e.get("text", ""))
     e["text"], e["word"], e["read_by"] = letter, word, how
     e.pop("guessed", None)
