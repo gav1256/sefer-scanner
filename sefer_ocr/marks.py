@@ -48,9 +48,12 @@ def band(ink: np.ndarray) -> tuple[int, int] | None:
     return int(best[0]), int(best[-1]) + 1
 
 
-def find(ink: np.ndarray, bbox: list[int], body: float) -> list[dict]:
+def find(ink: np.ndarray, bbox: list[int], body: float, loose: bool = False) -> list[dict]:
     """Superscript and subscript groups of one line. ink: the page's binary
-    ink (nonzero = ink), bbox: the line box in page pixels."""
+    ink (nonzero = ink), bbox: the line box in page pixels. loose: a group
+    need not be set off from the letters beside it (a marker set tight
+    against its word): for the second look, where the page's notes say a
+    marker must be (second_look)."""
     x0, y0, x1, y1 = bbox
     h = y1 - y0
     pad = int(round(0.5 * h))
@@ -142,7 +145,7 @@ def find(ink: np.ndarray, bbox: list[int], body: float) -> list[dict]:
             # space between letters (a yod or geresh at the end of a word,
             # ע' or י', touches its letter)
             gap = int(round(0.15 * bh))
-            if body_cols[max(0, gx0 - gap):gx0].any() or body_cols[gx1:gx1 + gap].any():
+            if not loose and (body_cols[max(0, gx0 - gap):gx0].any() or body_cols[gx1:gx1 + gap].any()):
                 continue
             out.append({"kind": kind, "bbox": [int(x0 + gx0), int(Y0 + gy0), int(x0 + gx1), int(Y0 + gy1)],
                         "band": [int(Y0 + top), int(Y0 + bot)]})
@@ -160,13 +163,69 @@ def _token_spans(n_tokens: int, boxes: list | None, bbox: list[int], direction: 
     return spans[::-1] if direction == "rtl" else spans
 
 
+_JUNK_END = re.compile(r"[\"'׳״“”*?°^]+$")
+_JUNK_START = re.compile(r"^[\"'׳״“”*?°^]+")
+
+
+def _without_marker(tok: str, at_end: bool) -> tuple[str, str] | None:
+    """A token that holds a word and what the page reader made of the
+    raised marker beside it (הזמן", הלביי, כלוםי",): (the word, the stops
+    after it), or None when the token does not read as a word with a
+    marker's leavings. at_end: the marker stands after the word."""
+    lex = lexicon.load()
+    m = re.match(r"^([(\[]*)(.*?)([,.:;!?)\]]*)$", tok)
+    lead, core, trail = m.groups()
+    if not at_end:
+        junk = _JUNK_START.search(core)
+        word = core[junk.end():] if junk else core
+        if lex and word and lex.get(word, 0) < lexicon.MIN_COUNT and not junk:
+            for k in (1, 2):
+                if len(word) - k >= 2 and set(word[:k]) <= set("יו") and lex.get(word[k:], 0) >= lexicon.MIN_COUNT:
+                    word, junk = word[k:], True
+                    break
+        ok = bool(word) and (bool(junk) or bool(lex) and lex.get(_bare(word), 0) >= lexicon.MIN_COUNT)
+        return (lead + word, trail) if ok else None
+    junk = _JUNK_END.search(core)
+    word = core[:junk.start()] if junk else core
+    if lex and word and lex.get(_bare(word), 0) < lexicon.MIN_COUNT:
+        # the marker's small letters read as a yod or vav or two on the end of the word
+        for k in (1, 2):
+            if len(word) - k >= 2 and set(word[-k:]) <= set("יו") and lex.get(_bare(word[:-k]), 0) >= lexicon.MIN_COUNT:
+                word, junk = word[:-k], True
+                break
+    ok = bool(word) and len(_bare(word)) >= 2 and (bool(junk) or bool(lex) and lex.get(_bare(word), 0) >= lexicon.MIN_COUNT)
+    return (lead + word, trail) if ok else None
+
+
+def _bare(word: str) -> str:
+    return re.sub(r"[^א-ת]", "", word)
+
+
 def place(line: dict, found: list[dict], readings: list[str | None], direction: str) -> None:
     """Put the read markers into the line: the token that covers a marker
     is replaced by the marker's reading (punctuation after it kept), or the
-    reading is added as a token of its own beside the word it follows."""
+    reading is added as a token of its own after the word it follows. A
+    token that holds the word and the marker (the page reader took the
+    marker for a quote mark on the word, or left it out of the text but
+    inside the word's box) keeps the word, and the marker goes on the side
+    of it where it stands in print. Marks the line already has stay."""
     toks = line["text"].split()
-    spans = _token_spans(len(toks), line.get("_wb"), line["bbox"], direction)
+    boxes = line.get("_wb")
+    real = bool(boxes) and len(boxes) == len(toks)      # spans are the reader's own word boxes
+    spans = _token_spans(len(toks), boxes, line["bbox"], direction)
+    old = [dict(m) for m in line.get("marks", [])]
     marks = []
+
+    def insert(at, txt, f):
+        toks.insert(at, txt)
+        spans.insert(at, (f["bbox"][0], f["bbox"][2]))
+        if real:
+            boxes.insert(at, list(f["bbox"]))
+        for m in marks + old:
+            if m["word"] >= at:
+                m["word"] += 1
+        marks.append({"kind": f["kind"], "text": txt.rstrip(",.:;!?)]"), "bbox": f["bbox"], "word": at})
+
     for f, txt in sorted(zip(found, readings), key=lambda p: -p[0]["bbox"][0] if direction == "rtl"
                          else p[0]["bbox"][0]):
         if not txt:
@@ -178,11 +237,25 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
             ov = min(b, gx1) - max(a, gx0)
             if ov > best_ov:
                 best, best_ov = i, ov
-        if best is not None and best_ov > 0.5 * gw:
+        if best is not None and best_ov > 0.5 * gw and not any(m["word"] == best for m in marks + old):
             a, b = spans[best]
+            wide = b - a > 1.8 * gw + 4
+            if real and wide:
+                # the word's box takes in the marker: on which side of the word does it stand?
+                after = ((gx0 + gx1) / 2 < (a + b) / 2) == (direction == "rtl")
+                kept = _without_marker(toks[best], after)
+                if kept:
+                    word, trail = kept
+                    if after:
+                        toks[best] = word
+                        insert(best + 1, txt + trail, f)
+                    else:
+                        toks[best] = word + trail
+                        insert(best, txt, f)
+                    continue
             core = toks[best].strip(_PUNCT + "()[]?")
             known = _known(core)
-            if not known and (b - a <= 1.8 * gw + 4 or len(core) <= 4 and not re.search(r"[א-ת]{5,}", toks[best])):
+            if not known and (not wide or len(core) <= 4 and not re.search(r"[א-ת]{5,}", toks[best])):
                 # the token is the marker (misread): keep its trailing
                 # punctuation, which belongs to the sentence
                 trail = re.search(r"[,.:;)\]]*$", toks[best]).group(0)
@@ -195,16 +268,10 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
             prev = [i for i, (a, b) in enumerate(spans) if a >= gx1 - 2]
         else:
             prev = [i for i, (a, b) in enumerate(spans) if b <= gx0 + 2]
-        at = (max(prev) + 1) if prev else 0
-        toks.insert(at, txt)
-        spans.insert(at, (gx0, gx1))
-        for m in marks:
-            if m["word"] >= at:
-                m["word"] += 1
-        marks.append({"kind": f["kind"], "text": txt, "bbox": f["bbox"], "word": at})
+        insert((max(prev) + 1) if prev else 0, txt, f)
     if marks:
         line["text"] = " ".join(toks)
-        line["marks"] = sorted(marks, key=lambda m: m["word"])
+        line["marks"] = sorted(old + marks, key=lambda m: m["word"])
 
 
 def _known(word: str) -> bool:
@@ -345,11 +412,250 @@ def sequence(readings: list[str]) -> list[str | None]:
     return out
 
 
+# ------------------------------------------------------------ notes and markers
+# A note opens with its number and a stop (יב. / 12. / יב)); the marker in
+# the text carries the same number. So the notes of a page say which
+# markers its text must hold.
+DEBUG = False
+_NOTE = re.compile(r"^[(\[]?([א-ת]{1,4}|\d{1,3})[.)\]]$")
+
+
+def _side(sg: dict) -> str:
+    """The page of a spread a box is on (the first part of its stream id)."""
+    return str(sg.get("stream") or "").split(":")[0]
+
+
+def note_numbers(segments: list[dict]) -> list[dict]:
+    """The notes that open on the page: lines whose first token is a number
+    with a stop, in a run that rises (יב. יג. טו.), each {"n", "label",
+    "seg", "line" (index in the box), "ln"}. One page of a spread at a
+    time. A numbered list in the text gives a run too: the caller believes
+    a run only when a marker of the page calls one of its numbers."""
+    out = []
+    sides: dict[str, list[dict]] = {}
+    for sg in segments:
+        if sg.get("kind") != "text" or sg.get("role") in ("head", "foot", "pageno"):
+            continue
+        for li, ln in enumerate(sg.get("lines", [])):
+            t = (ln.get("text") or "").split()
+            m = _NOTE.match(t[0]) if len(t) >= 2 else None
+            v = value(m.group(1)) if m else None
+            if v:
+                sides.setdefault(_side(sg), []).append({"n": v, "label": m.group(1), "seg": sg, "line": li, "ln": ln,
+                                                        "digits": m.group(1).isdigit()})
+    for cands in sides.values():
+        best = [1] * len(cands)
+        prev = [-1] * len(cands)
+        for j in range(len(cands)):
+            for i in range(j):
+                if cands[i]["digits"] == cands[j]["digits"] and 1 <= cands[j]["n"] - cands[i]["n"] <= 3 \
+                        and best[i] + 1 > best[j]:
+                    best[j], prev[j] = best[i] + 1, i
+        if not cands or max(best) < 2:
+            continue
+        j = max(range(len(cands)), key=lambda k: best[k])
+        chain = []
+        while j >= 0:
+            chain.append(cands[j])
+            j = prev[j]
+        out += chain[::-1]
+    return out
+
+
+def read_note_digits(segments: list[dict], read: Callable[[list[list[int]]], list[str]]) -> int:
+    """Notes numbered in digits: the page reader, reading Hebrew, makes
+    letters of the number a note opens with (56. read אצ.). On a page whose
+    markers or notes are in digits, the first token of each footnote line
+    that looks like a misread number (a few characters and a stop) is read
+    again on its own, and taken when it then reads as digits. Returns the
+    tokens changed."""
+    digit_page = any(m["text"].isdigit() for sg in segments for ln in sg.get("lines", []) for m in ln.get("marks", [])) \
+        or any(n["digits"] for n in note_numbers(segments))
+    if not digit_page:
+        return 0
+    todo = []
+    for sg in segments:
+        if sg.get("kind") != "text" or sg.get("role") != "footnote":
+            continue
+        for ln in sg.get("lines", []):
+            t = (ln.get("text") or "").split()
+            wb = ln.get("_wb")
+            if len(t) >= 2 and wb and len(wb) == len(t) and re.match(r"^[^\s\d]{1,3}[.)]$", t[0]) \
+                    and not any(m["word"] == 0 for m in ln.get("marks", [])):
+                todo.append((sg, ln, t))
+    if not todo:
+        return 0
+    changed = 0
+    for (sg, ln, t), r in zip(todo, read([ln["_wb"][0] for _, ln, _ in todo])):
+        r = re.sub(r"\s+", "", r or "").rstrip(".,:)")
+        if r.isdigit() and 1 <= len(r) <= 3 and int(r) > 0:
+            ln["text"] = " ".join([r + t[0][-1]] + t[1:])
+            changed += 1
+    return changed
+
+
+def _label(n: int, digits: bool) -> str:
+    return str(n) if digits else numeral(n)
+
+
+def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]], list[str]],
+                direction: str = "rtl", notes: list[dict] | None = None) -> int:
+    """Markers the first pass missed, where the page's notes say they must
+    be: notes 12, 13, 14, 15 open on the page and the text has markers 12,
+    13, 15, so a marker 14 stands between 13 and 15. That stretch of the
+    text is searched again with the looser test (find(loose=True): a
+    marker set tight against its word) and each small raised group is read;
+    a group is the marker when it reads as the number expected, in order.
+    (Tried and left out: one letter off, which is the next number, קיב for
+    קיג; and taking the groups of a stretch that holds just as many as it
+    lacks numbers: 1 right, 3 wrong on the synthetic note books.) Only on a
+    page where a marker already calls one of the notes, or whose notes
+    the layout holds to be footnotes. Returns the markers added (each has
+    "how": "notes")."""
+    notes = note_numbers(segments) if notes is None else notes
+    added = 0
+    for side in sorted({_side(n["seg"]) for n in notes}):
+        mine = [n for n in notes if _side(n["seg"]) == side]
+        digits = mine[0]["digits"]
+        first_note = min(n["ln"]["bbox"][1] for n in mine)
+        note_segs = {id(n["seg"]) for n in mine}
+        # the text the markers stand in: above the notes, in reading order
+        lines = [ln for sg in segments if sg.get("kind") == "text" and _side(sg) == side
+                 and id(sg) not in note_segs and sg.get("role") not in ("head", "foot", "pageno")
+                 for ln in sg.get("lines", []) if ln["bbox"][3] <= first_note + 2]
+        have = {}       # number -> (line index, x)
+        for k, ln in enumerate(lines):
+            for m in ln.get("marks", []):
+                v = value(m["text"])
+                if m["kind"] == "sup" and v is not None and m["text"].isdigit() == digits:
+                    have.setdefault(v, (k, (m["bbox"][0] + m["bbox"][2]) / 2))
+        want = [n["n"] for n in mine]
+        if not any(v in have for v in want) and not all(n["seg"].get("role") == "footnote" for n in mine):
+            continue        # nothing ties these numbers to markers: a numbered list
+        missing = [v for v in want if v not in have]
+        anchored = any(v in have for v in want)
+
+        def pos(k, x):      # reading order: line, then along the line
+            return (k, -x if direction == "rtl" else x)
+
+        def below(v):       # the nearest marker found with a smaller number
+            return max((h for h in have if h < v), default=None)
+        # runs of missing numbers between two markers that were found
+        runs: list[list[int]] = []
+        for v in missing:
+            if runs and below(runs[-1][0]) == below(v):
+                runs[-1].append(v)
+            else:
+                runs.append([v])
+        for run in runs:
+            lo = below(run[0])
+            his = [h for h in have if h > run[-1]]
+            # (before the page's first marker: a note may also be called from the page before)
+            start = pos(*have[lo]) if lo is not None else (-1, 0)
+            end = pos(*have[min(his)]) if his else (len(lines), 0)
+            if end <= start:
+                continue
+            cands = []
+            for k in range(max(0, start[0]), min(len(lines), end[0] + 1)):
+                ln = lines[k]
+                held = [m["bbox"] for m in ln.get("marks", [])]
+                strict = find(ink, ln["bbox"], ln.get("body") or ln["height"])
+                for f in find(ink, ln["bbox"], ln.get("body") or ln["height"], loose=True):
+                    x = (f["bbox"][0] + f["bbox"][2]) / 2
+                    if f["kind"] != "sup" or not start < pos(k, x) < end:
+                        continue
+                    if any(min(b[2], f["bbox"][2]) - max(b[0], f["bbox"][0]) > 0 for b in held):
+                        continue
+                    f["_strict"] = any(g["bbox"] == f["bbox"] for g in strict)
+                    cands.append((pos(k, x), ln, f))
+            if not cands or len(cands) > 60:
+                continue
+            cands.sort(key=lambda c: c[0])
+            rd = [clean(t) for t in read([f["bbox"] for _, _, f in cands])]
+            if DEBUG:
+                print("second look", run, [(r, f["_strict"], f["bbox"]) for r, (_, _, f) in zip(rd, cands)], flush=True)
+            labels = [_label(v, digits) for v in run]
+
+            def fits(i, lab):
+                # it reads as the number. A group found only by the looser test (a yod,
+                # the top of a lamed beside a word) must be a number of two letters or more
+                r = rd[i]
+                if not r or r.isdigit() != digits:
+                    return False
+                r = r.translate(_FINALS)
+                if not cands[i][2]["_strict"]:
+                    return r == lab and len(lab) >= 2
+                return r == lab     # (one letter off is the next number: קיב, קיג)
+            # the most numbers of the run matched, in order
+            n, k = len(cands), len(run)
+            T = [[0] * (k + 1) for _ in range(n + 1)]
+            for i in range(n - 1, -1, -1):
+                for j in range(k - 1, -1, -1):
+                    T[i][j] = max(T[i + 1][j], T[i][j + 1], T[i + 1][j + 1] + 1 if fits(i, labels[j]) else 0)
+            took: dict[int, int] = {}      # candidate -> index in run
+            i = j = 0
+            while i < n and j < k:
+                if fits(i, labels[j]) and T[i][j] == T[i + 1][j + 1] + 1:
+                    took[i] = j
+                    i, j = i + 1, j + 1
+                elif T[i + 1][j] >= T[i][j + 1]:
+                    i += 1
+                else:
+                    j += 1
+            if not anchored and len(took) < 2:
+                continue    # footnotes that no marker calls yet: one reading alone is not believed
+            anchored = True
+            by_line: dict[int, list] = {}
+            for i, j in took.items():
+                _, ln, f = cands[i]
+                f.pop("_strict", None)
+                by_line.setdefault(id(ln), [ln, [], []])
+                by_line[id(ln)][1].append(f)
+                by_line[id(ln)][2].append(labels[j])
+            for ln, fs, labs in by_line.values():
+                before = {tuple(m["bbox"]) for m in ln.get("marks", [])}
+                place(ln, fs, labs, direction)
+                for m in ln.get("marks", []):
+                    if tuple(m["bbox"]) not in before:
+                        m["how"] = "notes"
+                        added += 1
+            # the markers just placed bound the next run
+            for i, j in took.items():
+                _, ln, f = cands[i]
+                have[run[j]] = (lines.index(ln), (f["bbox"][0] + f["bbox"][2]) / 2)
+    return added
+
+
+def link(segments: list[dict], notes: list[dict] | None = None) -> int:
+    """Join markers and notes of one page by their number: the line a note
+    opens on gets "note": n, and a marker whose number has its note on the
+    page gets "note": n too. (A note on the next page, a note that runs
+    over the page: the book-level pass of the app joins those.) Only on a
+    page where a marker calls one of the notes, or whose notes the layout
+    holds to be footnotes. Returns the markers joined."""
+    notes = note_numbers(segments) if notes is None else notes
+    n = 0
+    for side in sorted({_side(x["seg"]) for x in notes}):
+        mine = {x["n"]: x for x in notes if _side(x["seg"]) == side}
+        digits = next(iter(mine.values()))["digits"]
+        ms = [m for sg in segments if _side(sg) == side for ln in sg.get("lines", []) for m in ln.get("marks", [])
+              if m["kind"] == "sup" and m["text"].isdigit() == digits and value(m["text"]) in mine]
+        if not ms and not all(x["seg"].get("role") == "footnote" for x in mine.values()):
+            continue
+        for x in mine.values():
+            x["ln"]["note"] = x["n"]
+        for m in ms:
+            m["note"] = value(m["text"])
+            n += 1
+    return n
+
+
 def apply(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]], list[str]],
           direction: str = "rtl") -> int:
     """Find, read and place the superscripts and subscripts of every text
     line. read(boxes) reads each box (page pixels) on its own and returns
-    the texts. Returns how many markers were placed."""
+    the texts. Returns how many markers were placed. (notes_pass() looks
+    again once the page's footnotes are known.)"""
     todo = []
     for sg in segments:
         if sg.get("kind") == "skip":
@@ -360,17 +666,37 @@ def apply(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]
             if fs:
                 todo.append((sg, ln, fs))
     boxes = [f["bbox"] for _, _, fs in todo for f in fs]
-    if not boxes:
-        return 0
-    texts = sequence([clean(t) or "" for t in read(boxes)])
-    k = 0
     n = 0
-    for sg, ln, fs in todo:
-        rd = texts[k:k + len(fs)]
-        k += len(fs)
-        place(ln, fs, rd, direction)
-        n += len(ln.get("marks", []))
+    if boxes:
+        texts = sequence([clean(t) or "" for t in read(boxes)])
+        k = 0
+        for sg, ln, fs in todo:
+            rd = texts[k:k + len(fs)]
+            k += len(fs)
+            place(ln, fs, rd, direction)
+            n += len(ln.get("marks", []))
     for sg in segments:
         if any("marks" in ln for ln in sg.get("lines", [])):
+            sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
+    return n
+
+
+def notes_pass(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]], list[str]],
+               direction: str = "rtl", read_digits: Callable[[list[list[int]]], list[str]] | None = None) -> int:
+    """After the page's furniture is known (elements.analyse: which boxes
+    are footnotes): note numbers in digits read again (read_note_digits),
+    markers the first pass missed looked for where the notes say they are
+    (second_look), markers and notes joined by number (link). read_digits:
+    a reader of digits for the note numbers (default: read). Returns the
+    markers added."""
+    before = {id(ln): ln.get("text") for sg in segments for ln in sg.get("lines", [])}
+    read_note_digits(segments, read_digits or read)
+    notes = note_numbers(segments)
+    n = 0
+    if notes:
+        n = second_look(ink, segments, read, direction, notes)
+        link(segments, notes)
+    for sg in segments:
+        if any(before[id(ln)] != ln.get("text") for ln in sg.get("lines", [])):
             sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return n

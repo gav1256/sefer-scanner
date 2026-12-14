@@ -809,3 +809,34 @@ def test_a_line_running_far_past_its_column_does_not_join_it():
     lines.append(flow.Line([300, 100 + 6 * PITCH, 700, 100 + 6 * PITCH + XH], XH, XH))
     blocks = flow.build_blocks(lines)
     assert len(blocks) == 2 and len(blocks[0].lines) == 6
+
+
+def test_two_paragraphs_do_not_share_one_continuation():
+    """Pninei Simcha pp. 123-124 (the real layouts' streams and end
+    paragraphs): the main text and the notes of p. 123 both end open, and
+    p. 124 has one stream only, whose type (13) is near enough to the notes'
+    (11). Both were linked to its first paragraph; the main text keeps it."""
+    def para(i, open_end, fresh, first=False, last=False):
+        return {"id": i, "open_end": open_end, "starts_fresh": fresh, "first_in_stream": first, "last_in_stream": last}
+    p123 = {"key": "p123",
+            "streams": [{"id": "0:0", "page": 0, "level": 0, "lane": "", "band": 0, "size": 13.0,
+                         "paragraphs": ["p1", "p2", "p3", "p4"]},
+                        {"id": "0:1", "page": 0, "level": 1, "lane": "", "band": 0, "size": 11.0,
+                         "paragraphs": ["p6", "p24", "p25"]}],
+            "paragraphs": {"p1": para("p1", False, False, first=True), "p2": para("p2", False, True),
+                           "p3": para("p3", False, True), "p4": para("p4", True, True, last=True),
+                           "p6": para("p6", False, True), "p24": para("p24", False, True),
+                           "p25": para("p25", True, True, last=True)}}
+    p124 = {"key": "p124",
+            "streams": [{"id": "0:0", "page": 0, "level": 0, "lane": "", "band": 0, "size": 13.0,
+                         "paragraphs": ["p1", "p17"]}],
+            "paragraphs": {"p1": para("p1", False, False, first=True), "p17": para("p17", True, True, last=True)}}
+    assert flow.link_pages([p123, p124]) == [("p123/p4", "p124/p1")]
+    # the notes go on in the next page's notes when it has them, as before
+    notes = {"id": "0:1", "page": 0, "level": 1, "lane": "", "band": 0, "size": 11.0, "paragraphs": ["p20"]}
+    p124b = {**p124, "streams": p124["streams"] + [notes],
+             "paragraphs": {**p124["paragraphs"], "p20": para("p20", False, False, first=True)}}
+    assert flow.link_pages([p123, p124b]) == [("p123/p4", "p124/p1"), ("p123/p25", "p124/p20")]
+    # alone, the notes still run on into a page whose only stream is near their size
+    only_notes = {**p123, "streams": p123["streams"][1:]}
+    assert flow.link_pages([only_notes, p124]) == [("p123/p25", "p124/p1")]

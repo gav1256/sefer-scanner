@@ -2083,30 +2083,34 @@ def stream_label(page_kind: str, level: int, lane: str) -> str:
 
 # ---------------------------------------------------------------- across pages
 
-def _match_stream(st: dict, cands: list[dict]) -> dict | None:
-    """The stream on the next page that continues st: about the same type
-    size and, for side streams, the other side (the next page lies on the
-    other side of the spine)."""
+def _stream_fit(st: dict, c: dict) -> float | None:
+    """How far stream c of the next page is from continuing st (0: the
+    same type size, same band); None when it cannot: the size is too
+    different, or, for side streams, it is not on the other side (the next
+    page lies on the other side of the spine)."""
     mirror = {"right": "left", "left": "right", "": ""}
-    best, best_r = None, 0.2
-    for c in cands:
-        if st["size"] <= 0 or c["size"] <= 0:
-            continue
-        r = abs(np.log(c["size"] / st["size"]))
-        # in a page of stacked bands, texts of one size (Rashi, Ibn Ezra)
-        # are told apart by their band
-        if st.get("band", 0) != c.get("band", 0):
-            r += 0.15
-        if st["lane"] and c["lane"] and c["lane"] != mirror[st["lane"]]:
-            continue
-        # a side column (commentary) does not run on into the central text
-        # of the next page, nor the central text into a side column: sizes
-        # alone are too close to tell (Rashi script measures like square)
-        if bool(st["lane"]) != bool(c["lane"]) and c.get("level") != st.get("level"):
-            continue
-        if r < best_r:
-            best, best_r = c, r
-    return best
+    if st["size"] <= 0 or c["size"] <= 0:
+        return None
+    r = abs(np.log(c["size"] / st["size"]))
+    # in a page of stacked bands, texts of one size (Rashi, Ibn Ezra)
+    # are told apart by their band
+    if st.get("band", 0) != c.get("band", 0):
+        r += 0.15
+    if st["lane"] and c["lane"] and c["lane"] != mirror[st["lane"]]:
+        return None
+    # a side column (commentary) does not run on into the central text
+    # of the next page, nor the central text into a side column: sizes
+    # alone are too close to tell (Rashi script measures like square)
+    if bool(st["lane"]) != bool(c["lane"]) and c.get("level") != st.get("level"):
+        return None
+    return float(r) if r < 0.2 else None
+
+
+def _match_stream(st: dict, cands: list[dict]) -> dict | None:
+    """The stream on the next page that continues st (_stream_fit): the
+    nearest in type size."""
+    fits = [(r, i) for i, c in enumerate(cands) if (r := _stream_fit(st, c)) is not None]
+    return cands[min(fits)[1]] if fits else None
 
 
 def _stream_end(paras: dict, st: dict, flag: str, pos: int) -> dict:
@@ -2121,19 +2125,44 @@ def _stream_end(paras: dict, st: dict, flag: str, pos: int) -> dict:
 def link_pages(pages: list[dict]) -> list[tuple[str, str]]:
     """pages: book pages in reading order, each {"key": unique page key,
     "streams": [...], "paragraphs": {pid: para}}. Returns (from, to) pairs of
-    "<page key>/<pid>" for paragraphs that run over the page."""
+    "<page key>/<pid>" for paragraphs that run over the page.
+
+    A paragraph continues at most one paragraph: when two open paragraphs
+    of a page (the main text's and the notes') both fit one stream of the
+    next page (it has no notes, and the type sizes are close), the stream
+    of the same level takes it, then the nearer in size; the other goes
+    to its next best stream that is still free, or has no link."""
     links = []
     for a, b in zip(pages, pages[1:]):
-        for st in a["streams"]:
+        cands = [s for s in b["streams"] if s["paragraphs"]]
+        fits: dict[int, list] = {}     # stream of a -> [(distance, stream index on b)], nearest first
+        lasts: dict[int, dict] = {}
+        for k, st in enumerate(a["streams"]):
             if not st["paragraphs"]:
                 continue
             last = _stream_end(a["paragraphs"], st, "last_in_stream", -1)
             if not last.get("open_end"):
                 continue
-            nxt = _match_stream(st, [s for s in b["streams"] if s["paragraphs"]])
-            if not nxt:
-                continue
-            first = _stream_end(b["paragraphs"], nxt, "first_in_stream", 0)
+            f = sorted((r, j) for j, c in enumerate(cands) if (r := _stream_fit(st, c)) is not None)
+            if f:
+                fits[k], lasts[k] = f, last
+        got: dict[int, tuple] = {}     # stream of a -> (stream of b, last)
+        taken: set[int] = set()
+        first_choice = {f[0][1] for f in fits.values()}
+        # each stream's nearest; where two want the same one, the stream of
+        # its level first, then the nearer in size
+        order = sorted(fits, key=lambda k: (cands[fits[k][0][1]].get("level") != a["streams"][k].get("level"),
+                                            fits[k][0][0], k))
+        for k in order:
+            for n, (r, j) in enumerate(fits[k]):
+                # second choices: only a stream no other one asked for
+                if j not in taken and (n == 0 or j not in first_choice):
+                    got[k] = (j, lasts[k])
+                    taken.add(j)
+                    break
+        for k in sorted(got):
+            j, last = got[k]
+            first = _stream_end(b["paragraphs"], cands[j], "first_in_stream", 0)
             if first.get("starts_fresh"):
                 continue
             links.append((f"{a['key']}/{last['id']}", f"{b['key']}/{first['id']}"))

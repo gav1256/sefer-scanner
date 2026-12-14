@@ -52,12 +52,13 @@ def words_of(ws: list, lex: dict | None, fix) -> list[dict]:
     word correction (FIX), word confidence, letter confidences and each
     letter's alternatives."""
     out = []
-    for wc, chars in ws:
+    for w in ws:
+        wc, chars = w
         s = fix(chars, lex) if lex else "".join(c for c, _ in chars)
         if not s.strip() or " " in s:
             continue
         out.append({"s": s, "wc": wc, "cc": [(a[0][1] if a else 100.0) for _, a in chars],
-                    "alts": [dict(a) for _, a in chars]})
+                    "alts": [dict(a) for _, a in chars], "box": getattr(w, "box", None)})
     return out
 
 
@@ -114,10 +115,11 @@ def prob(a: str, b: str, dw: list[dict], vw: list[dict], scorediff: float, page_
 
 
 def merge(dw: list[dict], vw: list[dict], scorediff: float, page_text: str, lex: dict | None,
-          fix_brackets) -> tuple[str, int]:
+          fix_brackets, words_out: list | None = None) -> tuple[str, int]:
     """(merged text, regions taken from the square model) of one line:
     DictaRashi's words DW with the square model's VW swapped in where
-    prob() says so."""
+    prob() says so. words_out, when given, gets the word dicts the merged
+    text is made of, in order (each from the reader whose word was taken)."""
     def text(ws):
         t = " ".join(w["s"] for w in ws)
         if fix_brackets(t) != t:
@@ -133,6 +135,10 @@ def merge(dw: list[dict], vw: list[dict], scorediff: float, page_text: str, lex:
         if x != y and prob(x, y, dw[di:di + nx], vw[vi:vi + ny], scorediff, page_text, lex) > THRESHOLD:
             x = y
             taken += 1
+            if words_out is not None:
+                words_out += vw[vi:vi + ny]
+        elif words_out is not None:
+            words_out += dw[di:di + nx]
         di += nx
         vi += ny
         if x:
