@@ -32,6 +32,9 @@ from PIL import Image
 
 from difflib import SequenceMatcher
 
+from .layout import join_lines
+from . import fileio
+
 MIN_WORDS = 30          # a page needs this many words to be matched by its words
 SAME_PAGE = 0.6         # share of words two readings of one page have in common
 
@@ -127,7 +130,7 @@ def _line_sim(a: str, b: str) -> float:
 
 
 def _joined(lines: list[dict]) -> str:
-    return " ".join(l["text"] for l in lines if l.get("text")).replace("- ", "")
+    return join_lines(l["text"] for l in lines if l.get("text"))
 
 
 _STRIP = "()[],.;:\"'׳״!?-–—"
@@ -219,5 +222,5 @@ def merge_reading(work: Path, keep: str, drop: str, lex: dict | None = None,
         if hit:
             sg["text"] = _joined(sg["lines"])
     lay["second_reading"] = sorted(set(lay.get("second_reading", [])) | {other.get("image", drop + ".png")})
-    lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, lay)
     return changed

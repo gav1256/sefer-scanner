@@ -31,6 +31,8 @@ from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
 
+from .layout import join_lines
+from . import fileio
 from . import lexicon
 
 DATA = Path(__file__).resolve().parent / "data" / "known-texts.tsv.gz"
@@ -329,9 +331,9 @@ def fix_layouts(layouts: list[Path]) -> int:
                 n += 1
         for s in segs:
             if s.pop("_hit", False):
-                s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln.get("text")).replace("- ", "")
+                s["text"] = join_lines(ln["text"] for ln in s["lines"] if ln.get("text"))
         if n:
-            lp.write_text(json.dumps(lay, ensure_ascii=False, indent=1), encoding="utf-8")
+            fileio.write_json(lp, lay)
             changed += n
     if changed:
         print(f"known texts (Tanakh, Onkelos): {changed} lines corrected", flush=True)

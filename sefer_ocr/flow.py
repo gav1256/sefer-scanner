@@ -1956,7 +1956,7 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
             seg_ids = []
             for k, piece in enumerate(pieces):
                 ls = [l for _, l in piece]
-                text = " ".join(l.text for l in ls if l.text).replace("- ", "")
+                text = L.join_lines(l.text for l in ls if l.text)
                 seg = {"id": "", "kind": kinds[k],
                        "bbox": sh([min(l.bbox[0] for l in ls), min(l.bbox[1] for l in ls),
                                    max(l.bbox[2] for l in ls), max(l.bbox[3] for l in ls)]),

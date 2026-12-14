@@ -269,3 +269,42 @@ def test_page_number_past_the_last_reading_is_assumed(tmp_path):
     assert pn[4]["printed"] == "p. 14" and pn[4]["assumed"] and not pn[4]["counted"]
     asked = [e for e in rep["rescan"] if e["action"] == "assumed"]
     assert len(asked) == 1 and [r["key"] for r in asked[0]["pages"]] == ["p005"]
+
+
+def test_fitted_page_numbers_are_written_into_the_layouts(tmp_path, monkeypatch):
+    """The number fitted over the book goes into each layout: read where it
+    was read, counted where a page shows none or a misread one; what OCR read
+    in the page-number box is left as it is."""
+    import json
+    (tmp_path / "layout").mkdir()
+    for i, n in enumerate([10, 11, None, "1B", 14], 1):
+        lines = [{"bbox": [100, 200 + 40 * k, 900, 230 + 40 * k], "text": f"word{k} other text here", "conf": 90,
+                  "height": 30} for k in range(6)]
+        segs = [{"id": "s1", "kind": "text", "bbox": [100, 200, 900, 430], "lines": lines,
+                 "text": " ".join(l["text"] for l in lines)}]
+        if n:
+            ln = {"bbox": [480, 1650, 540, 1690], "text": str(n), "conf": 90, "height": 40}
+            segs.append({"id": "s2", "kind": "text", "role": "pageno", "bbox": ln["bbox"], "lines": [ln], "text": str(n)})
+        lay = {"size": [1000, 1700], "image": f"p{i:03d}.png", "segments": segs}
+        (tmp_path / "layout" / f"p{i:03d}.json").write_text(json.dumps(lay))
+    before = [(tmp_path / "layout" / f"p{i:03d}.json").stat().st_mtime_ns for i in range(1, 6)]
+    rep = R.check(tmp_path)
+    lays = [json.loads((tmp_path / "layout" / f"p{i:03d}.json").read_text()) for i in range(1, 6)]
+    got = [(l["page_numbers"][0]["number"], l["page_numbers"][0]["how"]) for l in lays]
+    assert got == [(10, "read"), (11, "read"), (12, "counted"), (13, "counted"), (14, "read")]
+    assert lays[2]["page_numbers"][0]["label"] == "p. 12" == rep["page_numbers"][2]["printed"]
+    assert [l["segments"][-1].get("page_number") for l in lays] == [10, 11, None, 13, 14]
+    assert lays[3]["segments"][-1]["text"] == "1B"              # OCR's reading is not overwritten
+    # the files keep their time, and a second check has nothing to write
+    assert [(tmp_path / "layout" / f"p{i:03d}.json").stat().st_mtime_ns for i in range(1, 6)] == before
+    wrote = []
+    real = R.fileio.write_json
+    monkeypatch.setattr(R.fileio, "write_json", lambda p, d, **k: wrote.append(p.name) or real(p, d, **k))
+    R.check(tmp_path)
+    assert wrote == ["rescan.json"]
+    # write=False leaves the layouts alone
+    (tmp_path / "page_numbers.json").write_text(json.dumps({"p003": 12}))
+    R.check(tmp_path, write=False)
+    assert json.loads((tmp_path / "layout" / "p003.json").read_text())["page_numbers"][0]["how"] == "counted"
+    R.check(tmp_path)
+    assert json.loads((tmp_path / "layout" / "p003.json").read_text())["page_numbers"][0]["how"] == "typed"

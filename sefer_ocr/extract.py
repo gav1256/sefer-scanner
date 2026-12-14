@@ -9,11 +9,13 @@ Kinds:
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -23,7 +25,9 @@ import numpy as np
 import pymupdf
 from PIL import Image, ImageFilter
 
+from . import fileio
 from . import flow
+from .fileio import save_png
 from . import layout as L
 from . import preprocess
 from . import models
@@ -93,7 +97,7 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
                pages: set[int] | None = None) -> list[Path]:
     """One PNG per page (or per page in `pages`, counted from 1)."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    prefix = prefix or re.sub(r"\W+", "_", pdf.stem.strip()).strip("_").lower()
+    prefix = prefix or _pdf_prefix(pdf)
     paths = []
     with pymupdf.open(pdf) as doc:
         for i, page in enumerate(doc, 1):
@@ -109,7 +113,7 @@ def render_pdf(pdf: Path, out_dir: Path, dpi: int = 150, prefix: str | None = No
 def _osd(img: Path) -> tuple[int, float]:
     """(degrees clockwise to turn upright, tesseract's confidence)."""
     try:
-        o = subprocess.run(["tesseract", str(img), "-", "--psm", "0"],
+        o = fileio.run(["tesseract", str(img), "-", "--psm", "0"],
                            capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
     except subprocess.TimeoutExpired:
         return 0, 0.0
@@ -157,15 +161,15 @@ def upright(img: Path) -> int:
             rot = t
     if rot:
         im = Image.open(img)
-        im.rotate(-rot, expand=True).save(img)
+        save_png(im.rotate(-rot, expand=True), img)
         # a 90/270 guess is sometimes upside down: check once more
         if detect_rotation(img) == 180:
-            Image.open(img).rotate(180).save(img)
+            save_png(Image.open(img).rotate(180), img)
             rot = (rot + 180) % 360
     im = Image.open(img).convert("RGB")
     sk = skew_angle(im)
     if abs(sk) >= 0.25:
-        im.rotate(sk, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255)).save(img)
+        save_png(im.rotate(sk, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255)), img)
     return rot
 
 
@@ -192,7 +196,7 @@ class Segment:
 def _ocr_tsv(img: Path, langs: str, psms=("3", "4")) -> list[dict]:
     for psm in psms:
         try:
-            out = subprocess.run(_tess(str(img), "-", "-l", langs, "--psm", psm, "tsv"),
+            out = fileio.run(_tess(str(img), "-", "-l", langs, "--psm", psm, "tsv"),
                                  capture_output=True, text=True, timeout=600, encoding="utf-8", errors="replace").stdout
             return list(csv.DictReader(io.StringIO(out), delimiter="\t", quoting=csv.QUOTE_NONE))
         except subprocess.TimeoutExpired:
@@ -228,17 +232,16 @@ def _ocr_scaled(norm: Image.Image, p: Path, langs: str, xh: float) -> list[dict]
     word boxes are scaled back to the page."""
     scale = min(2.5, TARGET_TYPE / max(xh, 1.0))
     if xh >= SMALL_TYPE or scale < 1.2:
-        norm.save(p)
+        save_png(norm, p, temp=True)
         return _ocr_tsv(p, langs)
     big = norm.resize((round(norm.width * scale), round(norm.height * scale)), Image.LANCZOS)
     big = big.filter(ImageFilter.UnsharpMask(radius=3, percent=120, threshold=2))
-    big.save(p)
+    save_png(big, p, temp=True)
     rows = _ocr_tsv(p, langs)
     for r in rows:
         for k in ("left", "top", "width", "height"):
             if r.get(k) not in (None, ""):
                 r[k] = str(int(round(int(r[k]) / scale)))
-    norm.save(p)
     return rows
 
 
@@ -370,7 +373,8 @@ def analyse(img: Path, langs: str = "eng+heb", keep_script: re.Pattern = HEB,
         s.__dict__.pop("bbox_x0", None); s.__dict__.pop("bbox_x1", None)
         s.id = f"s{i}"
         s.bbox = _union([l.bbox for l in s.lines])
-        s.text = " ".join(l.text for l in s.lines).replace("- ", "")
+        # extractor 1 is kept exactly as it was (its translations are stored by text)
+        s.text = L.join_lines(l.text for l in s.lines) if mixed else " ".join(l.text for l in s.lines).replace("- ", "")
     w, h = Image.open(img).size
     out = [asdict(s) for s in segs]
     # pages are often photographed as two-page spreads: heads and feet per half
@@ -404,7 +408,7 @@ def prepare(img: Path, dewarp: bool = True) -> dict:
             im.paste(half, (x0, 0))
             changed = True
     if changed:
-        im.save(img)
+        save_png(im, img)
     return info
 
 
@@ -418,9 +422,9 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
         crop = preprocess.strip_points(crop)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "k.png"
-        crop.save(p)
+        save_png(crop, p, temp=True)
         try:
-            out = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
+            out = fileio.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
                                  capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
         except subprocess.TimeoutExpired:
             return None
@@ -443,7 +447,7 @@ def analyse_v2(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     with tempfile.TemporaryDirectory() as d:
         for i, (x0, x1) in enumerate(parts):
             p = Path(d) / f"part{i}.png"
-            preprocess.normalize(im.crop((x0, 0, x1, H))).save(p)
+            save_png(preprocess.normalize(im.crop((x0, 0, x1, H))), p, temp=True)
             page = analyse(p, langs, mixed=True, halves=False)["segments"]
             for s in page:
                 s["bbox"] = [s["bbox"][0] + x0, s["bbox"][1], s["bbox"][2] + x0, s["bbox"][3]]
@@ -580,17 +584,18 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                 for g in grp:
                     g["text"] = t if g is first else ""
     # superscripts and subscripts (note markers), read on their own
-    page_ink = L.binarize(np.array(preprocess.normalize(im)))
+    page_ink = L.binarize(np.array(_normalized(im)))
     n_marks = marks.apply(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
                           src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction)
     lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
-    elements.analyse(lay, np.array(preprocess.normalize(im).convert("L")), np.array(im.convert("L")),
+    elements.analyse(lay, np.array(_normalized(im).convert("L")), np.array(im.convert("L")),
                      page_ink, lambda boxes, what: read_number(im, boxes, heb_lang) if what == "number"
                      else read_small(im, boxes, "eng", height=0, digits=True) if what == "digits"
                      else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
                      read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
     segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
+    _NORM[0] = _NORM[1] = None
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
@@ -610,9 +615,9 @@ def read_letter(arr: np.ndarray, lang: str) -> str:
         img = Image.fromarray(arr)
         if h > 0 and h != 80:
             img = img.resize((max(1, round(arr.shape[1] * 80 / h)), 80), Image.LANCZOS)
-        img.save(p)
+        save_png(img, p, temp=True)
         try:
-            return subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
+            return fileio.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout.strip()
         except subprocess.TimeoutExpired:
             return ""
@@ -643,32 +648,63 @@ def _digit_looks(t: str) -> str:
                     for w in t.split())
 
 
+_NORM: list = [None, None]   # the last page image normalised, and the result
+
+
+def _normalized(im: Image.Image) -> Image.Image:
+    """preprocess.normalize(im), kept for the page in hand: the note-marker
+    and page-furniture readers ask for it several times per page (0.15 s
+    each on a full page). The page image is not changed while it is read."""
+    if _NORM[0] is not im:
+        _NORM[0], _NORM[1] = im, preprocess.normalize(im)
+    return _NORM[1]
+
+
+def _small_crop(norm: Image.Image, b: list[int], height: int) -> Image.Image:
+    x0, y0, x1, y1 = b
+    pad = max(2, (y1 - y0) // 4)
+    c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
+    k = (height or max(40, y1 - y0)) / max(1, c.height)
+    c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
+    m = height or 40
+    canvas = Image.new("L", (c.width + 2 * m, c.height + m), 255)
+    canvas.paste(c, (m, m // 2))
+    return canvas
+
+
 def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48,
                digits: bool = False) -> list[str]:
-    """Read small boxes (note markers) one by one, each enlarged to about
-    `height` px on a white margin, as one line."""
-    out = []
-    norm = preprocess.normalize(im)
+    """Read small boxes (note markers), each enlarged to about `height` px
+    on a white margin, as one line each. All the boxes go to ONE tesseract
+    process through a list file (as rashi.read_lines does): starting the
+    program and loading the model once per box was most of the time. Should
+    tesseract not give one answer per box, they are read one by one."""
+    if not boxes:
+        return []
+    norm = _normalized(im)
+    args = ["-c", "tessedit_char_whitelist=0123456789"] if digits else []
     with tempfile.TemporaryDirectory() as d:
-        p = Path(d) / "m.png"
-        for b in boxes:
-            x0, y0, x1, y1 = b
-            pad = max(2, (y1 - y0) // 4)
-            c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
-            k = (height or max(40, y1 - y0)) / max(1, c.height)
-            c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
-            m = height or 40
-            canvas = Image.new("L", (c.width + 2 * m, c.height + m), 255)
-            canvas.paste(c, (m, m // 2))
-            canvas.save(p)
+        paths = []
+        for i, b in enumerate(boxes):
+            p = Path(d) / f"m{i:04d}.png"
+            save_png(_small_crop(norm, b, height), p, temp=True)
+            paths.append(p)
+
+        def run(target: Path, timeout: int) -> str:
             try:
-                args = ["-c", "tessedit_char_whitelist=0123456789"] if digits else []
-                r = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
-                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout
+                return fileio.run(_tess(str(target), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
+                                      text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout
             except subprocess.TimeoutExpired:
-                r = ""
-            out.append(r.strip())
-    return out
+                return ""
+
+        if len(paths) > 1:
+            lst = Path(d) / "list.txt"
+            lst.write_text("\n".join(str(p) for p in paths) + "\n", encoding="utf-8")
+            # one form feed ends each image's text
+            got = run(lst, 60 + 10 * len(paths)).split("\f")
+            if len(got) == len(paths) + 1 and not got[-1].strip():
+                return [t.strip() for t in got[:-1]]
+        return [run(p, 60).strip() for p in paths]
 
 
 def write_links(work: Path) -> list:
@@ -688,18 +724,58 @@ def write_links(work: Path) -> list:
     links = flow.link_pages(pages)
     # a link inside one photo (right page to left page of a spread) is kept too;
     # "review": pages whose layout kind differs from the rest of the book
-    (work / "flow.json").write_text(json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
-                                               indent=1), encoding="utf-8")
+    fileio.write_text(work / "flow.json", json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
+                                                     indent=1))
     return links
+
+
+def _failed_before(lp: Path) -> bool:
+    """Is the layout there only a note that the page could not be read?"""
+    try:
+        return lp.stat().st_size < 4000 and bool(json.loads(lp.read_text(encoding="utf-8")).get("error"))
+    except (OSError, ValueError):
+        return False
 
 
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
                adapted: dict | None = None) -> Path:
-    """Read one page image into layout_dir/<stem>.json (kept if it is there)."""
+    """Read one page image into layout_dir/<stem>.json (kept if it is
+    there). adapted: read the page again with the book's tuned model; the
+    layout there stays until the new one is complete and takes its place.
+
+    A page that cannot be read does not stop the book: the error is printed
+    and a layout with no segments and an "error" field is written (rescan
+    lists the page as not read), and the next run tries the page again. A
+    page that fails on the re-read keeps the layout it had."""
     lp = layout_dir / (img.stem + ".json")
-    if lp.exists():
+    if lp.exists() and not adapted and not _failed_before(lp):
         return lp
+    try:
+        return _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
+                             rashi_mode, heb, gkey, adapted)
+    except Exception as e:
+        import traceback
+        why = f"{type(e).__name__}: {e}"
+        print(f"ERROR: {img.name} could not be read ({why}); going on with the next page", flush=True)
+        traceback.print_exc(file=sys.stderr)
+        if adapted and lp.exists():
+            return lp
+        try:
+            with Image.open(img) as im:
+                size = list(im.size)
+        except Exception:
+            size = [0, 0]
+        fileio.write_json(lp, {"image": img.name, "size": size, "body_size": 0.0, "segments": [], "paragraphs": [],
+                               "streams": [], "page_kinds": [], "direction": flow.direction_of(source),
+                               "source": src_name, "target": target, "extractor": version, "gutter": None,
+                               "error": why[:300]})
+        return lp
+
+
+def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, dewarp: bool,
+                  keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
+                  adapted: dict | None = None) -> Path:
     if not adapted:
         upright(img)
     if version == 1:
@@ -730,16 +806,111 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
             from . import google_ocr
             google_ocr.apply(data, google_ocr.annotate(img, gkey))
     data["source"] = src_name
-    lp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    fileio.write_json(lp, data)
     print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
     return lp
+
+
+def _pdf_prefix(pdf: Path) -> str:
+    return re.sub(r"\W+", "_", pdf.stem.strip()).strip("_").lower()
+
+
+def _page_names(inputs: list[Path]) -> dict:
+    """input -> the name its page files get in the work folder: a photo's
+    file name without the ending, a PDF's name made plain (render_pdf adds
+    the page). Two inputs with the same name from different folders
+    (vol1/p001.jpg, vol2/p001.jpg), which used to share one page file so
+    that the second was never read, are told apart: the first keeps the
+    name, each later one gets a short code made from its own path, the
+    same on every run. The same file given twice keeps one name."""
+    names: dict = {}
+    taken: dict[str, str] = {}    # name in use (lower case: Windows file names) -> the file that has it
+    for src in inputs:
+        pdf = src.suffix.lower() == ".pdf"
+        name = _pdf_prefix(src) if pdf else src.stem
+        full = os.path.abspath(str(src))
+        key = ("pdf:" if pdf else "img:") + name.lower()
+        if taken.setdefault(key, full) != full:
+            name = f"{name}_{hashlib.sha1(full.encode('utf-8')).hexdigest()[:6]}"
+            print(f"{src} has the same name as {taken[key]}: its pages are kept as {name}", flush=True)
+        names[src] = name
+    return names
+
+
+WORKERS_ENV = "SEFER_OCR_WORKERS"
+
+
+def default_workers() -> int:
+    """Pages read at the same time when the caller does not say: the
+    SEFER_OCR_WORKERS variable, else the processor's cores less one, 4 at
+    most (the computer is usually doing other work too). 1 reads the pages
+    one after another, as before. A program packed into one file
+    (PyInstaller) gets 1 unless the variable is set: it must call
+    multiprocessing.freeze_support() first, or each worker would open the
+    whole program again."""
+    env = os.environ.get(WORKERS_ENV, "").strip()
+    if env:
+        try:
+            return max(1, int(env))
+        except ValueError:
+            pass
+    if getattr(sys, "frozen", False):
+        return 1
+    return max(1, min(4, (os.cpu_count() or 2) - 1))
+
+
+def _worker_init(tessdata: str | None) -> None:
+    """Set up one process of the page pool: the model folder (a module
+    global, which a new process does not inherit on Windows), one tesseract
+    process per line batch so pools do not multiply, and a lower priority,
+    so the computer stays usable while a book is read."""
+    global TESSDATA
+    TESSDATA = tessdata
+    rashi.LINE_WORKERS = 1
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.SetPriorityClass(k.GetCurrentProcess(), 0x00004000)   # BELOW_NORMAL_PRIORITY_CLASS
+        else:
+            os.nice(5)
+    except Exception:
+        pass
+
+
+def _read_pages(jobs: list[tuple], workers: int) -> list[Path]:
+    """Run _read_page for each job (its arguments), `workers` pages at a
+    time in processes of their own, and return the layout paths in the
+    order given. Each page is read just as it is alone (a page's reading
+    depends on nothing but its image), so the result does not depend on
+    `workers`. If the processes cannot be started or one dies, the pages
+    left are read one after another."""
+    # a job with `adapted` (a 13th argument) reads its page again
+    todo = [i for i, j in enumerate(jobs) if (len(j) > 12 and j[12]) or not (j[2] / (j[0].stem + ".json")).exists()]
+    done: dict[int, Path] = {}
+    n = min(workers, len(todo))
+    if n > 1:
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+        from concurrent.futures.process import BrokenProcessPool
+        try:
+            # "spawn" everywhere: what Windows does, and safe with the
+            # threads OpenCV has already started in this process
+            with ProcessPoolExecutor(n, mp_context=multiprocessing.get_context("spawn"),
+                                     initializer=_worker_init, initargs=(TESSDATA,)) as ex:
+                for i, f in [(i, ex.submit(_read_page, *jobs[i])) for i in todo]:
+                    done[i] = f.result()
+        except BrokenProcessPool as e:
+            print(f"reading pages one at a time (the page workers stopped: {e})", flush=True)
+    return [done[i] if i in done else _read_page(*j) for i, j in enumerate(jobs)]
 
 
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
-            english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto") -> list[Path]:
+            english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
+            workers: int | None = None) -> list[Path]:
     """version=1 reproduces the original extractor exactly (same segment ids),
     for work folders whose translations were made with it; 2 is the
     extractor before reading order and paragraphs were added. hebrew_model:
@@ -751,7 +922,9 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     typeface when many words it reads are not in the word list, and reads
     the book again (adapt.py); 'on' always; 'off' never. known_text:
     'auto' (default) corrects lines that read as Tanakh or Targum Onkelos
-    from the known text (known.py); 'off' leaves them as read."""
+    from the known text (known.py); 'off' leaves them as read. workers:
+    pages read at the same time, each in a process of its own (None:
+    default_workers(); 1: one after another); the result is the same."""
     global TESSDATA
     TESSDATA = tessdata
     gkey = None
@@ -769,22 +942,31 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
     layout_dir = work / "layout"
     layout_dir.mkdir(parents=True, exist_ok=True)
     pages_dir.mkdir(parents=True, exist_ok=True)
-    out = []
+    workers = default_workers() if workers is None else max(1, int(workers))
+    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
     imgs_all: list[Path] = []
+    jobs: list[tuple] = []
+    names = _page_names(inputs)
     for src in inputs:
         if src.suffix.lower() == ".pdf":
-            imgs_all += render_pdf(src, pages_dir, dpi)
+            imgs = render_pdf(src, pages_dir, dpi, prefix=names[src])
         else:
             # page photos are copied into the work folder (they are turned
             # and straightened in place, and render/translate look there)
-            dst = pages_dir / (src.stem + ".png")
+            dst = pages_dir / (names[src] + ".png")
             if not dst.exists():
-                Image.open(src).convert("RGB").save(dst)
-            imgs_all.append(dst)
-        for img in imgs_all[len(out):]:
-            out.append(_read_page(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source,
-                                  target, rashi_mode, heb, gkey))
-    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+                try:
+                    save_png(Image.open(src).convert("RGB"), dst)
+                except Exception as e:   # not an image, or a broken one: _read_page notes the page as not read
+                    print(f"ERROR: {src} could not be opened ({type(e).__name__}: {e})", flush=True)
+                    dst.unlink(missing_ok=True)
+            imgs = [dst]
+        imgs_all += imgs
+        jobs += [(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source, target,
+                  rashi_mode, heb, gkey) for img in imgs]
+    if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
+        rashi.ensure_model(TESSDATA)   # downloaded once here, not by every worker at once
+    out = _read_pages(jobs, workers)
     if version == 3 and hebrew and rashi_mode != "off" and adapt != "off":
         lays = {lp: json.loads(lp.read_text(encoding="utf-8")) for lp in out}
         if not all(x.get("adapted") for x in lays.values()):
@@ -793,12 +975,13 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
                 # read the book again with the tuned model
                 TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None,
                                                 rashi.ensure_model(TESSDATA)]))
+                again = []
                 for lp, img in zip(out, imgs_all):
                     old = lays[lp]
-                    lp.unlink()
-                    _read_page(img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
-                               source, target, rashi_mode, heb, gkey,
-                               adapted={"gutter": old.get("gutter"), "curl": old.get("curl")})
+                    again.append((img, old.get("source", img.name), layout_dir, version, langs, dewarp, keep_lang,
+                                  source, target, rashi_mode, heb, gkey,
+                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}))
+                _read_pages(again, workers)
     if version == 3 and hebrew:
         _adapt.fix_square(out)
         _adapt.fix_split_chet(out)
