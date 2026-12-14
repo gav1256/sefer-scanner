@@ -786,3 +786,26 @@ def test_order_row_follows_each_rows_own_script():
     # and Hebrew words inside an English line theirs
     assert text(order_row(row(("he", 0), ("answered", 20), ("שלום", 80), ("עליכם", 40), ("politely", 160)),
                           "ltr")) == "he answered שלום עליכם politely"
+
+
+def test_columns_on_offset_line_steps_have_a_page_gutter():
+    """Two columns whose lines are set on different steps, so that few rows
+    have text on both sides of the gutter (Pninei Simcha p.49, where lines
+    of both columns at its foot were read as one): the gutter running down
+    the page is still found."""
+    ink = np.zeros((1400, 1100), np.uint8)
+    for i in range(26):
+        draw_line(ink, 600, 1000, 100 + i * PITCH)
+        draw_line(ink, 100, 550, 117 + i * PITCH)
+    lines, _, xh = flow.find_lines(ink)
+    gutters = flow.page_gutters(ink, [l.bbox for l in lines], PITCH, xh)
+    assert gutters and 545 <= gutters[0][0] and gutters[0][1] <= 605
+
+
+def test_a_line_running_far_past_its_column_does_not_join_it():
+    """An ornament or a separator read as a line under the last column runs
+    across the gutter: it does not become the column's last line."""
+    lines = [flow.Line([100, 100 + i * PITCH, 500, 100 + i * PITCH + XH], XH, XH) for i in range(6)]
+    lines.append(flow.Line([300, 100 + 6 * PITCH, 700, 100 + 6 * PITCH + XH], XH, XH))
+    blocks = flow.build_blocks(lines)
+    assert len(blocks) == 2 and len(blocks[0].lines) == 6
