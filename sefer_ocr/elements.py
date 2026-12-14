@@ -520,6 +520,8 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
             add("shade", [min(u[0], d[0]), u[1], max(u[2], d[2]), d[3]], [s["id"]], ruled=True)
             if s.get("role") in ("", None):
                 s["role"] = "heading"
+    _split_heads(lay, pg, new_segs, read)
+    head_nums = any(n.get("head_number") for n in new_segs)
     # 4. roles
     for s in segs:
         if s.get("role") in ("head", "foot") and len(s.get("lines", [])) == 1:
@@ -537,7 +539,7 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
                           or re.fullmatch(r"\d", t) and len(s["text"].split()) <= 2] or \
                     [_page_number(t) for t in s["text"].split()
                      if re.search(r"[\"'׳״]", t) and _page_number(t) and not _page_number(t).isdigit()]
-                if digits and not any(x.get("role") == "pageno" for x in segs):
+                if digits and not head_nums and not any(x.get("role") == "pageno" for x in segs):
                     num = max(digits, key=len)
                     s["role"], s["text"] = "pageno", num
                     s["lines"][0]["text"] = num
@@ -548,7 +550,7 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
     # only in a running head or foot: alone on its line, outside the text
     # block, the only such number on the page (a margin of chapter letters
     # or references has many)
-    if not any(x.get("role") == "pageno" for x in segs):
+    if not head_nums and not any(x.get("role") == "pageno" for x in segs):
         tb = pg.text_box
         out = []
         for s in segs:
@@ -566,7 +568,6 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
         if len(out) == 1:
             s, num = out[0]
             s["role"] = "pageno"
-    _split_heads(lay, pg, new_segs, read)
     _footnotes(lay, pg, elements)
     # 5. lines that were decorations leave the text; badly read ones stay
     _drop_lines(lay)
@@ -903,6 +904,19 @@ def _head_groups(wb: list, lh: float) -> list[list[int]]:
     return groups
 
 
+def _known_words(text: str) -> bool:
+    """Every word of the text (two letters or more, Hebrew) is in the word
+    list, and the text does not read as a number itself."""
+    if re.search(r"\d", text or ""):
+        return False
+    toks = [re.sub(r"[^א-ת]", "", t) for t in (text or "").split()]
+    toks = [t for t in toks if t]
+    if not toks or any(len(t) < 2 for t in toks) or _page_number(text):
+        return False
+    lex = lexicon.load()
+    return bool(lex) and all(t in lex for t in toks)
+
+
 def _numeral_ok(num: str, box, lh: float) -> bool:
     """A Hebrew-letter page number no wider than its letters (an ornament
     scroll or a word read as letters is wider)."""
@@ -975,26 +989,67 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
                 g = groups[gi]
                 if len(g) > 3 or boxes[gi][2] - boxes[gi][0] > 6 * pg.lh:
                     continue
-                words = sorted(g, key=lambda i: wb[i][0])
-                got = read([wb[i] for i in words], "number")
+                # a word the line reads as a known word (רשי) is no number,
+                # though the digit reader makes one of it ("34")
+                if _known_words(texts[gi]):
+                    continue
+                # word boxes of one number found twice, overlapping: one box
+                wbs = []
+                for i in sorted(g, key=lambda i: wb[i][0]):
+                    b = wb[i]
+                    if wbs and _ov(wbs[-1][0], wbs[-1][2], b[0], b[2]) > 0.3 * min(b[2] - b[0], wbs[-1][2] - wbs[-1][0]):
+                        wbs[-1] = _union([wbs[-1], b])
+                    else:
+                        wbs.append(list(b))
+                got = read(wbs, "number")
                 vals = [_page_number(t or "") for t in got]
                 if not all(vals):
                     continue
-                if not all(_numeral_ok(v, wb[i], pg.lh) for v, i in zip(vals, words)):
+                if not all(_numeral_ok(v, b, pg.lh) for v, b in zip(vals, wbs)):
                     continue
                 if not any(v.isdigit() for v in vals):
-                    # Hebrew letters alone: the line's own reading must agree
+                    # Hebrew letters alone: the line's own reading must agree,
+                    # and they must stand at the page's outer edge, nothing of
+                    # the head row further out (else a chapter or siman mark)
                     if re.sub(r"[^א-ת]", "", texts[gi]) != "".join(v for v in (vals[::-1] if rtl else vals)):
                         if len(vals) != 1 or re.sub(r"[^א-ת]", "", texts[gi]) != vals[0]:
                             continue
+                    gb = boxes[gi]
+                    if not (gb[2] < 0.25 * pg.W or gb[0] > 0.75 * pg.W):
+                        continue
+                    left_end = gb[2] < 0.5 * pg.W
+                    if any(o is not s and o.get("role") in ("head", "pageno") and
+                           _ov(o["bbox"][1], o["bbox"][3], gb[1], gb[3]) > 0 and
+                           (o["bbox"][2] <= gb[0] if left_end else o["bbox"][0] >= gb[2])
+                           for o in lay["segments"]):
+                        continue
+                if any(v.isdigit() for v in vals):
+                    # digits read three ways (the number reader, the line's
+                    # own reading, digits only): two must agree. A word read
+                    # as digits by the Latin reader (רשי as "34") does not
+                    # pass, nor a stray digit added to light type ("2268")
+                    line_d = re.sub(r"\D", "", texts[gi])
+                    ok = True
+                    for k, (v, b) in enumerate(zip(vals, wbs)):
+                        if not v.isdigit():
+                            continue
+                        alone = re.sub(r"\D", "", (read([b], "digits") or [""])[0])
+                        votes = [v, alone] + ([line_d] if line_d and sum(x.isdigit() for x in vals) == 1 else [])
+                        best = max(set(votes), key=votes.count) if votes else ""
+                        if not best or votes.count(best) < 2:
+                            ok = False
+                            break
+                        vals[k] = best
+                    if not ok:
+                        continue
                 digits = [int(v) for v in vals if v.isdigit()]
                 if digits:
                     # a Hebrew numeral beside the digits counts the same page
                     # or its leaf: read it again until it does
-                    for k, (v, i) in enumerate(zip(vals, words)):
+                    for k, (v, b) in enumerate(zip(vals, wbs)):
                         if not v.isdigit():
-                            vals[k] = _numeral_beside(v, wb[i], digits[0], read)
-                nums[gi] = [(v, wb[i]) for v, i in zip(vals, words)]
+                            vals[k] = _numeral_beside(v, b, digits[0], read)
+                nums[gi] = list(zip(vals, wbs))
         # the segment keeps the first piece in reading order that is not a
         # page number; the others become segments of their own
         order = list(range(len(groups)))[::-1] if rtl else list(range(len(groups)))

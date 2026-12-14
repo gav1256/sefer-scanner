@@ -157,3 +157,25 @@ def test_hebrew_numeral_beside_digits_is_read_as_the_same_leaf():
     assert E._numeral_beside("מח", [0, 0, 40, 30], 95, read) == "מח"
     assert E._numeral_beside("מד", [0, 0, 40, 30], 95, lambda b, w: ["מד"]) == "מח"
     assert E._numeral_beside("ל", [0, 0, 40, 30], 95, lambda b, w: ["ל"]) == "ל"
+
+
+def test_a_word_read_as_digits_at_a_heads_end_is_no_page_number():
+    """רשי at the end of a Mikraot Gedolot head: the Latin reader makes
+    "34" of it, but the digits-only reading and the line's own disagree."""
+    pg, body = _head_page()
+    wb = [[1050, 40, 1090, 70], [700, 40, 860, 70], [240, 40, 300, 70]]
+    head = {"id": "s2", "role": "head", "bbox": [240, 40, 1090, 70],
+            "lines": [{"bbox": [240, 40, 1090, 70], "text": "x בראשית y", "conf": 30, "height": 30,
+                       "body": 18, "_wb": wb}]}
+    lay = {"segments": body + [head], "direction": "rtl"}
+
+    def read(boxes, what):
+        if what == "number":
+            return ["226" if b[0] == 1050 else "34" if b[0] == 240 else "x" for b in boxes]
+        if what == "digits":
+            return ["226" if b[0] == 1050 else "9" for b in boxes]
+        return [{1050: "226", 700: "בראשית", 240: "1"}.get(b[0], "") for b in boxes]
+
+    new = []
+    E._split_heads(lay, pg, new, read)
+    assert [(n["role"], n["text"]) for n in new if n["role"] == "pageno"] == [("pageno", "226")]
