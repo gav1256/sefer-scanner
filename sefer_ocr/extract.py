@@ -24,6 +24,7 @@ import pymupdf
 from PIL import Image, ImageFilter
 
 from . import flow
+from .fileio import save_png
 from . import layout as L
 from . import preprocess
 from . import models
@@ -157,15 +158,15 @@ def upright(img: Path) -> int:
             rot = t
     if rot:
         im = Image.open(img)
-        im.rotate(-rot, expand=True).save(img)
+        save_png(im.rotate(-rot, expand=True), img)
         # a 90/270 guess is sometimes upside down: check once more
         if detect_rotation(img) == 180:
-            Image.open(img).rotate(180).save(img)
+            save_png(Image.open(img).rotate(180), img)
             rot = (rot + 180) % 360
     im = Image.open(img).convert("RGB")
     sk = skew_angle(im)
     if abs(sk) >= 0.25:
-        im.rotate(sk, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255)).save(img)
+        save_png(im.rotate(sk, resample=Image.BICUBIC, expand=False, fillcolor=(255, 255, 255)), img)
     return rot
 
 
@@ -228,17 +229,16 @@ def _ocr_scaled(norm: Image.Image, p: Path, langs: str, xh: float) -> list[dict]
     word boxes are scaled back to the page."""
     scale = min(2.5, TARGET_TYPE / max(xh, 1.0))
     if xh >= SMALL_TYPE or scale < 1.2:
-        norm.save(p)
+        save_png(norm, p, temp=True)
         return _ocr_tsv(p, langs)
     big = norm.resize((round(norm.width * scale), round(norm.height * scale)), Image.LANCZOS)
     big = big.filter(ImageFilter.UnsharpMask(radius=3, percent=120, threshold=2))
-    big.save(p)
+    save_png(big, p, temp=True)
     rows = _ocr_tsv(p, langs)
     for r in rows:
         for k in ("left", "top", "width", "height"):
             if r.get(k) not in (None, ""):
                 r[k] = str(int(round(int(r[k]) / scale)))
-    norm.save(p)
     return rows
 
 
@@ -404,7 +404,7 @@ def prepare(img: Path, dewarp: bool = True) -> dict:
             im.paste(half, (x0, 0))
             changed = True
     if changed:
-        im.save(img)
+        save_png(im, img)
     return info
 
 
@@ -418,7 +418,7 @@ def _reocr_keep(im: Image.Image, seg: dict, lang: str = "heb") -> str | None:
         crop = preprocess.strip_points(crop)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "k.png"
-        crop.save(p)
+        save_png(crop, p, temp=True)
         try:
             out = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "6"),
                                  capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
@@ -443,7 +443,7 @@ def analyse_v2(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     with tempfile.TemporaryDirectory() as d:
         for i, (x0, x1) in enumerate(parts):
             p = Path(d) / f"part{i}.png"
-            preprocess.normalize(im.crop((x0, 0, x1, H))).save(p)
+            save_png(preprocess.normalize(im.crop((x0, 0, x1, H))), p, temp=True)
             page = analyse(p, langs, mixed=True, halves=False)["segments"]
             for s in page:
                 s["bbox"] = [s["bbox"][0] + x0, s["bbox"][1], s["bbox"][2] + x0, s["bbox"][3]]
@@ -580,17 +580,18 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                 for g in grp:
                     g["text"] = t if g is first else ""
     # superscripts and subscripts (note markers), read on their own
-    page_ink = L.binarize(np.array(preprocess.normalize(im)))
+    page_ink = L.binarize(np.array(_normalized(im)))
     n_marks = marks.apply(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
                           src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction)
     lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
-    elements.analyse(lay, np.array(preprocess.normalize(im).convert("L")), np.array(im.convert("L")),
+    elements.analyse(lay, np.array(_normalized(im).convert("L")), np.array(im.convert("L")),
                      page_ink, lambda boxes, what: read_number(im, boxes, heb_lang) if what == "number"
                      else read_small(im, boxes, "eng", height=0, digits=True) if what == "digits"
                      else read_small(im, boxes, heb_lang or langs, height=40 if what == "letters" else 48),
                      read_letter=lambda a: read_letter(a, heb_lang) if heb_lang else None)
     segs, paras, streams = lay["segments"], lay["paragraphs"], lay["streams"]
+    _NORM[0] = _NORM[1] = None
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
@@ -610,7 +611,7 @@ def read_letter(arr: np.ndarray, lang: str) -> str:
         img = Image.fromarray(arr)
         if h > 0 and h != 80:
             img = img.resize((max(1, round(arr.shape[1] * 80 / h)), 80), Image.LANCZOS)
-        img.save(p)
+        save_png(img, p, temp=True)
         try:
             return subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "10"), capture_output=True,
                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout.strip()
@@ -643,32 +644,63 @@ def _digit_looks(t: str) -> str:
                     for w in t.split())
 
 
+_NORM: list = [None, None]   # the last page image normalised, and the result
+
+
+def _normalized(im: Image.Image) -> Image.Image:
+    """preprocess.normalize(im), kept for the page in hand: the note-marker
+    and page-furniture readers ask for it several times per page (0.15 s
+    each on a full page). The page image is not changed while it is read."""
+    if _NORM[0] is not im:
+        _NORM[0], _NORM[1] = im, preprocess.normalize(im)
+    return _NORM[1]
+
+
+def _small_crop(norm: Image.Image, b: list[int], height: int) -> Image.Image:
+    x0, y0, x1, y1 = b
+    pad = max(2, (y1 - y0) // 4)
+    c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
+    k = (height or max(40, y1 - y0)) / max(1, c.height)
+    c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
+    m = height or 40
+    canvas = Image.new("L", (c.width + 2 * m, c.height + m), 255)
+    canvas.paste(c, (m, m // 2))
+    return canvas
+
+
 def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int = 48,
                digits: bool = False) -> list[str]:
-    """Read small boxes (note markers) one by one, each enlarged to about
-    `height` px on a white margin, as one line."""
-    out = []
-    norm = preprocess.normalize(im)
+    """Read small boxes (note markers), each enlarged to about `height` px
+    on a white margin, as one line each. All the boxes go to ONE tesseract
+    process through a list file (as rashi.read_lines does): starting the
+    program and loading the model once per box was most of the time. Should
+    tesseract not give one answer per box, they are read one by one."""
+    if not boxes:
+        return []
+    norm = _normalized(im)
+    args = ["-c", "tessedit_char_whitelist=0123456789"] if digits else []
     with tempfile.TemporaryDirectory() as d:
-        p = Path(d) / "m.png"
-        for b in boxes:
-            x0, y0, x1, y1 = b
-            pad = max(2, (y1 - y0) // 4)
-            c = norm.crop((max(0, x0 - pad), max(0, y0 - pad), x1 + pad, y1 + pad)).convert("L")
-            k = (height or max(40, y1 - y0)) / max(1, c.height)
-            c = c.resize((max(1, round(c.width * k)), max(1, round(c.height * k))), Image.LANCZOS)
-            m = height or 40
-            canvas = Image.new("L", (c.width + 2 * m, c.height + m), 255)
-            canvas.paste(c, (m, m // 2))
-            canvas.save(p)
+        paths = []
+        for i, b in enumerate(boxes):
+            p = Path(d) / f"m{i:04d}.png"
+            save_png(_small_crop(norm, b, height), p, temp=True)
+            paths.append(p)
+
+        def run(target: Path, timeout: int) -> str:
             try:
-                args = ["-c", "tessedit_char_whitelist=0123456789"] if digits else []
-                r = subprocess.run(_tess(str(p), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
-                                   text=True, timeout=60, encoding="utf-8", errors="replace").stdout
+                return subprocess.run(_tess(str(target), "-", "-l", lang, "--psm", "7", *args), capture_output=True,
+                                      text=True, timeout=timeout, encoding="utf-8", errors="replace").stdout
             except subprocess.TimeoutExpired:
-                r = ""
-            out.append(r.strip())
-    return out
+                return ""
+
+        if len(paths) > 1:
+            lst = Path(d) / "list.txt"
+            lst.write_text("\n".join(str(p) for p in paths) + "\n", encoding="utf-8")
+            # one form feed ends each image's text
+            got = run(lst, 60 + 10 * len(paths)).split("\f")
+            if len(got) == len(paths) + 1 and not got[-1].strip():
+                return [t.strip() for t in got[:-1]]
+        return [run(p, 60).strip() for p in paths]
 
 
 def write_links(work: Path) -> list:
@@ -779,7 +811,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             # and straightened in place, and render/translate look there)
             dst = pages_dir / (src.stem + ".png")
             if not dst.exists():
-                Image.open(src).convert("RGB").save(dst)
+                save_png(Image.open(src).convert("RGB"), dst)
             imgs_all.append(dst)
         for img in imgs_all[len(out):]:
             out.append(_read_page(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source,
