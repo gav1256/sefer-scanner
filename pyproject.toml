@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest"]
 corpus = ["rapidfuzz"]
+second = ["onnxruntime>=1.17"]
 
 [project.scripts]
 sefer-ocr = "sefer_ocr.cli:main"

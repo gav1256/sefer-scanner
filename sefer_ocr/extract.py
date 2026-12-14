@@ -969,13 +969,14 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
             english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
-            workers: int | None = None, single_pages: bool = False, progress=None) -> list[Path]:
+            workers: int | None = None, single_pages: bool = False, progress=None,
+            second: str = "off") -> list[Path]:
     """Read a book: the same as read_book (the name the command line and
     older callers use)."""
     return read_book(inputs, work, dpi=dpi, langs=langs, version=version, dewarp=dewarp, tessdata=tessdata,
                      keep_lang=keep_lang, source=source, target=target, rashi_mode=rashi_mode,
                      hebrew_model=hebrew_model, english_ocr=english_ocr, adapt=adapt, known_text=known_text,
-                     workers=workers, single_pages=single_pages, progress=progress)
+                     workers=workers, single_pages=single_pages, progress=progress, second=second)
 
 
 def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
@@ -983,7 +984,8 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
               keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
               rashi_mode: str = "auto", hebrew_model: str = "rivok",
               english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
-              workers: int | None = None, single_pages: bool = False, progress=None) -> list[Path]:
+              workers: int | None = None, single_pages: bool = False, progress=None,
+              second: str = "off") -> list[Path]:
     """The one way a book is read (the command line, and the desktop app for
     PDFs, photos and a scanner app's single pages): every input page not
     read yet is read into work/layout/, then the book's passes are run
@@ -1008,6 +1010,10 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
     lines are not straightened again. progress(done, total, image name):
     called after each page read on this run (see _read_pages); the count
     starts again if the book is read a second time with its tuned reader.
+    second: 'heocr' reads the doubtful lines of a book in Hebrew letters
+    again with a reader that is not Tesseract and merges word by word
+    (second.py; needs onnxruntime, downloads a 16 MB model once); 'off'
+    (default) does not.
 
     Pages added later: a page that has its layout is not read again, so a
     run after new photos were added reads only those; the book's passes
@@ -1085,5 +1091,8 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
                            if not (old.get("adapted") or old.get("error")))
                 if kept:
                     print(f"{kept} spots settled before keep their text", flush=True)
+    if second != "off" and version == 3 and hebrew:
+        from . import second as _second
+        _second.apply_layouts(out, second)
     finish(work, out, source=source, version=version, known_text=known_text)
     return out
