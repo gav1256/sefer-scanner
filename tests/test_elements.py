@@ -155,4 +155,5 @@ def test_hebrew_numeral_beside_digits_is_read_as_the_same_leaf():
         return ["מ"] if what == "letters" else ["מת"]
     assert E._numeral_beside("מ", [0, 0, 40, 30], 95, read) == "מח"
     assert E._numeral_beside("מח", [0, 0, 40, 30], 95, read) == "מח"
+    assert E._numeral_beside("מד", [0, 0, 40, 30], 95, lambda b, w: ["מד"]) == "מח"
     assert E._numeral_beside("ל", [0, 0, 40, 30], 95, lambda b, w: ["ל"]) == "ל"

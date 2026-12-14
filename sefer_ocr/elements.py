@@ -910,8 +910,8 @@ def _numeral_ok(num: str, box, lh: float) -> bool:
 
 
 # letters a numeral's letters are read as in small or worn type
-_NUMERAL_LOOKS = {"ח": "תה", "ת": "חה", "ה": "חת", "ו": "זי", "ז": "ו", "י": "ו", "ב": "כ", "כ": "ב",
-                  "ד": "ר", "ר": "ד", "ס": "ם", "ט": "מ", "מ": "ט", "ע": "צ", "צ": "ע"}
+_NUMERAL_LOOKS = {"ח": "תהד", "ת": "חה", "ה": "חת", "ו": "זי", "ז": "ו", "י": "ו", "ב": "כ", "כ": "ב",
+                  "ד": "רח", "ר": "ד", "ס": "ם", "ט": "מ", "מ": "ט", "ע": "צ", "צ": "ע"}
 
 
 def _numeral_beside(num: str, box, n: int, read) -> str:
