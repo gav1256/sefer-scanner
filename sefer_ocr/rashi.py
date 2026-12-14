@@ -40,6 +40,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from .layout import join_lines
 from . import fileio
 
 MODEL = "DictaRashi"
@@ -301,7 +302,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
             reading = {}
         if _vote_settled(todo, reading):
             for sg in todo:
-                sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+                sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
             return 0
     dwords: list = []
     if raw:
@@ -353,7 +354,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
             ln["text"], ln["conf"], ln["ocr"] = fix_mirrored_brackets(text), round(conf, 1), MODEL
             changed += 1
     for sg in todo:
-        sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+        sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return changed
 
 
@@ -504,5 +505,5 @@ def _apply_talmud(im: Image.Image, todo: list[dict], lines: list[dict], got: lis
             ln.pop("ocr", None)
         changed += 1
     for sg in todo:
-        sg["text"] = " ".join(ln["text"] for ln in sg["lines"] if ln["text"]).replace("- ", "")
+        sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return changed

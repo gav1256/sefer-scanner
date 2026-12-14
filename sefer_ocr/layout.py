@@ -120,3 +120,24 @@ def mark_headings(segs: list[dict]) -> None:
         cw = cx1 - cx0
         if cw > 0 and x1 - x0 < 0.6 * cw and abs((x0 + x1) / 2 - (cx0 + cx1) / 2) < 0.12 * cw:
             s["role"] = "heading"
+
+
+def join_lines(texts) -> str:
+    """The text of a segment from the texts of its lines, in order: joined
+    with spaces, except that a word hyphenated at the end of a line is put
+    back together ("exam-" + "ple" -> "example"). Only then: the line must
+    end with a letter and a hyphen and the next one start with a small
+    letter. A dash with spaces round it inside a sentence ("הלכה - ואין",
+    "the Temple - as we said") is part of the text and stays, and Hebrew,
+    which has no small letters and is not hyphenated, is never changed.
+    (Every caller used to delete each "- " anywhere in the joined text.)"""
+    out = None
+    for t in texts:
+        if out is None:
+            out = t
+        elif (len(out) >= 2 and out[-1] == "-" and out[-2].isalpha() and not "֐" <= out[-2] <= "׿"
+              and t[:1].islower()):
+            out = out[:-1] + t
+        else:
+            out += " " + t
+    return out or ""

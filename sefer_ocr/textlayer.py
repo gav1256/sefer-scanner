@@ -23,6 +23,7 @@ import unicodedata
 from difflib import SequenceMatcher
 from pathlib import Path
 
+from .layout import join_lines
 from . import fileio
 
 HEB = re.compile(r"[א-ת]")
@@ -175,7 +176,7 @@ def reconcile(layout: dict, layer_lines: list[str], min_sim: float = 0.45) -> di
         if layer_texts:
             seg["text_ocr"] = seg["text"]
             seg["text_layer"] = " ".join(layer_texts)
-            seg["text"] = " ".join(new_lines).replace("- ", "")
+            seg["text"] = join_lines(new_lines)
     layout["text_layer"] = stats
     return stats
 

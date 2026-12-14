@@ -48,6 +48,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from .layout import join_lines
 from . import fileio
 from . import lexicon
 
@@ -401,7 +402,7 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
                         ln["text"], hit = t, True
                         n += 1
             if hit:
-                s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
+                s["text"] = join_lines(ln["text"] for ln in s["lines"] if ln["text"])
         if n:
             fileio.write_json(lp, lay)
             changed += n
@@ -522,7 +523,7 @@ def fix_split_chet(layouts: list[Path]) -> int:
                         ln["text"], hit = t, True
                         n += 1
             if hit:
-                s["text"] = " ".join(ln["text"] for ln in s["lines"] if ln["text"]).replace("- ", "")
+                s["text"] = join_lines(ln["text"] for ln in s["lines"] if ln["text"])
         if n:
             fileio.write_json(lp, lay)
             changed += n

@@ -25,6 +25,8 @@ import io
 import json
 import os
 import re
+
+from .layout import join_lines
 import urllib.request
 from pathlib import Path
 
@@ -126,7 +128,7 @@ def apply(layout: dict, ans: dict) -> dict:
             changed = True
         if changed:
             seg["text_ocr"] = seg["text"]
-            seg["text"] = " ".join(t for t in new if t).replace("- ", "")
+            seg["text"] = join_lines(t for t in new if t)
             stats["segments"] += 1
     layout["google_ocr"] = stats
     return stats
