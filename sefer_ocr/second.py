@@ -26,7 +26,10 @@ after a book's pages are read:
      at least as common.
    Everything else stays as the engine read it: stretches with digits or
    Latin letters, punctuation, and every word both agree on. A stretch
-   taken comes with the second reader's own points.
+   taken comes with the second reader's own points. A last gate
+   (keep_take) holds back takes of the kinds that were found to be wrong:
+   words that drop text of the engine's, and the second reader's own
+   letter slips (ב read כ, ת read ק) towards a rarer word.
 
 A line changed keeps the engine's own text in "ocr_text" and gets
 "second": the number of stretches taken (0: looked at, nothing taken), so a
@@ -310,15 +313,17 @@ def doubtful(line: dict, lex: dict | None) -> bool:
     return bool(lex) and _unknown(t, lex) > 0
 
 
-def merge(text: str, conf: float, words: list[dict], lex: dict | None,
-          wconf: list | None = None) -> tuple[str, int]:
-    """(text, stretches taken): the engine's line TEXT (read with CONF,
-    0-100) with the second reader's WORDS put in where it is the one to
-    believe (the module text says when). WCONF: the engine's confidence in
-    each word of TEXT (None where not known); a stretch is then judged by
-    its own least sure word, not by the whole line."""
-    if not words or not lex:
-        return text, 0
+def stretches(text: str, conf: float, words: list[dict], lex: dict | None,
+              wconf: list | None = None) -> list[dict]:
+    """The engine's line TEXT against the second reader's WORDS, cut into
+    matching stretches of whole words, in order. Each {"x": the engine's
+    words, "y": the second reader's, "differ": their letters differ and the
+    second reader has some, and for those: "conf" (the engine's least sure
+    word of the stretch, or the line's), "sure" and "mean" (the second
+    reader's least sure letter of its words, and the mean over the words),
+    "ux", "uy" (words the list does not know), "same_n", "plain" (no
+    digits or Latin letters), "rule": "better", "bad", "tie" or None, which
+    of the three reasons of the module text speaks for taking y}."""
     line_conf = conf
     if wconf is not None and len(wconf) != len(text.split()):
         wconf = None
@@ -328,13 +333,14 @@ def merge(text: str, conf: float, words: list[dict], lex: dict | None,
     tb = [w["s"] for w in words]
     a = " ".join(_MARKS.sub("", t) or "\u05be" for t in ta)
     b = " ".join(_MARKS.sub("", t) or "\u05be" for t in tb)
-    out, taken, ai, vi = [], 0, 0, 0
+    out, ai, vi = [], 0, 0
     for sx, sy in _regions(a, b):
         nx, ny = len(sx.split()), len(sy.split())
         x, y, ws = " ".join(ta[ai:ai + nx]), " ".join(tb[vi:vi + ny]), words[vi:vi + ny]
         if wconf is not None:
             own = [c for c in wconf[ai:ai + nx] if c is not None]
             conf = min(line_conf, min(own)) if own else line_conf
+        st = {"x": x, "y": y, "at": ai, "differ": False, "rule": None}
         ai += nx
         vi += ny
         lx, ly = _letters(x), _letters(y)
@@ -346,12 +352,67 @@ def merge(text: str, conf: float, words: list[dict], lex: dict | None,
             better = uy < ux and sure >= SURE and (same_n or conf < LOW_CONF)
             bad = conf < BAD_CONF and uy <= ux and sure >= VERY_SURE
             tie = same_n and uy <= ux and sure >= TIE and _rarest(y, lex) >= _rarest(x, lex)
-            if plain and (better or bad or tie):
-                x = y
-                taken += 1
+            st.update(differ=True, conf=conf, line_conf=line_conf, sure=sure, mean=sum(w["p"] for w in ws) / len(ws),
+                      ux=ux, uy=uy, same_n=same_n, plain=plain,
+                      rule=None if not plain else "better" if better else "bad" if bad else "tie" if tie else None)
+        out.append(st)
+    return out
+
+
+def merge(text: str, conf: float, words: list[dict], lex: dict | None,
+          wconf: list | None = None, gate=None) -> tuple[str, int]:
+    """(text, stretches taken): the engine's line TEXT (read with CONF,
+    0-100) with the second reader's WORDS put in where it is the one to
+    believe (the module text says when). WCONF: the engine's confidence in
+    each word of TEXT (None where not known); a stretch is then judged by
+    its own least sure word, not by the whole line. GATE: asked about each
+    stretch the rules would take (a stretches() dict), False keeps the
+    engine's words; default: keep_take."""
+    if not words or not lex:
+        return text, 0
+    gate = keep_take if gate is None else gate
+    out, taken = [], 0
+    for st in stretches(text, conf, words, lex, wconf):
+        x = st["x"]
+        if st["rule"] and gate(st, lex):
+            x = st["y"]
+            taken += 1
         if x:
             out.append(x)
     return " ".join(out), taken
+
+
+# letters the second reader itself puts for another (its own confusions, not the engine's):
+# worn pages with truth, a take whose only gain was one of these and whose word was no
+# commoner than the engine's: 4 right, 27 wrong (בהמה read כהמה, התם read הקם)
+OWN_SLIPS = {("ב", "כ"), ("ת", "ק")}
+LOST_LETTERS = 3     # a take may not drop this many letters of the engine's stretch
+LOST_WORDS = 2       # ... nor this many of its words
+
+
+def keep_take(st: dict, lex: dict | None) -> bool:
+    """The gate on a stretch the rules would take (round 9; measured on
+    Dicta's Rashi pages, the Vilna pages and worn synthetic pages, every
+    line read once and the same merge scored with and without). False:
+    * the second reader's words drop text: two words fewer, or three
+      letters fewer, than the engine's. It reads a line from one crop and
+      at times loses a piece of it (a line of ten words answered by one);
+      what the engine read there stays. (Worn pages: 0 right, 3 wrong;
+      Vilna: the words dropped are on the page.)
+    * the two differ by a letter the second reader is known to slip on
+      (OWN_SLIPS) and its word is no commoner than the engine's.
+    A learned gate (a logistic rule over 22 features of the stretch, held
+    out by page) was tried in its place: it cut 22 of Vilna's 38 wrong
+    takes for 14 right ones, and on worn pages 5 wrong for 40 right. Not kept."""
+    x, y = st["x"], st["y"]
+    lx, ly = _letters(x), _letters(y)
+    if len(y.split()) <= len(x.split()) - LOST_WORDS \
+            or len(ly.replace(" ", "")) <= len(lx.replace(" ", "")) - LOST_LETTERS:
+        return False
+    if len(lx) == len(ly) and any(p in OWN_SLIPS for p in zip(lx, ly) if p[0] != p[1]) \
+            and _rarest(y, lex) <= _rarest(x, lex):
+        return False
+    return True
 
 
 def apply_layout(lp: Path, reader: Reader, lex: dict | None, pages: Path | None = None) -> tuple[int, int]:
