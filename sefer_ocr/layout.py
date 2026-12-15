@@ -145,8 +145,10 @@ def join_lines(texts) -> str:
 
 # ----------------------------------------------------------- words of a line
 # A line of the layout may carry "words": the words as tesseract read them,
-# in reading order, each [text, x0, x1, confidence] (x in page pixels, the
-# line's own top and bottom are the word's; confidence 0-100). A line read
+# in reading order, each [text, x0, x1, confidence, doubt] (x in page pixels,
+# the line's own top and bottom are the word's; confidence 0-100; doubt
+# 0-100, the chance the word is wrong as doubt.py judges it, absent in
+# layouts made before it: read rows by index, not by length). A line read
 # again by a line reader (DictaRashi, the book's tuned reader, the square
 # model on a Talmud page: rashi.py) carries that reader's words, boxes and
 # confidences; None stands where a reader's confidences are not known
@@ -180,7 +182,9 @@ def keep_words(ln: dict) -> None:
 
 def line_words(ln: dict) -> list[dict] | None:
     """The words of the line's text as it stands, each {"text", "x0", "x1",
-    "conf"}; None when the line has no stored words. A word of the text
+    "conf", "doubt"}; None when the line has no stored words. "doubt" is
+    the word's doubt as stored when the page was read (doubt.py, 0-100;
+    None in layouts made before it). A word of the text
     that is not (by its letters) a word OCR read has conf None: it was put
     there later by something surer. Its place (x0, x1) is known when it
     stands for one OCR word, else None."""
@@ -191,7 +195,7 @@ def line_words(ln: dict) -> list[dict] | None:
         return None
     a = [_letters_of(w[0]) for w in stored]
     b = [_letters_of(t) for t in toks]
-    out = [{"text": t, "x0": None, "x1": None, "conf": None} for t in toks]
+    out = [{"text": t, "x0": None, "x1": None, "conf": None, "doubt": None} for t in toks]
     if a == b:
         ops = [("equal", 0, len(a), 0, len(b))]
     else:
@@ -202,6 +206,7 @@ def line_words(ln: dict) -> list[dict] | None:
                 out[j]["x0"], out[j]["x1"] = stored[i][1], stored[i][2]
                 if op == "equal":
                     out[j]["conf"] = stored[i][3]
+                    out[j]["doubt"] = stored[i][4] if len(stored[i]) > 4 else None
     return out
 
 

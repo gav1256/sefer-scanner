@@ -1170,6 +1170,104 @@ def _move_to_stream(lay: dict, segs: list[dict], role: str, suffix: str, label: 
                                           "paragraphs": [p["id"] for p in moved]})
 
 
+def note_roles(lay: dict, direction: str = "rtl") -> int:
+    """Notes the layout filed in the main text, put with the footnotes by
+    their numbers. After marks.link: a line that opens a note ("note": n)
+    which a marker of the page calls is a footnote wherever it was filed
+    (a page with no separator above its notes, or with a note box taken
+    for a heading). Its box goes to the footnote stream, and with it the
+    main-text boxes of the notes' part of the page: those below the top of
+    the notes; and, where the notes are set in columns narrower than the
+    text above them, every such narrow box under the last full-width one
+    (the end of a note that began on the page before stands there with no
+    number). Only when two notes of the page are called by markers, or
+    the page has footnotes already; and the notes are in smaller type than
+    the lines their markers stand in, or lie among the footnotes already
+    found (a numbered list in the text, seif by seif, is not notes).
+    Returns the boxes moved."""
+    segs = [s for s in lay["segments"] if s.get("kind") == "text"]
+    moved_all = 0
+    for side in sorted({_marks._side(s) for s in segs}):
+        mine = [s for s in segs if _marks._side(s) == side and s.get("lines")]
+        called = {m.get("note") for s in mine for ln in s["lines"] for m in ln.get("marks", []) if m.get("note")}
+        if not called:
+            continue
+        feet = [s for s in mine if s.get("role") == "footnote"]
+        free = [s for s in mine if s.get("role") in ("", None, "heading")]
+        # (a lone number under everything else is the page number, whatever it was filed as)
+        low = max(s["bbox"][3] for s in free + feet)
+        free = [s for s in free if not (len(s["lines"]) == 1 and _page_number((s.get("text") or "").strip())
+                                        and s["bbox"][3] >= low and len(free) > 1)]
+        seeds = [s for s in free if any(ln.get("note") in called for ln in s["lines"])]
+        if not seeds:
+            continue
+        opened = {ln["note"] for s in mine for ln in s["lines"] if ln.get("note") in called}
+        if len(opened) < 2 and not feet:
+            continue
+        # the markers stand in the text, in larger type than the notes they call
+        calls = [ln for s in mine if s not in seeds for ln in s["lines"]
+                 if any(m.get("note") for m in ln.get("marks", []))]
+        size = lambda lns: float(np.median([ln.get("body") or ln.get("height", 20) for ln in lns]))
+        among = bool(feet) and min(s["bbox"][1] for s in seeds) >= min(s["bbox"][1] for s in feet)
+        if not calls or (not among and size([ln for s in seeds for ln in s["lines"]]) > 0.93 * size(calls)):
+            continue        # (a box among the footnotes already found needs no such proof)
+        lh = float(np.median([ln.get("height", 20) for s in seeds for ln in s["lines"]]))
+        first = min(s["bbox"][1] for s in seeds)
+        top = min([first] + [s["bbox"][1] for s in feet])
+        # notes in columns under full-width text: the notes begin under the last full-width box
+        width = lambda s: s["bbox"][2] - s["bbox"][0]
+        col = float(np.median([width(s) for s in seeds]))
+        wide = [s for s in free if s not in seeds and width(s) > 1.4 * col and s["bbox"][3] <= first + lh]
+        if wide and not feet:
+            top = min(top, max(s["bbox"][3] for s in wide))
+            move = [s for s in free if s["bbox"][1] >= top - 0.5 * lh and (s in seeds or width(s) < 1.25 * col)]
+        else:
+            move = [s for s in free if s["bbox"][1] >= top - 0.5 * lh]
+        if not move:
+            continue
+        _join_stream(lay, move, "footnote", "n", "footnotes", direction)
+        moved_all += len(move)
+    return moved_all
+
+
+def _join_stream(lay: dict, segs: list[dict], role: str, suffix: str, label: str, direction: str = "rtl") -> None:
+    """_move_to_stream when the stream may be there already: its paragraphs
+    and the new ones are put in reading order (columns from the outer
+    side in, each from the top)."""
+    page = segs[0]["stream"].split(":")[0] if ":" in (segs[0].get("stream") or "") else "0"
+    sid = f"{page}:{suffix}"
+    old = next((st for st in lay.get("streams", []) if st["id"] == sid), None)
+    had = list(old["paragraphs"]) if old else []
+    if old:
+        lay["streams"].remove(old)
+    _move_to_stream(lay, segs, role, suffix, label)
+    st = next((x for x in lay.get("streams", []) if x["id"] == sid), None)
+    if st is None:
+        if old:
+            lay["streams"].append(old)
+        return
+    byid = {s["id"]: s for s in lay["segments"]}
+    paras = {p["id"]: p for p in lay["paragraphs"]}
+    ids = [x for x in dict.fromkeys(had + st["paragraphs"]) if x in paras and paras[x]["segs"]]
+    boxes = {x: byid[paras[x]["segs"][0]]["bbox"] for x in ids}       # where each paragraph begins
+    x0, x1 = min(b[0] for b in boxes.values()), max(b[2] for b in boxes.values())
+    mid = (x0 + x1) / 2
+    two = sum(1 for b in boxes.values() if b[2] <= mid + 0.05 * (x1 - x0) or b[0] >= mid - 0.05 * (x1 - x0)) >= 0.8 * len(boxes) \
+        and any(b[2] <= mid + 0.05 * (x1 - x0) for b in boxes.values()) and any(b[0] >= mid - 0.05 * (x1 - x0) for b in boxes.values())
+
+    def key(x):
+        b = boxes[x]
+        if not two:
+            return (0, b[1])
+        right = (b[0] + b[2]) / 2 > mid
+        return (0 if right == (direction == "rtl") else 1, b[1])
+    st["paragraphs"] = sorted(ids, key=key)
+    if old:
+        for k in ("page", "level", "lane", "band", "label", "size", "pitch"):
+            if k in old:
+                st[k] = old[k]
+
+
 def _new_pid(lay: dict) -> str:
     n = 1 + max([int(p["id"][1:]) for p in lay.get("paragraphs", []) if p["id"][1:].isdigit()] or [0])
     return f"p{n}"

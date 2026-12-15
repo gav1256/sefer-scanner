@@ -33,6 +33,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from . import doubt
 from . import fileio
 from . import layout as L
 from . import lexicon
@@ -1098,10 +1099,6 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
     sc = [_seg_conf(sg) for s in slots for sg in s["segs"] if sg.get("kind") != "keep" and
           len((sg.get("text") or "").strip()) >= 8 and sg.get("role") not in ("head", "foot", "pageno")]
     seg_limit = min(62.0, float(np.median(sc)) - 20) if len(sc) >= 10 else 62.0
-    # ... and a word against the book's usual words
-    wc = [w[3] for s in slots for sg in s["segs"] if sg.get("kind") != "keep" for l in sg.get("lines", [])
-          for w in l.get("words", []) if w[3] is not None]
-    word_limit = min(float(WORD_UNKNOWN), float(np.median(wc)) - 12) if len(wc) >= 50 else float(WORD_UNKNOWN)
     word_spots: list[dict] = []
     retake = {(p["key"], p["side"]) for p in pages if any(i["level"] == "rescan" for i in p["issues"])}
     for s in slots:
@@ -1112,8 +1109,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
         if len(found) > max(4, 0.4 * len(s["segs"])):
             continue    # the whole page is the problem, not a spot
         # single doubtful words in the boxes that read well otherwise
-        uw = unclear_words(clean, s["hebrew"], lex, {sg["id"] for sg in found}, unknown=word_limit)
-        for u in sorted(uw, key=lambda u: u["conf"])[:WORDS_PER_PAGE]:
+        uw = unclear_words(clean, s["hebrew"], lex, {sg["id"] for sg in found})
+        for u in sorted(uw, key=lambda u: (-u["doubt"], u["conf"]))[:WORDS_PER_PAGE]:
             u["where"] = _ref(s)
             u["crop"] = _save_word_crop(work, s["key"], u, s["gray"]) if write else ""
             word_spots.append(u)
@@ -1296,17 +1293,12 @@ def unclear_segments(segs: list[dict], hebrew: bool, lex: dict | None, max_conf:
     return out
 
 
-WORD_BAD = 20        # a word OCR read less surely than this is unclear whatever it reads as
-WORD_UNKNOWN = 80    # ... and under this when the word list does not know it (Hebrew)
-WORDS_PER_PAGE = 12  # unclear words listed for one page at most (the least sure first)
-# Lines a line reader read (DictaRashi, a book's tuned reader, a Talmud
-# page's merged reading: the line has "ocr") carry that reader's own word
-# confidences. It is right far more often (Dicta's 14 test pages: 1.3% of
-# its words wrong), and surer of itself when wrong, so its limits are higher:
-LINE_BAD = 30        # unclear whatever it reads as
-LINE_UNKNOWN = 10    # added to the limit for words the word list does not know
-LINE_ABBREV = 70     # an abbreviation (רש"י, וא"נ) read under this: the word list cannot vouch for it
-_QUOTES = re.compile("[\"'׳״“”]")
+WORDS_PER_PAGE = 12  # unclear words listed for one page at most (the most doubtful first)
+# Which single words are unclear is decided by doubt.py: one doubt score a
+# word (0-100) from a rule trained per reader on words whose truth is known,
+# and a limit per reader (data/doubt.json). Text without a word list (not
+# Hebrew) goes by confidence alone: under WORD_BAD.
+WORD_BAD = 20
 
 
 def _fixed_word(ln: dict, w: dict) -> bool:
@@ -1320,18 +1312,20 @@ def _fixed_word(ln: dict, w: dict) -> bool:
 
 
 def unclear_words(segs: list[dict], hebrew: bool, lex: dict | None, skip: set | None = None,
-                  bad: float = WORD_BAD, unknown: float = WORD_UNKNOWN) -> list[dict]:
+                  limit: float | None = None) -> list[dict]:
     """Single words OCR read badly inside boxes that are otherwise fine (one
-    doubtful word in a long paragraph): a word read with very low
-    confidence, or (Hebrew) one the word list does not know that was read
-    less than surely; lines read by a line reader have limits of their
-    own (LINE_BAD, LINE_UNKNOWN, LINE_ABBREV). Needs the words OCR kept with each line
+    doubtful word in a long paragraph): words whose doubt (doubt.py: the
+    reader's confidence against its line and page, the word list, the
+    word's shape) reaches the limit of the reader that read the line
+    (LIMIT overrides it). SEGS: the page's boxes (the page's usual
+    confidence is taken from them). Needs the words OCR kept with each line
     (layout.line_words); lines without them give nothing. Boxes in SKIP
     (already unclear as a whole), running heads, page numbers, kept text and
     boxes or words already fixed are left out. Each word:
     {"seg", "line", "word" (index among the line's words), "text", "bbox",
-    "line_bbox", "conf"}."""
+    "line_bbox", "conf", "doubt"}."""
     out = []
+    page = doubt.page_level(segs)
     for sg in segs:
         if sg.get("role") in ("head", "foot", "pageno") or sg.get("fixed_by") or not sg.get("id") \
                 or sg.get("kind") == "keep" or (skip and sg["id"] in skip):
@@ -1340,24 +1334,16 @@ def unclear_words(segs: list[dict], hebrew: bool, lex: dict | None, skip: set | 
             ws = L.line_words(ln)
             if not ws or not wordish(ln):
                 continue
-            for wi, w in enumerate(ws):
-                c = w["conf"]
-                if c is None or w["x0"] is None or _fixed_word(ln, w):
+            ds = doubt.line(ln, ws, lex, hebrew, page)
+            lim = doubt.limit(ln, hebrew, lex) if limit is None else limit
+            for wi, (w, d) in enumerate(zip(ws, ds)):
+                if d is None or d < lim or w["x0"] is None or _fixed_word(ln, w):
                     continue
                 t = w["text"]
-                letters = sum(ch.isalpha() for ch in t)
-                if letters < 2:
+                if sum(ch.isalpha() for ch in t) < 2:
                     continue    # a stop, a lone letter, a number: read unsurely as a rule
-                own = bool(ln.get("ocr"))     # a line reader's own confidence
-                is_bad = c < (max(bad, LINE_BAD) if own else bad)
-                if not is_bad and hebrew and lex and _QUOTES.search(t):
-                    is_bad = own and c < LINE_ABBREV
-                elif not is_bad and c < unknown + (LINE_UNKNOWN if own else 0) and hebrew and lex:
-                    hw = _hebrew_words(t)
-                    is_bad = bool(hw) and any(lex.get(x, 0) < lexicon.MIN_COUNT for x in hw)
-                if is_bad:
-                    out.append({"seg": sg["id"], "line": li, "word": wi, "text": t,
-                                "bbox": L.word_box(ln, w), "line_bbox": list(ln["bbox"]), "conf": c})
+                out.append({"seg": sg["id"], "line": li, "word": wi, "text": t, "bbox": L.word_box(ln, w),
+                            "line_bbox": list(ln["bbox"]), "conf": w["conf"], "doubt": d})
     return out
 
 
