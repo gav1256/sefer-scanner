@@ -72,7 +72,7 @@ def main(argv=None):
                                        "stray markers, language, WORK/flow.json")
     f.add_argument("work", type=Path)
     f.add_argument("--dry-run", action="store_true", help="say what would change and write nothing")
-    f.add_argument("--only", default=None, help="comma-separated steps: doubt,notes,stray,language,links")
+    f.add_argument("--only", default=None, help="comma-separated steps: doubt,notes,stray,quotes,language,links")
     f.add_argument("--source", default=None, help="language of the book (default: found from its pages)")
     a = ap.parse_args(argv)
     if a.cmd == "refresh":

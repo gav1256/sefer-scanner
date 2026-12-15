@@ -24,7 +24,8 @@ def _work(tmp_path):
     lay = tmp_path / "layout"
     lay.mkdir()
     a = _old(_notes_layout())                                   # notes filed in the main text, markers not joined
-    b = _old({"segments": _page([("והנה רי הוא אמר", [("רי", 1)])]), "paragraphs": [], "streams": []})
+    b = _old({"segments": _page([("והנה רי הוא אמר", [("רי", 1)]), ("וברש־י). כתב כל־הארץ (שם ג־ט)", [])]),
+              "paragraphs": [], "streams": []})
     for s in b["segments"]:
         s["bbox"] = [100, 100, 900, 130]
     c = _old({"segments": _page([("סוף הספר כאן", [])]), "paragraphs": [], "streams": []})
@@ -56,6 +57,10 @@ def test_refresh_joins_notes_moves_them_and_unmarks_stray_markers(tmp_path):
     b = json.loads((work / "layout" / "p002.json").read_text(encoding="utf-8"))
     ln = b["segments"][0]["lines"][0]
     assert ln["text"] == "והנה רי הוא אמר" and "marks" not in ln and ln["unmarked"] == [[1, "רי"]] and b["marks"] == 0
+    # gershayim read as a maqaf, from the text alone; a real maqaf and a range stay
+    q = b["segments"][0]["lines"][1]
+    assert q["text"] == 'וברש"י). כתב כל־הארץ (שם ג־ט)' and q["quotes"] == [[0, "וברש־י)."]] and rep["quotes"] == 1
+    assert b["segments"][0]["text"].endswith('וברש"י). כתב כל־הארץ (שם ג־ט)')
     assert (work / "flow.json").exists() and json.loads((work / "language.json").read_text(encoding="utf-8"))["pages"]
     assert not list(work.rglob("*.tmp"))
     # the files that could not be read are as they were
@@ -64,7 +69,7 @@ def test_refresh_joins_notes_moves_them_and_unmarks_stray_markers(tmp_path):
     after = _files(work)
     again = R.refresh(work)
     assert again["changed"] == [] and again["files"] == 0 and _files(work) == after
-    assert not any(again[k] for k in ("doubt", "joined", "moved", "stray", "language"))
+    assert not any(again[k] for k in ("doubt", "joined", "moved", "stray", "quotes", "language"))
     assert "up to date" in R.summary(again) and "3 boxes moved" in R.summary(rep)
 
 
@@ -110,3 +115,31 @@ def test_unmark_is_only_for_marks_that_cannot_be_undone():
     new = {"text": "א רי ב", "marks": [{"kind": "sup", "text": "רי", "bbox": [0, 0, 1, 1], "word": 1, "was": None}]}
     assert not M.unmark(new, new["marks"][0])
     assert M.unmark(old, old["marks"][0]) and old == {"text": "א רי ב", "unmarked": [[1, "רי"]]}
+
+
+def test_gershayim_read_as_a_maqaf():
+    from sefer_ocr import quotes as Q
+    tok = Q._maqaf_token
+    assert tok("וברש־י).") == 'וברש"י).' and tok("(כמ־ש") == '(כמ"ש' and tok("קכ־ט") == 'קכ"ט'
+    assert tok("י־א),") == 'י"א),' and tok("ס־ק") == 'ס"ק'      # a number falls; an abbreviation too common to doubt
+    assert tok("א־ג") is None and tok("ג־ט),") is None            # may be a range of verses
+    assert tok("כל־הארץ") is None and tok("ג-ט") is None and tok("בק־\"ק") is None
+    segs = [{"kind": "text", "text": "x", "lines": [{"text": "בְּנֵי־ם אמר"}, {"text": "אמר הרמב־ן", "word_fixes": [{}]},
+                                                   {"text": "כתב הרמב־ן שם", "quotes": [[2, "שם"]]}]},
+            {"kind": "text", "fixed_by": "typed", "text": "הרמב־ן", "lines": [{"text": "הרמב־ן"}]}]
+    assert Q.maqaf_marks(segs) == 1                              # pointed lines and a person's text are left
+    assert segs[0]["lines"][2] == {"text": 'כתב הרמב"ן שם', "quotes": [[1, "הרמב־ן"], [2, "שם"]]}
+    assert segs[0]["lines"][0]["text"] == "בְּנֵי־ם אמר" and segs[1]["text"] == "הרמב־ן" and Q.maqaf_marks(segs) == 0
+
+
+def test_numbers_no_group_reads_as_are_taken_by_count():
+    ln = {"bbox": [0, 0, 900, 40]}
+    c = lambda x, strict=True, **kw: ((0, -x), ln, {"kind": "sup", "bbox": [x, 0, x + 12, 14], "_strict": strict, **kw})
+    # run יב יג יד: יב and יד were read; between them one group the reader made nothing of
+    cands = [c(800), c(600), c(590, raised=True), c(300)]
+    assert M._by_count(cands, ["יב", None, None, "יד"], {0: 0, 3: 2}, 3, False) == {2: 1}     # found twice: one group
+    # a group that read as letters is not counted; a group of the looser test neither
+    assert M._by_count([c(800), c(600), c(300)], ["יב", "מ", "יד"], {0: 0, 2: 2}, 3, False) == {}
+    assert M._by_count([c(800), c(600, strict=False), c(300)], ["יב", None, "יד"], {0: 0, 2: 2}, 3, False) == {}
+    # two unread groups for one missing number: not known which
+    assert M._by_count([c(800), c(600), c(450), c(300)], ["יב", None, None, "יד"], {0: 0, 3: 2}, 3, False) == {}

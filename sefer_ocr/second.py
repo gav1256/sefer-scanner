@@ -13,8 +13,8 @@ Off by default (read_book(second="heocr"), --second-reader heocr). When on,
 after a book's pages are read:
 
 1. doubtful(): only lines the engine itself is unsure of are read again, a
-   line read with low confidence or holding a word that is not in the word
-   list (lexicon.py);
+   line read with low confidence, holding a word that is not in the word
+   list (lexicon.py), or holding a word the engine doubts (doubt.py);
 2. the line's crop is read by the second reader;
 3. merge(): the two readings are cut into matching stretches of whole words
    (combine._regions, on the letters without their marks) and, where they
@@ -63,7 +63,9 @@ MODES = ("off", "heocr")
 
 LOW_CONF = 85.0      # an engine line read less surely than this is doubtful
 BAD_CONF = 70.0      # ... and under this its words give way to sure words of the second reader
-WORD_DOUBT = 60      # a word the engine read less surely than this makes its line doubtful
+WORD_DOUBT = 5       # a word with this much doubt (doubt.py, 0-100: about 1 chance in 20 of being wrong)
+                     # makes its line doubtful
+WORD_CONF = 60       # ... or, in a layout whose words have no doubt yet, one read less surely than this
 WORD_LEVEL = True    # use the engine's per-word confidences (layout "words") where a line has them
 SURE = 0.90          # the second reader's least sure letter in the words it offers (0-1)
 VERY_SURE = 0.97     # ... when the word list does not speak for them
@@ -289,8 +291,16 @@ def doubtful(line: dict, lex: dict | None) -> bool:
         return True
     # one word read unsurely in a line read well (the line's confidence is
     # the mean of its words, and a long line hides one bad word)
-    if WORD_LEVEL and any(w[3] is not None and w[3] < WORD_DOUBT for w in line.get("words") or []):
-        return True
+    # (round 8, every line read once and the triggers compared on the same readings: the trained
+    # doubt at 5 finds a few more lines worth it than confidence under 60 did, on Dicta's Rashi
+    # pages, the Vilna pages and worn synthetic ones alike)
+    if WORD_LEVEL:
+        for w in line.get("words") or []:
+            if len(w) > 4 and w[4] is not None:
+                if w[4] >= WORD_DOUBT:
+                    return True
+            elif w[3] is not None and w[3] < WORD_CONF:
+                return True
     return bool(lex) and _unknown(t, lex) > 0
 
 
