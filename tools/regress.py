@@ -14,6 +14,16 @@ Sets:
            Culmus fonts), scored by tools/layout_corpus/eval_layout.py.
   formats  tools/eval_formats.py: needs the page images (--scans or
            SEFER_OCR_FORMATS_SCANS) and its cached reference texts.
+  vilna    tools/eval_vilna.py: 30 scans of the Vilna Shas against Sefaria's text
+           of the daf. Besides the error rates it stores how the lines are FILED
+           (pages found as Talmud pages, the share of a stream's lines that are
+           of its own text, margin notes filed with a text) and in which ORDER
+           they are read: a change of the line finder or of the page analysis
+           can lose Talmud pages without moving any error rate. Read only when
+           the scans and texts are in the cache already (a run of the eval puts
+           them there), or with --fetch.
+  bomberg  the same on 18 scans of the Venice printing (--sets bomberg; not
+           one of the default sets).
 A set whose inputs are not there is skipped and says so. Each set is read
 into a fresh work folder with --adapt off. Only numbers are stored in the
 baseline: no page images, no book text.
@@ -52,6 +62,16 @@ SYNTH_RULES = {
     "false headings": ("down", 2), "CER square": ("down", 0.05), "CER rashi": ("down", 0.1),
 }
 FORMATS_RULES = {"CER": ("down", 0.15), "matched": ("up", 1.0), "lexicon": ("up", 0.5)}
+# Talmud pages: one page no longer found as a Talmud page is a regression
+# (the count has no room at all); purity and order move by 0.1 to 0.2 when
+# a handful of lines changes stream, the notes by a few lines. Text lines
+# filed outside the central text and the commentaries (as margin notes or
+# footnotes) are counted too: purity and order see only the lines left in
+# those streams, and look BETTER when a column of commentary leaves them.
+TALMUD_RULES = {"talmud pages": ("up", 0), "purity": ("up", 0.5), "notes in text streams": ("down", 15),
+                "text in other streams": ("down", 15),
+                "order follow": ("up", 0.3), "order in sequence": ("up", 0.3),
+                "line CER": ("down", 0.05), "chunk CER": ("down", 0.04), "coverage": ("up", 0.7)}
 FAMILY_SLACK = 2.0     # a single family has fewer pages: twice the tolerance of the whole set
 
 
@@ -191,12 +211,63 @@ def run_formats(scans: Path | None, work: Path, workers: int | None) -> dict | s
             "metrics": metrics, "seconds_per_page": round(secs / max(1, pages), 2)}
 
 
+def talmud_metrics(report: dict) -> dict:
+    """The numbers of an eval_vilna report that are kept and compared."""
+    m = {"ALL/line CER": report["line"]["CER"], "ALL/chunk CER": report["chunk"]["CER"]}
+    for k in ("gemara", "rashi", "tosafot"):
+        m[f"{k}/line CER"] = report["line"][k]["CER"]
+        m[f"{k}/chunk CER"] = report["chunk"][k]["CER"]
+        m[f"{k}/coverage"] = report["line"][k]["coverage"]
+    st, order = report["streams"], report["order"]
+    m.update({"ALL/talmud pages": st["talmud_pages"], "ALL/purity": st["purity"],
+              "ALL/notes in text streams": st["notes_in_text_streams"],
+              "ALL/text in other streams": st["text_in_other_streams"],
+              "ALL/order follow": order["follow"], "ALL/order in sequence": order["in_sequence"]})
+    return {k: number(v) for k, v in m.items()}
+
+
+def run_talmud(edition: str, work: Path, workers: int | None, fetch: bool, score_only: bool) -> dict | str:
+    """Read and score the Talmud scans of EDITION (vilna or bomberg)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT))
+    try:
+        import eval_vilna
+    except ImportError as e:     # it needs rapidfuzz
+        return f"the Talmud eval cannot be loaded ({e})"
+    missing = eval_vilna.not_cached(edition)
+    if missing and not fetch:
+        return (f"{len(missing)} of the scans are not in the cache (run tools/eval_vilna.py"
+                f"{' --edition bomberg' if edition == 'bomberg' else ''} once, or give --fetch)")
+    out = work / f"{edition}-work"
+    args = ["--edition", edition, "--work", str(out)]
+    if score_only:
+        if not (out / "layout").is_dir():
+            return f"--score-only: no pages read in {out}"
+        args.append("--score-only")
+    else:
+        if out.exists():
+            shutil.rmtree(out)
+        args += ["--adapt", "off"] + (["--workers", str(workers)] if workers else [])
+    t0 = time.time()
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = eval_vilna.evaluate(args)
+    except OSError as e:         # no network for a scan or a text
+        return f"could not get the pages ({type(e).__name__}: {e})"
+    pages = report["streams"]["of"]
+    return {"config": {"edition": edition, "pages": pages}, "metrics": talmud_metrics(report),
+            "seconds_per_page": None if score_only else round((time.time() - t0) / max(1, pages), 2)}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--sets", default="synth,formats")
+    ap.add_argument("--sets", default="synth,formats,vilna")
     ap.add_argument("--synth", type=Path, help="folder of synthetic books already made (else they are made)")
     ap.add_argument("--books", default="", help="synthetic books to read, comma separated (default: all)")
     ap.add_argument("--scans", type=Path, help="page images of the formats set")
+    ap.add_argument("--fetch", action="store_true", help="vilna, bomberg: download scans and texts that are not cached")
+    ap.add_argument("--score-only", action="store_true",
+                    help="vilna, bomberg: score the pages already read in the --work folder")
     ap.add_argument("--work", type=Path, help="scratch folder (default: a temporary one, removed afterwards)")
     ap.add_argument("--workers", type=int, default=None, help="pages read at once (see sefer-ocr extract)")
     ap.add_argument("--baseline", type=Path, default=BASELINE)
@@ -207,7 +278,7 @@ def main(argv=None) -> int:
     tmp = None if a.work else tempfile.TemporaryDirectory()
     work = a.work or Path(tmp.name)
     work.mkdir(parents=True, exist_ok=True)
-    rules = {"synth": SYNTH_RULES, "formats": FORMATS_RULES}
+    rules = {"synth": SYNTH_RULES, "formats": FORMATS_RULES, "vilna": TALMUD_RULES, "bomberg": TALMUD_RULES}
     now: dict = {}
     try:
         for name in [s for s in a.sets.split(",") if s]:
@@ -216,13 +287,15 @@ def main(argv=None) -> int:
                 r = run_synth(a.synth, work, a.workers, [b for b in a.books.split(",") if b] or None)
             elif name == "formats":
                 r = run_formats(a.scans, work, a.workers)
+            elif name in ("vilna", "bomberg"):
+                r = run_talmud(name, work, a.workers, a.fetch, a.score_only)
             else:
                 r = "no such set"
             if isinstance(r, str):
                 print(f"  skipped: {r}")
             else:
                 now[name] = r
-                print(f"  {r['config']['pages']} pages, {r['seconds_per_page']} s/page")
+                print(f"  {r['config']['pages']} pages" + (f", {r['seconds_per_page']} s/page" if r["seconds_per_page"] else ""))
     finally:
         if tmp:
             tmp.cleanup()
