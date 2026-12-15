@@ -72,9 +72,47 @@ def test_hebrew_word_the_list_lacks_read_less_than_surely():
     lex = {"שלום": 50, "ראוי": 40, "אל": 90, "מחוז": 30, "חפצם": 20}
     ln = _line('שלום דאוי אל מחוז חפצם רש"י קקק', [96, 70, 95, 60, 97, 50, 93])
     got = R.unclear_words([_seg(1, ln)], True, lex)
-    # דאוי: unknown and unsure. מחוז: unsure but a word. רש"י: an abbreviation. קקק: unknown but read surely
-    assert [u["text"] for u in got] == ["דאוי"]
-    assert [u["text"] for u in R.unclear_words([_seg(1, ln)], True, lex, unknown=50)] == []
+    # דאוי: unknown and unsure (and ראוי is a letter away). מחוז: unsure but a word. קקק: unknown but read surely.
+    # (רש"י, an abbreviation read at 50: the trained rule doubts it; the word list cannot vouch for it)
+    texts = [u["text"] for u in got]
+    assert "דאוי" in texts and "מחוז" not in texts and "קקק" not in texts and "שלום" not in texts
+    assert max(got, key=lambda u: u["doubt"])["text"] == "דאוי" and all(0 <= u["doubt"] <= 100 for u in got)
+    every = {u["text"]: u["doubt"] for u in R.unclear_words([_seg(1, ln)], True, lex, limit=0)}
+    assert every["דאוי"] > every['רש"י'] > every["מחוז"] > every["אל"]
+
+
+def test_doubt_without_a_word_list_goes_by_confidence():
+    from sefer_ocr import doubt
+    ln = _line("the priests entered frorn the east", [95, 96, 94, 19, 20, 95])
+    ws = L.line_words(ln)
+    ds = doubt.line(ln, ws, None, False)
+    assert ds[3] >= doubt.limit(ln, False, None) > ds[4] > ds[0]         # under 20, as before
+    assert [u["text"] for u in R.unclear_words([_seg(1, ln)], False, None)] == ["frorn"]
+
+
+def test_doubt_is_kept_with_the_stored_words():
+    from sefer_ocr import doubt
+    lex = {"שלום": 50, "ראוי": 40, "אל": 90, "מחוז": 30, "חפצם": 20}
+    ln = _line('שלום דאוי אל מחוז חפצם', [96, 70, 95, 60, 97])
+    ln["words"][2][3] = None                    # a word with no confidence has no doubt
+    sg = _seg(1, ln)
+    assert doubt.annotate([sg], True, lex) == 4
+    rows = sg["lines"][0]["words"]
+    assert all(len(w) == 5 for w in rows) and rows[2][4] is None and rows[1][4] == max(w[4] or 0 for w in rows)
+    assert [w["doubt"] for w in L.line_words(sg["lines"][0])] == [w[4] for w in rows]
+    doubt.annotate([sg], True, lex)             # again: still five items a word
+    assert all(len(w) == 5 for w in sg["lines"][0]["words"])
+    # an old layout (four items a word) reads as before
+    old = _line('שלום דאוי אל מחוז חפצם', [96, 70, 95, 60, 97])
+    assert [w["doubt"] for w in L.line_words(old)] == [None] * 5
+
+
+def test_doubt_coefficients_are_bundled_and_fit_the_features():
+    from sefer_ocr import doubt
+    m = doubt.model()
+    assert m and m["names"] == doubt.NAMES
+    assert len(m["line"]["w"]) == len(m["page"]["w"]) == len(doubt.NAMES)
+    assert 0 < m["limit"]["line"] < 100 and 0 < m["limit"]["page"] < 100
 
 
 def test_word_fix_in_a_work_folder_and_its_carry_over(tmp_path):
@@ -200,12 +238,15 @@ def test_merge_of_two_line_readers_says_whose_word_each_is():
     assert text == "אמר רבא" and taken == 0 and [x["wc"] for x in out] == [95.0, 96.0]
 
 
-def test_line_readers_words_have_their_own_limits():
+def test_line_readers_words_have_their_own_rule():
     lex = {"שלום": 50, "ראוי": 40, "אל": 90, "מחוז": 30, "חפצם": 20}
-    ln = _line('שלום דאוי אל מחוז חפצם רש"י קקק', [96, 85, 95, 25, 97, 65, 93])
-    page = R.unclear_words([_seg(1, ln)], True, lex)
-    assert [u["text"] for u in page] == []                      # the page reader: under 20, or unknown under 80
+    ln = _line('שלום דאוי אל מחוז חפצם רש"י קקק', [96, 70, 95, 60, 97, 50, 93])
+    page = {u["text"]: u["doubt"] for u in R.unclear_words([_seg(1, ln)], True, lex, limit=0)}
     ln["ocr"] = "DictaRashi"
-    got = R.unclear_words([_seg(1, ln)], True, lex)
-    # unknown under 90; a known word under 30; an abbreviation under 70; קקק is still read surely
-    assert [u["text"] for u in got] == ["דאוי", "מחוז", 'רש"י']
+    own = {u["text"]: u["doubt"] for u in R.unclear_words([_seg(1, ln)], True, lex, limit=0)}
+    # a line reader is right far more often: the same word at the same confidence is doubted less,
+    # and its limit is lower
+    assert own["דאוי"] < page["דאוי"] and own != page
+    assert [u["text"] for u in R.unclear_words([_seg(1, ln)], True, lex)] == ["דאוי"]
+    from sefer_ocr import doubt
+    assert doubt.limit(ln, True, lex) < doubt.limit({}, True, lex)

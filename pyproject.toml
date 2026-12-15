@@ -27,4 +27,4 @@ sefer-ocr = "sefer_ocr.cli:main"
 packages = ["sefer_ocr"]
 
 [tool.setuptools.package-data]
-sefer_ocr = ["data/*.tsv.gz", "data/README.md"]
+sefer_ocr = ["data/*.tsv.gz", "data/*.json", "data/README.md"]
