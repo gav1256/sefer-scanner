@@ -64,8 +64,12 @@ SYNTH_RULES = {
 FORMATS_RULES = {"CER": ("down", 0.15), "matched": ("up", 1.0), "lexicon": ("up", 0.5)}
 # Talmud pages: one page no longer found as a Talmud page is a regression
 # (the count has no room at all); purity and order move by 0.1 to 0.2 when
-# a handful of lines changes stream, the notes by a few lines.
+# a handful of lines changes stream, the notes by a few lines. Text lines
+# filed outside the central text and the commentaries (as margin notes or
+# footnotes) are counted too: purity and order see only the lines left in
+# those streams, and look BETTER when a column of commentary leaves them.
 TALMUD_RULES = {"talmud pages": ("up", 0), "purity": ("up", 0.5), "notes in text streams": ("down", 15),
+                "text in other streams": ("down", 15),
                 "order follow": ("up", 0.3), "order in sequence": ("up", 0.3),
                 "line CER": ("down", 0.05), "chunk CER": ("down", 0.04), "coverage": ("up", 0.7)}
 FAMILY_SLACK = 2.0     # a single family has fewer pages: twice the tolerance of the whole set
@@ -217,6 +221,7 @@ def talmud_metrics(report: dict) -> dict:
     st, order = report["streams"], report["order"]
     m.update({"ALL/talmud pages": st["talmud_pages"], "ALL/purity": st["purity"],
               "ALL/notes in text streams": st["notes_in_text_streams"],
+              "ALL/text in other streams": st["text_in_other_streams"],
               "ALL/order follow": order["follow"], "ALL/order in sequence": order["in_sequence"]})
     return {k: number(v) for k, v in m.items()}
 
