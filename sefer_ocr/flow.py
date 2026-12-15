@@ -760,6 +760,62 @@ def cut_at_channels(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: f
     return out
 
 
+EDGE_TIED = os.environ.get("SEFER_OCR_EDGE_TIED", "1") != "0"   # 0: a line running through nearby always forbids cut_at_column_edges' cut
+ROW_GAP = 1.2        # white of a first or last row at the columns' gutter, in letter heights, at least
+EDGE_TIED_MAX = 4    # lines running through near a line to be cut, at most (more: running text, whatever its words do)
+
+
+EDGE_MIN_PIECE = 6.0  # each piece of a line cut on the wider evidence, in letter heights, at least
+EDGE_GAP = 1.5        # ... and the white cut at, over the line's usual word space
+
+
+def _word_gap(sub: np.ndarray, xh: float) -> float:
+    """The usual word space of a line (ink): the median of its white runs of
+    a quarter letter height or more."""
+    cols = sub.any(0)
+    gaps, x, n = [], 0, len(cols)
+    while x < n:
+        if cols[x]:
+            x += 1
+            continue
+        a = x
+        while x < n and not cols[x]:
+            x += 1
+        if a and x < n and x - a >= 0.25 * xh:
+            gaps.append(x - a)
+    return float(np.median(gaps)) if gaps else 0.0
+
+
+def _tied_at(o: list[int], ink: np.ndarray, r: float, l: float, xh: float) -> bool:
+    """Does the line O break at both edges of the white r..l: one of its
+    words ends at r, another starts at l (each within 0.4 of a letter
+    height), and it has white of its own next to each?"""
+    x0, y0, x1, y1 = o
+    cols = ink[y0:y1, x0:x1].any(0)
+    runs = _word_runs(cols, max(2, int(0.25 * xh)))
+    tol = 0.4 * xh
+    return any(abs(x0 + b - r) <= tol for _, b in runs) and any(abs(x0 + a - l) <= tol for a, _ in runs)
+
+
+def _row_of_columns(p: list[int], left: list, right: list, ink: np.ndarray, r: float, l: float, xh: float) -> bool:
+    """Is P, a line across the white r..l with the two columns on one side
+    of it only (LEFT: their lines that end at r or are tied there, RIGHT:
+    those that start at l or are tied), a row of those columns and no
+    heading over them? It starts where the one column's lines start and
+    ends where the other's end, its box is as tall as theirs, a word of it
+    ends at r and one starts at l, and between the two it is white, over a
+    width no word space has."""
+    if len(left) < 2 or len(right) < 2 or l - r < ROW_GAP * xh:
+        return False
+    x0, y0, x1, y1 = p
+    if ink[y0:y1, int(r) + 2:int(l) - 1].any() or not _tied_at(p, ink, r, l, xh):
+        return False
+    if abs(x0 - float(np.median([o[0] for o in left]))) > xh or abs(x1 - float(np.median([o[2] for o in right]))) > xh:
+        return False
+    h = float(np.median([o[3] - o[1] for o in left + right]))
+    return 0.75 * h <= y1 - y0 <= 1.3 * h
+
+
 def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[list[int]]:
     """Cut a line where the lines above AND below it stand in two columns:
     three or more of them end at one x and three or more start a little
@@ -767,35 +823,24 @@ def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, x
     across that white because something small fills it: on a Talmud page
     the Torah Or references (במדבר ו) printed in the gutter beside a Gemara
     line tie it to the Rashi line beside it. What sits in the gutter
-    becomes a piece of its own."""
+    becomes a piece of its own.
+
+    Two or three such rows often stand together (the rows of Rashi and
+    Tosafot over the Gemara or under it, each tied by a reference or set
+    a word space apart): each runs through beside the others and hides
+    the columns from them. A line that breaks at both edges of the white
+    as the line itself does (_tied_at) is taken for what it is, two
+    columns' lines, and counts with the lines that end and start there
+    (EDGE_TIED). And the first or last row of two columns, with the
+    columns on one side of it only, is cut when it is plainly a row of
+    theirs (_row_of_columns); a heading over two columns is not."""
     out = []
     for p in boxes:
         x0, y0, x1, y1 = p
         if x1 - x0 < 6 * xh:
             out.append(p)
             continue
-        cy = (y0 + y1) / 2
-        near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 4 * pitch
-                and min(o[2], x1) - max(o[0], x0) > 0]
-        ends = [o[2] for o in near if x0 + 3 * xh < o[2] < x1 - 3 * xh]
-        cuts = []
-        for r in sorted(set(ends)):
-            if cuts and r < cuts[-1][1]:
-                continue
-            at_r = [o for o in near if abs(o[2] - r) <= 0.5 * xh]
-            starts = [o[0] for o in near if r + 0.4 * xh <= o[0] <= r + 4 * xh]
-            if len(at_r) < 3 or len(starts) < 3:
-                continue
-            l = int(np.median(starts))
-            at_l = [o for o in near if abs(o[0] - l) <= 0.5 * xh]
-            if len(at_l) < 3 or l - r < 0.4 * xh:
-                continue
-            ab = [o for o in at_r + at_l if (o[1] + o[3]) / 2 < cy]
-            if len(ab) < 2 or len(at_r) + len(at_l) - len(ab) < 2:
-                continue   # (the columns on one side only: a heading over them)
-            if any(o[0] < r - xh and o[2] > l + xh for o in near):
-                continue   # a line nearby runs through: not a gutter
-            cuts.append((int(r) + 1, int(l) - 1))
+        cuts = _edge_cuts(p, boxes, ink, pitch, xh)
         if not cuts:
             out.append(p)
             continue
@@ -810,6 +855,67 @@ def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, x
             if len(c):
                 out.append([q0 + int(c[0]), y0 + int(rws[0]), q0 + int(c[-1]) + 1, y0 + int(rws[-1]) + 1])
     return out
+
+
+def _edge_cuts(p: list[int], boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[tuple[int, int]]:
+    """Where cut_at_column_edges() cuts the line P: the white between two
+    columns, (a, b) for each place."""
+    if True:
+        x0, y0, x1, y1 = p
+        cy = (y0 + y1) / 2
+        near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 4 * pitch
+                and min(o[2], x1) - max(o[0], x0) > 0]
+        ends = [o[2] for o in near if x0 + 3 * xh < o[2] < x1 - 3 * xh]
+        cuts = []
+        for r in sorted(set(ends)):
+            if cuts and r < cuts[-1][1]:
+                continue
+            at_r = [o for o in near if abs(o[2] - r) <= 0.5 * xh]
+            starts = [o[0] for o in near if r + 0.4 * xh <= o[0] <= r + 4 * xh]
+            if not EDGE_TIED and (len(at_r) < 3 or len(starts) < 3):
+                continue
+            if not starts:
+                continue
+            l = int(np.median(starts))
+            at_l = [o for o in near if abs(o[0] - l) <= 0.5 * xh]
+            if l - r < 0.4 * xh or not at_l:
+                continue
+            through = [o for o in near if o[0] < r - xh and o[2] > l + xh]
+            everything = len(through)
+            tied = []
+            if EDGE_TIED and through and _tied_at(p, ink, r, l, xh):
+                tied = [o for o in through if _tied_at(o, ink, r, l, xh)]
+            if len(at_r) + len(tied) < 3 or len(at_l) + len(tied) < 3:
+                continue
+            mid = lambda o: (o[1] + o[3]) / 2
+            above = lambda o: mid(o) < cy
+            n_ab = sum(map(above, at_r + at_l)) + 2 * sum(map(above, tied))
+            n_be = len(at_r) + len(at_l) + 2 * len(tied) - n_ab
+            if n_ab < 2 or n_be < 2:
+                # the columns on one side only: a heading over them, or their first (last) row
+                side = [o for o in at_r + at_l + tied if above(o) == (n_ab >= 2)]
+                if not EDGE_TIED or not _row_of_columns(p, [o for o in side if o not in at_l],
+                                                         [o for o in side if o not in at_r], ink, r, l, xh):
+                    continue
+            # A line nearby runs through: not a gutter. With EDGE_TIED: one
+            # that is two columns' lines tied does not count, nor one that
+            # lies beyond the columns' lines found (a heading over the
+            # first rows, the central text under the last).
+            if EDGE_TIED:
+                ys = [mid(o) for o in at_r + at_l + tied]
+                through = [o for o in through if not any(o is t for t in tied) and min(ys) <= mid(o) <= max(ys)]
+            if through or len(tied) > EDGE_TIED_MAX:
+                continue
+            real_ab = sum(map(above, at_r + at_l))
+            if tied or everything != len(through) or len(at_r) < 3 or len(at_l) < 3 or real_ab < 2 \
+                    or len(at_r) + len(at_l) - real_ab < 2:
+                # cut on the wider evidence (tied rows, a first row, a line beyond the columns
+                # set aside): then both pieces are a column's line, not a word or two, and
+                # the white is no word space of this line
+                if min(r - x0, x1 - l) < EDGE_MIN_PIECE * xh or l - r < EDGE_GAP * _word_gap(ink[y0:y1, x0:x1], xh):
+                    continue
+            cuts.append((int(r) + 1, int(l) - 1))
+        return cuts
 
 
 SIZE_CUT = os.environ.get("SEFER_OCR_SIZE_CUT", "1") != "0"   # 0: cut_at_size_change() cuts nothing
@@ -1073,6 +1179,10 @@ def find_lines(ink: np.ndarray, xh: float | None = None,
     boxes = cut_at_channels(boxes, ink, pitch, xh)
     boxes = cut_at_column_edges(boxes, ink, pitch, xh)
     boxes = cut_at_size_change(boxes, ink, pitch, xh)
+    if EDGE_TIED:
+        # once more, now that margin notes are off the lines' ends and the rows cut
+        # show the columns to the rows beside them
+        boxes = cut_at_column_edges(boxes, ink, pitch, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]

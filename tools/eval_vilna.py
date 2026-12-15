@@ -19,7 +19,10 @@ unmatched. Two modes:
   close to reading error alone.
 
 Per stream it prints CER, coverage (share of the reference text matched by
-some line) and which OCR model read the matched text. A daf whose coverage
+some line) and which OCR model read the matched text. "streams" says how
+the lines are filed (stream_filing): pages found as Talmud pages, the share
+of the text lines of the central and commentary streams that are of their
+stream's own text ("purity"), margin notes filed with a text. A daf whose coverage
 over all streams is under 50% is reported and left out (a scan filed under
 the wrong daf).
 
@@ -231,6 +234,38 @@ def score_page(lines: list[dict], gt: dict[str, str], chunk: bool) -> tuple[dict
     return {k: (*res[k], *covered[k]) for k in gt}, unmatched, by_model
 
 
+def stream_filing(lay: dict, gt: dict[str, str]) -> dict:
+    """How the page's lines are filed: for the central text and the
+    commentary streams (levels 0 and 1) the lines that match the Gemara,
+    Rashi or Tosafot ("text"), how many of them are of their stream's most
+    frequent kind ("majority": all of them when each stream holds one
+    text), and the lines that match nothing ("notes": margin notes filed
+    with a text); "margin": lines of the other streams that match a text
+    (short notes match by chance; a whole column would show here)."""
+    level = {st["id"]: st.get("level") for st in lay.get("streams", [])}
+    by: dict = {}
+    for sg in lay["segments"]:
+        for ln in sg["lines"]:
+            h = norm(ln.get("text") or "")
+            if len(h) < 8:
+                continue
+            m = best_match(h, gt)
+            k = "none" if m is None or m[0] > MAX_DIST * len(h) else m[1]
+            c = by.setdefault(sg.get("stream"), {})
+            c[k] = c.get(k, 0) + 1
+    out = {"text": 0, "majority": 0, "notes": 0, "margin": 0,
+           "talmud": int("talmud" in (lay.get("page_kinds") or []))}
+    for sid, c in by.items():
+        real = [v for k, v in c.items() if k != "none"]
+        if level.get(sid) in (0, 1):
+            out["text"] += sum(real)
+            out["majority"] += max(real, default=0)
+            out["notes"] += c.get("none", 0)
+        else:
+            out["margin"] += sum(real)
+    return out
+
+
 def main(argv: list[str]) -> None:
     def opt(name, default):
         if name in argv:
@@ -314,6 +349,16 @@ def main(argv: list[str]) -> None:
                                "coverage": round(100 * t[2] / max(1, t[3]), 1)} for k, t in tot.items()},
                         "unmatched": um,
                         "by_model": {f"{k}/{m}": round(100 * v[0] / max(1, v[1]), 2) for (k, m), v in sorted(models.items())}}
+    # how the lines are filed (the scores above do not see it: they are free of order and stream)
+    filing = {"text": 0, "majority": 0, "notes": 0, "margin": 0, "talmud": 0}
+    for name, gt in gts.items():
+        lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
+        for k, v in stream_filing(lay, gt).items():
+            filing[k] += v
+    report["streams"] = {"talmud_pages": filing["talmud"], "of": len(gts),
+                         "purity": round(100 * filing["majority"] / max(1, filing["text"]), 1),
+                         "notes_in_text_streams": filing["notes"], "text_lines": filing["text"],
+                         "text_in_other_streams": filing["margin"]}
     print(json.dumps(report, ensure_ascii=False))
 
 
