@@ -309,3 +309,18 @@ def test_pages_step_keeps_what_a_person_fixed_and_a_page_that_fails(tmp_path, mo
 def test_keep_words_drops_a_line_that_reads_as_another():
     ln = {"text": "והנה הוא אמר כן", "bbox": [100, 0, 400, 20]}
     assert not R._keep_words(ln, [{"s": "משהו", "wc": 90.0, "box": (0, 0, 9, 9)}], 1.0, 98) and "words" not in ln
+
+
+def test_a_page_read_now_is_not_gone_through_again(tmp_path, monkeypatch):
+    """A layout that carries the stamp of its reading ("refreshed": {"pages": 1},
+    which extract.analyse_v3 sets) is not opened by the "pages" step."""
+    import inspect
+    from sefer_ocr import extract
+    assert '"refreshed": {"pages": 1}' in inspect.getsource(extract.analyse_v3) and R.PAGES_STEP == 1
+    work, calls = _pages_work(tmp_path, monkeypatch, n=1)
+    lp = work / "layout" / "p001.json"
+    lay = json.loads(lp.read_text(encoding="utf-8"))
+    lay["refreshed"] = {"pages": 1}
+    lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    rep = R.refresh(work, steps=("pages",))
+    assert rep["pages_step"]["todo"] == 0 and calls == [] and rep["changed"] == []

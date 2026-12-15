@@ -44,6 +44,7 @@ One more step is not among the defaults, because it opens the page images
           not named above stay. Each page is written as soon as it is
           done and stamped ("refreshed": {"pages": 1}), so the step can be
           stopped (stop=) and picked up again. Only pages in Hebrew letters.
+          A page read by this version carries the stamp from its reading.
 
 Boxes a person typed ("fixed_by") and lines with a word a person fixed
 ("word_fixes") keep their text. Every file is written whole or not at all
@@ -255,11 +256,8 @@ def _with_page(lay: dict, im, heb_model: str, tessdata, notes_step: bool) -> dic
     return out
 
 
-_on_disk: dict = {}     # layouts the "pages" step has written already in this run, as written
-
-
 def _pages_step(work: Path, lays: list, rep: dict, note, write: bool, source: str | None, progress, stop,
-                hebrew_model: str, tessdata: str | None, notes_step: bool) -> None:
+                hebrew_model: str, tessdata: str | None, notes_step: bool, on_disk: dict) -> None:
     """The "pages" step over the book (module text). rep["pages_step"]:
     {"todo": pages it had to do, "done", "no_image": pages whose image is
     gone, "failed": [page keys], "stopped": bool}. With write=False only
@@ -298,7 +296,7 @@ def _pages_step(work: Path, lays: list, rep: dict, note, write: bool, source: st
         for what in ("words", "quotes", "marks"):
             note(lp, what, got[what])
         fileio.write_json(lp, lay)      # at once: a stop or a crash loses no finished page
-        _on_disk[lp] = _dump(lay)
+        on_disk[lp] = _dump(lay)
         rep["files"] += 1
         st["done"] += 1
         if progress:
@@ -363,9 +361,10 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
             rep[what] += n
             rep["by_page"].setdefault(lp.stem, {})[what] = n
 
+    on_disk: dict = {}      # layouts the "pages" step has written already, as written
     if "pages" in steps:
         _pages_step(work, lays, rep, note, write, source, progress, stop, hebrew_model, tessdata,
-                    "notes" in steps)
+                    "notes" in steps, on_disk)
     for lp, lay, _ in lays:
         if "doubt" in steps:
             note(lp, "doubt", _doubt(lay, source))
@@ -401,10 +400,9 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
         now = _dump(lay)
         if now != was:
             rep["changed"].append(lp.stem)
-            if write and now != _on_disk.get(lp, was):
+            if write and now != on_disk.get(lp, was):
                 fileio.write_json(lp, lay)
                 rep["files"] += 1
-    _on_disk.clear()
     if "language" in steps and lays:
         out = language.book_summary([(lp.stem, lay) for lp, lay, _ in lays])
         if _read(work / "language.json") != out:
