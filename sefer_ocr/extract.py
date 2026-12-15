@@ -33,6 +33,7 @@ from . import layout as L
 from . import preprocess
 from . import models
 from . import rashi
+from . import reread
 from . import marks
 from . import quotes
 from . import doubt
@@ -633,6 +634,10 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             L.keep_words(ln)
     # how much to doubt each word as read (a fifth item of each stored word)
     doubt.annotate(segs, src_script is flow.SCRIPTS["rtl_hebrew"])
+    # ... and the page reader's lines that hold a doubted word, read once more on their own:
+    # a word that comes out otherwise is doubted more, one that comes out the same less
+    if src_script is flow.SCRIPTS["rtl_hebrew"]:
+        reread.apply(im, segs, heb_model, TESSDATA)
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
