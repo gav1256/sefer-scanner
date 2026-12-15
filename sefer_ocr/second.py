@@ -212,7 +212,13 @@ class Reader:
         import onnxruntime as ort
         self.np = np
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = threads or max(1, min(4, os.cpu_count() or 2))
+        # one core by default, so a long pass leaves the computer free for other
+        # programs; SEFER_OCR_SECOND_THREADS (or threads=) asks for more
+        try:
+            env = int(os.environ.get("SEFER_OCR_SECOND_THREADS") or 0)
+        except ValueError:
+            env = 0
+        opts.intra_op_num_threads = max(1, min(8, threads or env or 1))
         opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(model or ensure_model()), sess_options=opts,
                                             providers=["CPUExecutionProvider"])
