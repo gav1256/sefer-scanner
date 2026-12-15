@@ -201,3 +201,120 @@ def annotate(segs: list[dict], hebrew: bool, lex: dict | None = None) -> int:
             ln["words"] = [[*w[:4], None if d is None else int(round(d))] for w, d in zip(stored, ds)]
             n += sum(d is not None for d in ds)
     return n
+
+
+# ------------------------------------------------- the person's own word fixes
+# A word the person settled is a label: typed anew, OCR had it wrong; "right
+# as read", OCR had it right. fix_labels() gathers them with what the reader
+# had made of each word, and score_fixes() says how the doubt stood against
+# them in this book. That is all that is done with them here.
+#
+# Moving a book's limits by them was written and measured (round 8) and is
+# NOT done. The rule tried: raise a reader's limit by 5 while the band of
+# doubt above it holds 8 labels of which at most 1 in 5 was wrong; lower it
+# while the band under it is half wrong. A person was played on Dicta's
+# Rashi pages, the Vilna pages and worn synthetic pages (the 12 listed words
+# of every other page labelled by the truth; the limits then judged on the
+# pages left). The limit moved twice, both times up on "0 of 8" and "0 of
+# 12 wrong at 20-25", and on the held-out pages that band was 3 of 9 and 39
+# of 91 wrong: of the words a person would then no longer be shown, 3 of 5
+# and 2 of 6 were real errors. The labels are not a fair sample: a word
+# of low doubt is listed only on a page with few doubtful words (12 a page
+# are shown), which is a clean page, where it is right. A few dozen labels
+# of that kind cannot carry a limit, so the trained limits stay; the labels
+# are worth more pooled over books as truth for tools/train_doubt.py.
+BAND = 5.0               # score_fixes counts by bands of this much doubt
+
+
+def _person(by: str) -> bool | None:
+    """Who settled a word, from its "by": True typed by a person, False a
+    person said it is right as read, None anything else (another reader)."""
+    by = (by or "").strip().lower()
+    if by.startswith("typed"):
+        return True
+    if by.startswith(("right as read", "checked")):
+        return False
+    return None
+
+
+def fix_labels(work) -> list[dict]:
+    """The words of a work folder a person settled (layout "word_fixes",
+    put there by rescan.set_word and kept over a new reading by
+    rescan.carry_fixes), each with what the reader had made of it:
+    {"key", "seg", "line", "reader" ("page"/"line"), "was" (as OCR read
+    it), "text" (as settled), "wrong", "conf", "doubt", "by"}. Words another
+    reader settled, words with no stored confidence and words whose
+    letters did not change though the person typed (a stop, a quote mark)
+    are left out: the rule is about letters. The last fix of a word counts."""
+    lex = lexicon.load()
+    out = []
+    for lp in sorted((Path(work) / "layout").glob("*.json")):
+        try:
+            lay = json.loads(lp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        segs = lay.get("segments")
+        if lay.get("extractor") != 3 or not isinstance(segs, list):
+            continue
+        page = page_level(segs)
+        for sg in segs:
+            for li, ln in enumerate(sg.get("lines", [])):
+                stored = ln.get("words")
+                if not ln.get("word_fixes") or not stored:
+                    continue
+                ws = [{"text": w[0], "x0": w[1], "x1": w[2], "conf": w[3]} for w in stored]
+                ds = line(ln, ws, lex, True, page)
+                last: dict[int, dict] = {}
+                for f in ln["word_fixes"]:
+                    hit = [i for i, w in enumerate(ws) if min(w["x1"], f["x1"]) - max(w["x0"], f["x0"])
+                           > 0.5 * min(w["x1"] - w["x0"], f["x1"] - f["x0"])]
+                    if len(hit) == 1:
+                        last[hit[0]] = f
+                for i, f in last.items():
+                    who = _person(f.get("by", ""))
+                    was, text = ws[i]["text"], f.get("text") or ""
+                    same = L._letters_of(_NIQQUD.sub("", was)) == L._letters_of(_NIQQUD.sub("", text))
+                    if who is None or ws[i]["conf"] is None or ds[i] is None or (who and same) or (not who and not same):
+                        continue
+                    out.append({"key": lp.stem, "seg": sg.get("id"), "line": li, "reader": reader(ln), "was": was,
+                                "text": text, "wrong": bool(who), "conf": ws[i]["conf"], "doubt": ds[i],
+                                "by": f.get("by", "")})
+    return out
+
+
+def _auc(scores: list[float], wrong: list[bool]) -> float | None:
+    """The chance that a wrong word has the higher score than a right one."""
+    pos = [s for s, w in zip(scores, wrong) if w]
+    neg = [s for s, w in zip(scores, wrong) if not w]
+    if len(pos) < 5 or len(neg) < 5:
+        return None
+    return round(sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg)), 3)
+
+
+def score_fixes(work, labels: list[dict] | None = None) -> dict:
+    """How each reader's doubt stood against the person's fixes in this
+    book: per reader ("page": the page reader, "line": a line reader)
+    {"labels", "wrong", "listed": [labels at or above the limit, wrong
+    among them] (how often a listed word really was wrong), "bands":
+    [[from, to, labels, wrong], ...] by BAND of doubt, "auc_doubt",
+    "auc_conf" (how well doubt, and plain confidence, put the wrong words
+    first; None under 5 of each kind), "limit": the limit in force}.
+    Nothing is written and no limit is moved (see above for why)."""
+    labels = fix_labels(work) if labels is None else labels
+    base = (model() or {}).get("limit", {})
+    out = {}
+    for r in ("page", "line"):
+        mine = [x for x in labels if x["reader"] == r]
+        lim = float(base.get(r, PLAIN_LIMIT))
+        bands = []
+        for lo in np.arange(0.0, 100.0, BAND):
+            b = [x for x in mine if lo <= x["doubt"] < lo + BAND or (lo + BAND >= 100 and x["doubt"] >= 100)]
+            if b:
+                bands.append([float(lo), float(lo + BAND), len(b), sum(x["wrong"] for x in b)])
+        over = [x for x in mine if x["doubt"] >= lim]
+        out[r] = {"labels": len(mine), "wrong": sum(x["wrong"] for x in mine),
+                  "listed": [len(over), sum(x["wrong"] for x in over)], "bands": bands,
+                  "auc_doubt": _auc([x["doubt"] for x in mine], [x["wrong"] for x in mine]),
+                  "auc_conf": _auc([-x["conf"] for x in mine], [x["wrong"] for x in mine]),
+                  "limit": lim}
+    return out

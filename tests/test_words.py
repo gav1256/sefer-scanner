@@ -250,3 +250,38 @@ def test_line_readers_words_have_their_own_rule():
     assert [u["text"] for u in R.unclear_words([_seg(1, ln)], True, lex)] == ["דאוי"]
     from sefer_ocr import doubt
     assert doubt.limit(ln, True, lex) < doubt.limit({}, True, lex)
+
+
+def test_a_persons_word_fixes_are_labels_for_the_doubt(tmp_path):
+    # round 8: doubt.fix_labels / score_fixes read the fixes kept in the layouts; nothing is written
+    from sefer_ocr import doubt
+    (tmp_path / "layout").mkdir()
+    lines = []
+    for k in range(12):
+        ln = _line("שלום להניע אל מחוז", [96, 35 + k, 97, 95], y=100 + 40 * k)
+        x = {w[0]: w for w in ln["words"]}
+        ln["word_fixes"] = [
+            {"x0": x["להניע"][1], "x1": x["להניע"][2], "text": "להגיע" if k % 3 else "להניע", "was": "להניע",
+             "by": "typed" if k % 3 else "right as read"},
+            {"x0": x["מחוז"][1], "x1": x["מחוז"][2], "text": "מחוז", "was": "מחוז", "by": "checked"},
+            {"x0": x["אל"][1], "x1": x["אל"][2], "text": "על", "was": "אל", "by": "auto: second reader"},
+            {"x0": x["שלום"][1], "x1": x["שלום"][2], "text": "שלום,", "was": "שלום", "by": "typed"}]
+        ln["text"] = "שלום, " + ("להגיע" if k % 3 else "להניע") + " על מחוז"
+        lines.append(ln)
+    lay = {"extractor": 3, "segments": [{"id": "s1", "kind": "text", "text": "", "lines": lines}]}
+    lp = tmp_path / "layout" / "p001.json"
+    lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    before = lp.read_bytes()
+    labels = doubt.fix_labels(tmp_path)
+    # another reader's fix and a fix of a stop only are no labels
+    assert len(labels) == 24 and {x["was"] for x in labels} == {"להניע", "מחוז"}
+    assert sum(x["wrong"] for x in labels) == 8 and all(x["reader"] == "page" and x["key"] == "p001" for x in labels)
+    wrong = [x for x in labels if x["was"] == "להניע"]
+    right = [x for x in labels if x["was"] == "מחוז"]
+    assert all(x["conf"] < 50 for x in wrong) and min(x["doubt"] for x in wrong) > max(x["doubt"] for x in right)
+    sc = doubt.score_fixes(tmp_path)
+    assert sc["page"]["labels"] == 24 and sc["page"]["wrong"] == 8 and sc["line"]["labels"] == 0
+    assert sc["page"]["listed"][0] <= 12 and sc["page"]["limit"] == 40.0
+    assert sc["page"]["auc_doubt"] > 0.8 and sc["page"]["auc_conf"] > 0.8 and sum(b[2] for b in sc["page"]["bands"]) == 24
+    assert lp.read_bytes() == before and sorted(p.name for p in tmp_path.iterdir()) == ["layout"]
+    assert doubt.score_fixes(tmp_path / "nothing")["page"]["labels"] == 0

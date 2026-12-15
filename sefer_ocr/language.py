@@ -155,15 +155,29 @@ def _lines(lay: dict) -> list[tuple[str, str]]:
             for ln in s.get("lines", []) if (ln.get("text") or "").strip()]
 
 
+def book_summary(layouts: list[tuple[str, dict]]) -> dict:
+    """What WORK/language.json holds, from the tagged layouts of a book,
+    each (page key, layout with its "language" block)."""
+    lines: list[tuple[str, str]] = []
+    pages: dict[str, str] = {}
+    words = {k: 0 for k in LANGUAGES}
+    for key, lay in layouts:
+        lines += _lines(lay)
+        pages[key] = lay["language"]["script"]
+        for k, v in lay["language"]["words"].items():
+            words[k] += v
+    book = book_script(lines)
+    return {"script": book["script"], "why": book["why"], "words": {k: v for k, v in words.items() if v},
+            "pages": pages, "differ": sorted(k for k, v in pages.items() if v and v != book["script"])}
+
+
 def tag_layouts(work: Path, layouts: list[Path]) -> dict:
     """The language pass over a read book: tags every layout (rewritten only
     when a tag changed) and writes WORK/language.json:
     {"script", "why": the book over all its lines, "words": words per
     language, "pages": {page key: its own vote}, "differ": page keys whose
     vote is not the book's}. Returns that summary."""
-    lines: list[tuple[str, str]] = []
-    pages: dict[str, str] = {}
-    words = {k: 0 for k in LANGUAGES}
+    lays = []
     for lp in layouts:
         try:
             lay = json.loads(Path(lp).read_text(encoding="utf-8"))
@@ -173,13 +187,8 @@ def tag_layouts(work: Path, layouts: list[Path]) -> dict:
             continue
         if tag_layout(lay):
             fileio.write_json(Path(lp), lay)
-        lines += _lines(lay)
-        pages[Path(lp).stem] = lay["language"]["script"]
-        for k, v in lay["language"]["words"].items():
-            words[k] += v
-    book = book_script(lines)
-    out = {"script": book["script"], "why": book["why"], "words": {k: v for k, v in words.items() if v},
-           "pages": pages, "differ": sorted(k for k, v in pages.items() if v and v != book["script"])}
-    if pages:
+        lays.append((Path(lp).stem, lay))
+    out = book_summary(lays)
+    if lays:
         fileio.write_json(Path(work) / "language.json", out)
     return out

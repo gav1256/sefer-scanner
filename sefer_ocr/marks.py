@@ -605,6 +605,55 @@ def _label(n: int, digits: bool) -> str:
     return str(n) if digits else numeral(n)
 
 
+BY_COUNT = True      # second_look: numbers no group reads as, taken by count (_by_count)
+
+
+def _by_count(cands: list, rd: list, took: dict[int, int], k: int, digits: bool) -> dict[int, int]:
+    """Numbers of a run that no group read as, taken by their count: between
+    two markers that are settled (read as their numbers, or the ends of the
+    stretch searched) the notes call for m more numbers, and exactly m
+    raised groups stand there that were found by the strict test or by
+    where their ink stands (not by the looser test: a yod, the top of a
+    lamed) and that the reader could make nothing of (a single small letter
+    set tight against its word). They are those markers, in order. (Groups
+    that read as other letters were taken too at first: 2 right, 2 wrong
+    on the synthetic note books; unread ones alone: 2 right, 0 wrong.) cands: (position, line, found) in
+    reading order; rd: their readings; took: candidate -> index in the
+    run; k: the numbers of the run. Returns the pairs to add."""
+    out: dict[int, int] = {}
+    ends = sorted(took.items()) + [(len(cands), k)]
+    i0, j0 = -1, -1
+    for i1, j1 in ends:
+        need = list(range(j0 + 1, j1))
+        if need:
+            groups: list[list[int]] = []        # one marker found twice (both tests) counts once
+            for i in range(i0 + 1, i1):
+                _, ln, f = cands[i]
+                r = rd[i] or ""
+                if not f.get("_strict") or (r and (r.isdigit() != digits or len(r) > 3)):
+                    continue
+                b = f["bbox"]
+                if any(cands[t][1] is ln and min(cands[t][2]["bbox"][2], b[2]) - max(cands[t][2]["bbox"][0], b[0]) > 0
+                       for t in took):
+                    continue
+                if groups and cands[groups[-1][-1]][1] is ln and any(
+                        min(cands[g][2]["bbox"][2], b[2]) - max(cands[g][2]["bbox"][0], b[0]) > 0 for g in groups[-1]):
+                    groups[-1].append(i)
+                else:
+                    groups.append([i])
+            if DEBUG:
+                print("by count", need, [[(rd[i], cands[i][2]["bbox"]) for i in g] for g in groups], flush=True)
+            # (a group the reader made letters of is a letter of the text, or a marker
+            # that would have been taken by its reading: only groups it could not read count)
+            groups = [g for g in groups if any(not rd[i] for i in g)]
+            if len(groups) == len(need):
+                for g, j in zip(groups, need):
+                    # (the group as its ink stands, when both tests found it)
+                    out[max(g, key=lambda i: bool(cands[i][2].get("raised")))] = j
+        i0, j0 = i1, j1
+    return out
+
+
 def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]], list[str]],
                 direction: str = "rtl", notes: list[dict] | None = None,
                 read_digits: Callable[[list[list[int]]], list[str]] | None = None) -> int:
@@ -616,12 +665,14 @@ def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list
     (find_raised: one that joins its word's ink), and each small raised
     group is read (on a page numbered in digits, by read_digits);
     a group is the marker when it reads as the number expected, in order.
-    (Tried and left out: one letter off, which is the next number, קיב for
-    קיג; and taking the groups of a stretch that holds just as many as it
-    lacks numbers: 1 right, 3 wrong on the synthetic note books.) Only on a
+    Numbers no group reads as are then taken by count where exactly as
+    many unread raised groups stand between two settled markers
+    (_by_count; "how": "count"). (Tried and left out: one letter off,
+    which is the next number, קיב for קיג; and the count over the groups of
+    the looser test: 1 right, 3 wrong on the synthetic note books.) Only on a
     page where a marker already calls one of the notes, or whose notes
     the layout holds to be footnotes. Returns the markers added (each has
-    "how": "notes")."""
+    "how": "notes", or "count")."""
     notes = note_numbers(segments) if notes is None else notes
     added = 0
     for side in sorted({_side(n["seg"]) for n in notes}):
@@ -725,7 +776,13 @@ def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list
             if not anchored and len(took) < 2:
                 continue    # footnotes that no marker calls yet: one reading alone is not believed
             anchored = True
+            if BY_COUNT:
+                counted = _by_count(cands, rd, took, k, digits)
+                for i in counted:
+                    cands[i][2]["_count"] = True
+                took.update(counted)
             by_line: dict[int, list] = {}
+            counted_boxes = [cands[i][2]["bbox"] for i in took if cands[i][2].pop("_count", False)]
             for i, j in took.items():
                 _, ln, f = cands[i]
                 f.pop("_strict", None)
@@ -738,7 +795,8 @@ def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list
                 place(ln, fs, labs, direction)
                 for m in ln.get("marks", []):
                     if tuple(m["bbox"]) not in before:
-                        m["how"] = "notes"
+                        # "count": taken by the count of the notes, not read (_by_count)
+                        m["how"] = "count" if m["bbox"] in counted_boxes else "notes"
                         added += 1
             # the markers just placed bound the next run
             for i, j in took.items():
@@ -846,7 +904,7 @@ def stray(pages: list[list[dict]]) -> list[list[dict]]:
     * it is joined to a note ("note"), or a note of its page or of the next
       page opens with its number;
     * another marker of the page is within three of it (a run);
-    * it was found by the notes ("how": "notes");
+    * it was found by the notes ("how": "notes" or "count");
     * it is on the last page given (its notes may be on a page not read yet);
     * a marker of the page before or after is within four of it; or
     * it stands in a run of lone markers through the book: at least
@@ -863,7 +921,7 @@ def stray(pages: list[list[dict]]) -> list[list[dict]]:
             if v is None:
                 info.append((i, m, None, d, True))      # an asterisk, a letter: not judged here
                 continue
-            kept = bool(m.get("note")) or m.get("how") == "notes" or (v, d) in notes[i] or i == len(pages) - 1 \
+            kept = bool(m.get("note")) or m.get("how") in ("notes", "count") or (v, d) in notes[i] or i == len(pages) - 1 \
                 or (i + 1 < len(pages) and (v, d) in notes[i + 1]) \
                 or any(k != j and u is not None and e == d and 1 <= abs(u - v) <= 3 for k, (u, e) in enumerate(vals))
             info.append((i, m, v, d, kept))
@@ -906,10 +964,27 @@ def stray(pages: list[list[dict]]) -> list[list[dict]]:
     return out
 
 
-def drop_stray(pages: list[list[dict]]) -> list[int]:
+def unmark(line: dict, mark: dict) -> bool:
+    """A stray marker of a layout made before "was" was kept: how the page
+    reader had the line is not known, so the text stays as it is and the
+    token is only no longer a marker (the mark is dropped and noted in
+    the line's "unmarked": [[word index, text]]). False for a mark that
+    says how to undo it (unplace is for those)."""
+    if "was" in mark or mark not in line.get("marks", []):
+        return False
+    line["marks"] = [m for m in line["marks"] if m is not mark]
+    if not line["marks"]:
+        del line["marks"]
+    line.setdefault("unmarked", []).append([mark.get("word"), mark.get("text")])
+    return True
+
+
+def drop_stray(pages: list[list[dict]], old: bool = False) -> list[int]:
     """Take the stray markers (stray) of a book out of its lines (unplace)
     and put the boxes' text together again. pages: the segments of each
-    page in order, changed in place. Returns how many were dropped per page."""
+    page in order, changed in place. old: markers of layouts made before
+    "was" was kept are unmarked (unmark: the text is not touched); without
+    it they are left alone. Returns how many were dropped per page."""
     out = []
     for segs, ms in zip(pages, stray(pages)):
         ids = {id(m) for m in ms}
@@ -924,6 +999,8 @@ def drop_stray(pages: list[list[dict]]) -> list[int]:
                 for m in [m for m in ln.get("marks", []) if id(m) in ids]:
                     if unplace(ln, m):
                         hit = True
+                        n += 1
+                    elif old and unmark(ln, m):
                         n += 1
             if hit:
                 sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
