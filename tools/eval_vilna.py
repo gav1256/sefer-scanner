@@ -104,6 +104,17 @@ def _bomberg(page: str, dst: Path) -> Path:
     return dst
 
 
+def not_cached(edition: str = "vilna", pages: int | None = None) -> list[str]:
+    """The pages of EDITION whose scan is not in the cache folder yet (all
+    of them, when no run has stored the reference texts' hashes there): what
+    a run would have to download."""
+    d = cache_dir().parent / f"{edition}-test"
+    names = [p.replace(" ", "_") for p in (BOMBERG_PAGES if edition == "bomberg" else PAGES)[:pages]]
+    if not (d / "hashes.json").exists() or not (d / "mapping.json").exists():
+        return names
+    return [n for n in names if not (d / (n + ".jpg")).exists()]
+
+
 def norm(s: str) -> str:
     """Hebrew letters and spaces; tags, vowel points and short bracketed
     cross-references (added by editors) dropped."""
@@ -234,7 +245,23 @@ def score_page(lines: list[dict], gt: dict[str, str], chunk: bool) -> tuple[dict
     return {k: (*res[k], *covered[k]) for k in gt}, unmatched, by_model
 
 
-def stream_filing(lay: dict, gt: dict[str, str]) -> dict:
+def _line_matches(lay: dict, gt: dict[str, str]) -> list[tuple]:
+    """(stream id, paragraph id, letters, match) of every line of 8 letters
+    and more, in the order of the page's segments; match is best_match's
+    (distance, text, start, end), or None for a line further than MAX_DIST
+    from all the texts."""
+    out = []
+    for sg in lay["segments"]:
+        for ln in sg["lines"]:
+            h = norm(ln.get("text") or "")
+            if len(h) < 8:
+                continue
+            m = best_match(h, gt)
+            out.append((sg.get("stream"), sg.get("para"), len(h), None if m is None or m[0] > MAX_DIST * len(h) else m))
+    return out
+
+
+def stream_filing(lay: dict, gt: dict[str, str], matches: list[tuple] | None = None) -> dict:
     """How the page's lines are filed: for the central text and the
     commentary streams (levels 0 and 1) the lines that match the Gemara,
     Rashi or Tosafot ("text"), how many of them are of their stream's most
@@ -244,15 +271,10 @@ def stream_filing(lay: dict, gt: dict[str, str]) -> dict:
     (short notes match by chance; a whole column would show here)."""
     level = {st["id"]: st.get("level") for st in lay.get("streams", [])}
     by: dict = {}
-    for sg in lay["segments"]:
-        for ln in sg["lines"]:
-            h = norm(ln.get("text") or "")
-            if len(h) < 8:
-                continue
-            m = best_match(h, gt)
-            k = "none" if m is None or m[0] > MAX_DIST * len(h) else m[1]
-            c = by.setdefault(sg.get("stream"), {})
-            c[k] = c.get(k, 0) + 1
+    for sid, _, _, m in (_line_matches(lay, gt) if matches is None else matches):
+        k = "none" if m is None else m[1]
+        c = by.setdefault(sid, {})
+        c[k] = c.get(k, 0) + 1
     out = {"text": 0, "majority": 0, "notes": 0, "margin": 0,
            "talmud": int("talmud" in (lay.get("page_kinds") or []))}
     for sid, c in by.items():
@@ -266,7 +288,63 @@ def stream_filing(lay: dict, gt: dict[str, str]) -> dict:
     return out
 
 
-def main(argv: list[str]) -> None:
+ORDER_MIN = 20     # letters of a line whose place in the reference is taken as known ...
+ORDER_DIST = 0.15  # ... when it is no further than this from the text there
+
+
+def _longest_rising(xs: list[int]) -> int:
+    """Length of the longest strictly rising subsequence of XS."""
+    import bisect
+    tails: list[int] = []
+    for x in xs:
+        i = bisect.bisect_left(tails, x)
+        if i == len(tails):
+            tails.append(x)
+        else:
+            tails[i] = x
+    return len(tails)
+
+
+def stream_order(lay: dict, gt: dict[str, str], matches: list[tuple] | None = None) -> dict:
+    """The reading order inside the page's text streams, against the
+    reference (the daf's text is a sequence). For the central text and each
+    commentary stream (levels 0 and 1): its lines as the page gives them
+    (the stream's paragraphs in order, each one's lines in order), those
+    of ORDER_MIN letters and more that match the stream's most frequent
+    text within ORDER_DIST, each at its place in that text. "pairs":
+    neighbouring lines so placed; "follow": pairs whose second line stands
+    after the first in the reference (a block read out of place breaks one
+    or two pairs); "placed" and "in_sequence": the lines, and how many of
+    them are in the longest run that keeps the reference's order (a block
+    out of place loses all its lines here)."""
+    level = {st["id"]: st.get("level") for st in lay.get("streams", [])}
+    matches = _line_matches(lay, gt) if matches is None else matches
+    out = {"pairs": 0, "follow": 0, "placed": 0, "in_sequence": 0}
+    for st in lay.get("streams", []):
+        if st.get("level") not in (0, 1):
+            continue
+        rank = {p: i for i, p in enumerate(st.get("paragraphs") or [])}
+        mine = [(rank.get(para, len(rank)), i, n, m) for i, (sid, para, n, m) in enumerate(matches) if sid == st["id"]]
+        mine.sort(key=lambda t: t[:2])
+        kinds: dict = {}
+        for _, _, _, m in mine:
+            if m is not None:
+                kinds[m[1]] = kinds.get(m[1], 0) + 1
+        if not kinds:
+            continue
+        own = max(kinds, key=kinds.get)
+        pos = [m[2] for _, _, n, m in mine if m is not None and m[1] == own and n >= ORDER_MIN and m[0] <= ORDER_DIST * n]
+        if len(pos) < 2:
+            continue
+        out["pairs"] += len(pos) - 1
+        out["follow"] += sum(b > a for a, b in zip(pos, pos[1:]))
+        out["placed"] += len(pos)
+        out["in_sequence"] += _longest_rising(pos)
+    return out
+
+
+def evaluate(argv: list[str]) -> dict:
+    """Read the pages (unless --score-only) and score them: the report main() prints."""
     def opt(name, default):
         if name in argv:
             i = argv.index(name)
@@ -275,6 +353,7 @@ def main(argv: list[str]) -> None:
             return v
         return default
     edition = opt("--edition", "vilna")
+    per_page_out = opt("--per-page", "")
     work = Path(opt("--work", str(cache_dir().parent / f"{edition}-work")))
     all_pages = BOMBERG_PAGES if edition == "bomberg" else PAGES
     pages = all_pages[:int(opt("--pages", len(all_pages)))]
@@ -349,17 +428,38 @@ def main(argv: list[str]) -> None:
                                "coverage": round(100 * t[2] / max(1, t[3]), 1)} for k, t in tot.items()},
                         "unmatched": um,
                         "by_model": {f"{k}/{m}": round(100 * v[0] / max(1, v[1]), 2) for (k, m), v in sorted(models.items())}}
-    # how the lines are filed (the scores above do not see it: they are free of order and stream)
+    # how the lines are filed, and in which order they are read (the scores
+    # above do not see either: they are free of order and stream)
     filing = {"text": 0, "majority": 0, "notes": 0, "margin": 0, "talmud": 0}
+    order = {"pairs": 0, "follow": 0, "placed": 0, "in_sequence": 0}
+    plain, per_page = [], {}
     for name, gt in gts.items():
         lay = json.loads((work / "layout" / (name + ".json")).read_text(encoding="utf-8"))
-        for k, v in stream_filing(lay, gt).items():
+        ms = _line_matches(lay, gt)
+        f, o = stream_filing(lay, gt, ms), stream_order(lay, gt, ms)
+        for k, v in f.items():
             filing[k] += v
+        for k, v in o.items():
+            order[k] += v
+        if not f["talmud"]:
+            plain.append(name)
+        per_page[name] = {"talmud": f["talmud"], "purity": round(100 * f["majority"] / max(1, f["text"]), 1),
+                          "notes": f["notes"], "pairs": o["pairs"], "out_of_order": o["pairs"] - o["follow"],
+                          "out_of_sequence": o["placed"] - o["in_sequence"]}
     report["streams"] = {"talmud_pages": filing["talmud"], "of": len(gts),
                          "purity": round(100 * filing["majority"] / max(1, filing["text"]), 1),
                          "notes_in_text_streams": filing["notes"], "text_lines": filing["text"],
-                         "text_in_other_streams": filing["margin"]}
-    print(json.dumps(report, ensure_ascii=False))
+                         "text_in_other_streams": filing["margin"], "not_talmud": plain}
+    report["order"] = {"follow": round(100 * order["follow"] / max(1, order["pairs"]), 1), "pairs": order["pairs"],
+                       "in_sequence": round(100 * order["in_sequence"] / max(1, order["placed"]), 1),
+                       "placed": order["placed"]}
+    if per_page_out:
+        Path(per_page_out).write_text(json.dumps(per_page, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return report
+
+
+def main(argv: list[str]) -> None:
+    print(json.dumps(evaluate(argv), ensure_ascii=False))
 
 
 if __name__ == "__main__":
