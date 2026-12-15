@@ -35,6 +35,7 @@ from . import models
 from . import rashi
 from . import marks
 from . import quotes
+from . import doubt
 from . import elements
 from . import adapt as _adapt
 from . import known
@@ -618,11 +619,18 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     n_marks += marks.notes_pass(page_ink, segs, lambda boxes: read_small(im, boxes, heb_model if
                                 src_script is flow.SCRIPTS["rtl_hebrew"] else langs), direction,
                                 read_digits=lambda boxes: read_small(im, boxes, "eng", height=0, digits=True))
+    # notes the layout filed in the main text go with the footnotes, by their numbers
+    filed = {"segments": segs, "paragraphs": paras, "streams": streams}
+    if elements.note_roles(filed, direction):
+        segs, paras, streams = filed["segments"], filed["paragraphs"], filed["streams"]
+        flow.mark_stream_ends(paras, streams)
     _NORM[0] = _NORM[1] = None
     for sg in segs:
         for ln in sg["lines"]:
             ln.pop("_wb", None)
             L.keep_words(ln)
+    # how much to doubt each word as read (a fifth item of each stored word)
+    doubt.annotate(segs, src_script is flow.SCRIPTS["rtl_hebrew"])
     text_lines = [l for sg in segs if sg["kind"] == "text" for l in sg["lines"]]
     body = L.main_size([l["body"] for l in text_lines], [l["bbox"][2] - l["bbox"][0] for l in text_lines])
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
@@ -962,6 +970,9 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     order (every way of reading a book ends here: read_book, and so the
     command line and the desktop app):
 
+    0. marks.drop_stray_layouts: words read as raised note markers (a lone
+       marker that no note of its page or the next opens with and that
+       the book's markers do not run through) go back into the text
     1. adapt.fix_square: a reader's letter confusions in this typeface
     2. adapt.fix_split_chet: ח printed as two zayins
     3. adapt.fix_display: look-alikes in headings, titles and contents
@@ -977,6 +988,10 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     added: a pair of letters or a word the book's first pages were too few
     to show is then corrected on them too. Returns the links."""
     hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+    if version == 3:
+        n = marks.drop_stray_layouts(layouts)
+        if n:
+            print(f"{n} stray note markers put back into the text", flush=True)
     if version == 3 and hebrew:
         _adapt.fix_square(layouts)
         _adapt.fix_split_chet(layouts)
