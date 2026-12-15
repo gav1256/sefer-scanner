@@ -24,7 +24,9 @@
   "likelier_near",
   "abbrev_unsure",
   "near_low",
-  "unknown_below_page"
+  "unknown_below_page",
+  "reads_otherwise",
+  "reads_same"
  ],
  "limit": {
   "line": 20.0,
@@ -62,6 +64,17 @@
     "words": 22961,
     "wrong": 6
    }
+  },
+  "page_reread": {
+   "note": "the two last weights of the page rule, fitted on top of the others (round 10, lines holding a word of doubt 3 or more read again)",
+   "synth:worn (36 pages)": {
+    "words": 14286,
+    "wrong": 252
+   },
+   "synth:clean (68 pages)": {
+    "words": 22961,
+    "wrong": 6
+   }
   }
  },
  "line": {
@@ -90,7 +103,9 @@
    7.9043,
    1.0239,
    4.9295,
-   -5.7417
+   -5.7417,
+   0.0,
+   0.0
   ]
  },
  "page": {
@@ -119,7 +134,9 @@
    8.5459,
    -0.969,
    4.3669,
-   0.9625
+   0.9625,
+   2.912,
+   -1.307
   ]
  }
 }

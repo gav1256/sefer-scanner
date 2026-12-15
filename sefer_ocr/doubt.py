@@ -13,7 +13,10 @@ for the page reader; held out by page). What it looks at:
 * the word list: how common the word is, or that it is not there;
 * the word itself: an abbreviation (the word list cannot vouch for רש"י),
   its length, stray characters, its place in the line, the width of its
-  box for its letters (two words read as one, one as two).
+  box for its letters (two words read as one, one as two);
+* a second reading, where there is one (reread.py: a line of the page
+  reader that holds a doubted word is read once more on its own): the
+  word came out otherwise, or the same.
 
 The score is the chance, in percent, that the word is wrong, as far as
 the training pages go. Pure numpy; the coefficients are in
@@ -43,7 +46,9 @@ _NIQQUD = re.compile("[֑-ׇ]")
 _EDGE = "()[],.;:!?-–—־"
 NAMES = ["bias", "conf", "under90", "under60", "under30", "line", "below_line", "page", "neighbours",
          "unknown", "unknown_low", "common", "abbrev", "short", "long", "stray", "first", "last",
-         "wide", "narrow", "not_hebrew", "likelier_near", "abbrev_unsure", "near_low", "unknown_below_page"]
+         "wide", "narrow", "not_hebrew", "likelier_near", "abbrev_unsure", "near_low", "unknown_below_page",
+         "reads_otherwise", "reads_same"]
+REREAD_FROM = 3       # a page-reader line holding a word of this much doubt is read once more (reread.py)
 
 
 @lru_cache(maxsize=1)
@@ -124,6 +129,10 @@ def features(ws: list[dict], lex: dict | None, hebrew: bool, page: float | None)
             x[21] = near * unsure
             x[23] = near * (1.0 - c)
         x[24] = min(1.0, 4.0 * max(0.0, page / 100.0 - c)) if unknown else 0.0
+        # the line read once more on its own (reread.py): 1 otherwise, 0 the same, None not read again
+        other = w.get("other")
+        x[25] = float(other == 1)
+        x[26] = float(other == 0)
     return X
 
 
@@ -170,7 +179,8 @@ def line(ln: dict, ws: list[dict] | None, lex: dict | None, hebrew: bool, page: 
     if not trained(hebrew, lex):
         return [None if x["conf"] is None else round(min(100.0, max(0.0, 69.9 - 2.0 * x["conf"])), 1) for x in ws]
     w = np.asarray(model()[reader(ln)]["w"], float)
-    z = features(ws, lex, hebrew, page) @ w
+    X = features(ws, lex, hebrew, page)
+    z = X[:, :len(w)] @ w[:X.shape[1]]      # (a rule stored before a feature was added does not know it)
     p = 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
     return [round(100 * float(v), 1) if x["conf"] is not None else None for v, x in zip(p, ws)]
 
@@ -185,7 +195,9 @@ def limit(ln: dict, hebrew: bool = True, lex: dict | None = None) -> float:
 def annotate(segs: list[dict], hebrew: bool, lex: dict | None = None) -> int:
     """End of the page analysis: each stored word of each line ("words":
     [text, x0, x1, confidence]) gets its doubt as a fifth item, a whole
-    number 0-100 (None where it has no confidence). Returns the words scored."""
+    number 0-100 (None where it has no confidence). A sixth item, where
+    there is one (reread.py: 1 the line read again has the word otherwise,
+    0 the same), is used and kept. Returns the words scored."""
     lex = lexicon.load() if lex is None and hebrew else lex
     page = page_level(segs)
     n = 0
@@ -196,9 +208,10 @@ def annotate(segs: list[dict], hebrew: bool, lex: dict | None = None) -> int:
             stored = ln.get("words")
             if not stored:
                 continue
-            ws = [{"text": w[0], "x0": w[1], "x1": w[2], "conf": w[3]} for w in stored]
+            ws = [{"text": w[0], "x0": w[1], "x1": w[2], "conf": w[3], "other": w[5] if len(w) > 5 else None}
+                  for w in stored]
             ds = line(ln, ws, lex, hebrew, page)
-            ln["words"] = [[*w[:4], None if d is None else int(round(d))] for w, d in zip(stored, ds)]
+            ln["words"] = [[*w[:4], None if d is None else int(round(d)), *w[5:6]] for w, d in zip(stored, ds)]
             n += sum(d is not None for d in ds)
     return n
 
