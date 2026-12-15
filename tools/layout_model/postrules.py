@@ -22,7 +22,9 @@ import argparse
 import json
 from pathlib import Path
 
-CUT = {"initial": 0.9, "picture": 0.5, "frame": 0.5}
+# frame 0.35 for detector_v4 (set on non-test Pninei pages: a real shaded box at 0.375,
+# a tinted heading band at 0.31); v3 was set at 0.5.
+CUT = {"initial": 0.9, "picture": 0.5, "frame": 0.35}
 DEFAULT_CUT = 0.4
 
 
