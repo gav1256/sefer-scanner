@@ -1322,6 +1322,47 @@ def _column_runs(body: list[Block]) -> list[Block]:
     return runs
 
 
+def _edges_between(b: Block, y0: float, y1: float, default: tuple) -> tuple:
+    """Block.edges() of the lines of B whose middle lies between y0 and y1
+    (DEFAULT when fewer than three do)."""
+    ls = [l for l in b.lines if y0 <= (l.bbox[1] + l.bbox[3]) / 2 <= y1]
+    if len(ls) < 3:
+        return default
+    return float(np.percentile([l.bbox[0] for l in ls], 20)), float(np.percentile([l.bbox[2] for l in ls], 80))
+
+
+def _fine_pitch(b: Block) -> float:
+    """Block.pitch to a fraction of a pixel: the mean of the line distances
+    near their median. (The median alone is a whole number of pixels; 28
+    against 26 is under the 1.08 that tells the central text from its
+    commentaries, 28.4 against 26.1 is over it.)"""
+    if len(b.lines) < 4:
+        return b.pitch
+    d = np.diff(sorted(l.bbox[1] for l in b.lines))
+    med = float(np.median(d))
+    near = d[np.abs(d - med) <= 0.15 * med]
+    return float(near.mean()) if len(near) >= 3 else med
+
+
+def _wider_set(m: Block, nl: Block, nr: Block) -> bool:
+    """talmud_streams' second chance for the line spacing: M is set wider
+    than both its neighbours by PITCH_FINE, measured finely, and in
+    clearly larger type as well (three columns of one text never are)."""
+    if not TALMUD_LOCAL_EDGES:
+        return False
+    mp = _fine_pitch(m)
+    return all(mp > PITCH_FINE * _fine_pitch(n) and m.size >= PITCH_FINE_SIZE * n.size for n in (nl, nr))
+
+
+PITCH_FINE = 1.05       # the central text's line spacing over a commentary's, measured finely (_fine_pitch) ...
+PITCH_FINE_SIZE = 1.12  # ... when its type is this much larger as well
+TALMUD_LOCAL_EDGES = os.environ.get("SEFER_OCR_TALMUD_LOCAL", "1") != "0"   # 0: talmud_streams as before round 11
+MARGIN_BY_SIZE = os.environ.get("SEFER_OCR_MARGIN_SIZE", "1") != "0"   # 0: margin notes by width and place only
+MARGIN_SIZE = float(os.environ.get("SEFER_OCR_MARGIN_RATIO", "0.86"))    # of the commentary's type size: under it, a block beside the central text is margin notes
+MARGIN_PCT = float(os.environ.get("SEFER_OCR_MARGIN_PCT", "75"))
+CENTRAL_STEP = 1.08  # line spacing this much wider: the central text rather than a commentary
+
+
 def talmud_streams(body: list[Block]) -> bool:
     """The Talmud page (and books set like it: a central text with
     commentaries wrapped round it): a column of larger, more widely spaced
@@ -1338,6 +1379,7 @@ def talmud_streams(body: list[Block]) -> bool:
     # narrow gutter do not widen a column)
     ex = {id(b): b.edges() for b in body}
     ex.update({id(b): b.edges() for b in tall})
+    found = []
     for m in sorted(tall, key=lambda b: -len(b.lines)):
         _, my0, _, my1 = m.bbox
         mx0, mx1 = ex[id(m)]
@@ -1348,33 +1390,84 @@ def talmud_streams(body: list[Block]) -> bool:
             ov = _ov(b.bbox[1], b.bbox[3], my0, my1)
             return ov > 0.3 * (my1 - my0) or ov > 0.5 * (b.bbox[3] - b.bbox[1])
 
-        left = [b for b in tall if b is not m and ex[id(b)][1] <= mx0 + tol and beside(b)]
-        right = [b for b in tall if b is not m and ex[id(b)][0] >= mx1 - tol and beside(b)]
+        # (both columns' edges where the two stand side by side: the
+        # central text of a Vilna page widens under a commentary that
+        # ends, and a commentary runs on over or under the central text)
+        def edges_beside(b):
+            y0, y1 = max(b.bbox[1], my0), min(b.bbox[3], my1)
+            return _edges_between(m, y0, y1, ex[id(m)]), _edges_between(b, y0, y1, ex[id(b)])
+
+        left, right = [], []
+        for b in tall:
+            if b is m or not beside(b):
+                continue
+            if ex[id(b)][1] <= mx0 + tol:
+                left.append((ex[id(b)][1], b))
+            elif ex[id(b)][0] >= mx1 - tol:
+                right.append((ex[id(b)][0], b))
+            elif TALMUD_LOCAL_EDGES:
+                (m0, m1), (b0, b1) = edges_beside(b)
+                t2 = 0.02 * (m1 - m0) + 5
+                if b1 <= m0 + t2:
+                    left.append((b1, b))
+                elif b0 >= m1 - t2:
+                    right.append((b0, b))
         if not left or not right:
             continue
-        nl = max(left, key=lambda b: ex[id(b)][1])
-        nr = min(right, key=lambda b: ex[id(b)][0])
-        if not (m.pitch > 1.08 * nl.pitch and m.pitch > 1.08 * nr.pitch):
+        nl = max(left, key=lambda e: e[0])[1]
+        nr = min(right, key=lambda e: e[0])[1]
+        if not (m.pitch > 1.08 * nl.pitch and m.pitch > 1.08 * nr.pitch) and not _wider_set(m, nl, nr):
             continue
-        # found: classify every block
-        cx0, cx1 = mx0, mx1
-        cw = np.median([b.bbox[2] - b.bbox[0] for b in (nl, nr)])
-        for b in body:
-            x0, x1 = ex[id(b)]
-            w = x1 - x0
-            inside = _ov(x0, x1, cx0, cx1) > 0.6 * min(w, cx1 - cx0)
-            if inside and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch):
-                b.level, b.lane = 0, ""
-                if len(b.lines) <= 3 and b.size > 1.22 * m.size:
-                    b.role = "heading"
-                continue
-            side = "right" if (x0 + x1) / 2 > (cx0 + cx1) / 2 else "left"
-            if w < 0.5 * cw and (x1 < ex[id(nl)][0] + tol or x0 > ex[id(nr)][1] - tol):
-                b.level, b.lane = 2, side
-            else:
-                b.level, b.lane = 1, side
-        return True
-    return False
+        found.append((m, nl, nr))
+    if not found:
+        return False
+    # A commentary column with the small notes of the margin on both sides
+    # of it (Ein Mishpat and Mesoret haShas of the Vilna page) passes the
+    # same test as the Gemara between its commentaries: the central text
+    # is the one set widest apart of those that pass (the first found, the
+    # longest, unless another is clearly wider spaced).
+    m, nl, nr = found[0]
+    for f in found[1:]:
+        if f[0].pitch > CENTRAL_STEP * m.pitch:
+            m, nl, nr = f
+    mx0, mx1 = ex[id(m)]
+    tol = 0.02 * (mx1 - mx0) + 5
+    cx0, cx1 = mx0, mx1
+    cw = np.median([b.bbox[2] - b.bbox[0] for b in (nl, nr)])
+    # the commentary's type size: a block beside the central text in
+    # clearly smaller type is a block of margin notes, wherever it stands
+    # and however wide it is (the width test alone files a wide column of
+    # notes, or one set between the commentary and the page's edge at half
+    # the commentary's width, with the commentary)
+    def inside_of(b):
+        x0, x1 = ex[id(b)]
+        return _ov(x0, x1, cx0, cx1) > 0.6 * min(x1 - x0, cx1 - cx0)
+
+    def central(b):
+        return inside_of(b) and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch)
+
+    # (the column found next to the central text can itself be one of
+    # notes, where the commentary is short or wraps over the central text:
+    # the commentary's size is that of the larger type beside the centre)
+    beside_c = [l.body for b in body if len(b.lines) >= 3 and not central(b) for l in b.lines]
+    c_size = max(nl.size, nr.size, float(np.percentile(beside_c, MARGIN_PCT)) if beside_c else 0.0)
+    for b in body:
+        x0, x1 = ex[id(b)]
+        w = x1 - x0
+        inside = inside_of(b)
+        if central(b):
+            b.level, b.lane = 0, ""
+            if len(b.lines) <= 3 and b.size > 1.22 * m.size:
+                b.role = "heading"
+            continue
+        side = "right" if (x0 + x1) / 2 > (cx0 + cx1) / 2 else "left"
+        if w < 0.5 * cw and (x1 < ex[id(nl)][0] + tol or x0 > ex[id(nr)][1] - tol):
+            b.level, b.lane = 2, side
+        elif MARGIN_BY_SIZE and b.size < MARGIN_SIZE * c_size and not inside:
+            b.level, b.lane = 2, side
+        else:
+            b.level, b.lane = 1, side
+    return True
 
 
 def _block_height(b: Block) -> float:
