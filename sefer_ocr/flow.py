@@ -860,62 +860,61 @@ def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, x
 def _edge_cuts(p: list[int], boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[tuple[int, int]]:
     """Where cut_at_column_edges() cuts the line P: the white between two
     columns, (a, b) for each place."""
-    if True:
-        x0, y0, x1, y1 = p
-        cy = (y0 + y1) / 2
-        near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 4 * pitch
-                and min(o[2], x1) - max(o[0], x0) > 0]
-        ends = [o[2] for o in near if x0 + 3 * xh < o[2] < x1 - 3 * xh]
-        cuts = []
-        for r in sorted(set(ends)):
-            if cuts and r < cuts[-1][1]:
+    x0, y0, x1, y1 = p
+    cy = (y0 + y1) / 2
+    near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 4 * pitch
+            and min(o[2], x1) - max(o[0], x0) > 0]
+    ends = [o[2] for o in near if x0 + 3 * xh < o[2] < x1 - 3 * xh]
+    cuts = []
+    for r in sorted(set(ends)):
+        if cuts and r < cuts[-1][1]:
+            continue
+        at_r = [o for o in near if abs(o[2] - r) <= 0.5 * xh]
+        starts = [o[0] for o in near if r + 0.4 * xh <= o[0] <= r + 4 * xh]
+        if not EDGE_TIED and (len(at_r) < 3 or len(starts) < 3):
+            continue
+        if not starts:
+            continue
+        l = int(np.median(starts))
+        at_l = [o for o in near if abs(o[0] - l) <= 0.5 * xh]
+        if l - r < 0.4 * xh or not at_l:
+            continue
+        through = [o for o in near if o[0] < r - xh and o[2] > l + xh]
+        everything = len(through)
+        tied = []
+        if EDGE_TIED and through and _tied_at(p, ink, r, l, xh):
+            tied = [o for o in through if _tied_at(o, ink, r, l, xh)]
+        if len(at_r) + len(tied) < 3 or len(at_l) + len(tied) < 3:
+            continue
+        mid = lambda o: (o[1] + o[3]) / 2
+        above = lambda o: mid(o) < cy
+        n_ab = sum(map(above, at_r + at_l)) + 2 * sum(map(above, tied))
+        n_be = len(at_r) + len(at_l) + 2 * len(tied) - n_ab
+        if n_ab < 2 or n_be < 2:
+            # the columns on one side only: a heading over them, or their first (last) row
+            side = [o for o in at_r + at_l + tied if above(o) == (n_ab >= 2)]
+            if not EDGE_TIED or not _row_of_columns(p, [o for o in side if o not in at_l],
+                                                     [o for o in side if o not in at_r], ink, r, l, xh):
                 continue
-            at_r = [o for o in near if abs(o[2] - r) <= 0.5 * xh]
-            starts = [o[0] for o in near if r + 0.4 * xh <= o[0] <= r + 4 * xh]
-            if not EDGE_TIED and (len(at_r) < 3 or len(starts) < 3):
+        # A line nearby runs through: not a gutter. With EDGE_TIED: one
+        # that is two columns' lines tied does not count, nor one that
+        # lies beyond the columns' lines found (a heading over the
+        # first rows, the central text under the last).
+        if EDGE_TIED:
+            ys = [mid(o) for o in at_r + at_l + tied]
+            through = [o for o in through if not any(o is t for t in tied) and min(ys) <= mid(o) <= max(ys)]
+        if through or len(tied) > EDGE_TIED_MAX:
+            continue
+        real_ab = sum(map(above, at_r + at_l))
+        if tied or everything != len(through) or len(at_r) < 3 or len(at_l) < 3 or real_ab < 2 \
+                or len(at_r) + len(at_l) - real_ab < 2:
+            # cut on the wider evidence (tied rows, a first row, a line beyond the columns
+            # set aside): then both pieces are a column's line, not a word or two, and
+            # the white is no word space of this line
+            if min(r - x0, x1 - l) < EDGE_MIN_PIECE * xh or l - r < EDGE_GAP * _word_gap(ink[y0:y1, x0:x1], xh):
                 continue
-            if not starts:
-                continue
-            l = int(np.median(starts))
-            at_l = [o for o in near if abs(o[0] - l) <= 0.5 * xh]
-            if l - r < 0.4 * xh or not at_l:
-                continue
-            through = [o for o in near if o[0] < r - xh and o[2] > l + xh]
-            everything = len(through)
-            tied = []
-            if EDGE_TIED and through and _tied_at(p, ink, r, l, xh):
-                tied = [o for o in through if _tied_at(o, ink, r, l, xh)]
-            if len(at_r) + len(tied) < 3 or len(at_l) + len(tied) < 3:
-                continue
-            mid = lambda o: (o[1] + o[3]) / 2
-            above = lambda o: mid(o) < cy
-            n_ab = sum(map(above, at_r + at_l)) + 2 * sum(map(above, tied))
-            n_be = len(at_r) + len(at_l) + 2 * len(tied) - n_ab
-            if n_ab < 2 or n_be < 2:
-                # the columns on one side only: a heading over them, or their first (last) row
-                side = [o for o in at_r + at_l + tied if above(o) == (n_ab >= 2)]
-                if not EDGE_TIED or not _row_of_columns(p, [o for o in side if o not in at_l],
-                                                         [o for o in side if o not in at_r], ink, r, l, xh):
-                    continue
-            # A line nearby runs through: not a gutter. With EDGE_TIED: one
-            # that is two columns' lines tied does not count, nor one that
-            # lies beyond the columns' lines found (a heading over the
-            # first rows, the central text under the last).
-            if EDGE_TIED:
-                ys = [mid(o) for o in at_r + at_l + tied]
-                through = [o for o in through if not any(o is t for t in tied) and min(ys) <= mid(o) <= max(ys)]
-            if through or len(tied) > EDGE_TIED_MAX:
-                continue
-            real_ab = sum(map(above, at_r + at_l))
-            if tied or everything != len(through) or len(at_r) < 3 or len(at_l) < 3 or real_ab < 2 \
-                    or len(at_r) + len(at_l) - real_ab < 2:
-                # cut on the wider evidence (tied rows, a first row, a line beyond the columns
-                # set aside): then both pieces are a column's line, not a word or two, and
-                # the white is no word space of this line
-                if min(r - x0, x1 - l) < EDGE_MIN_PIECE * xh or l - r < EDGE_GAP * _word_gap(ink[y0:y1, x0:x1], xh):
-                    continue
-            cuts.append((int(r) + 1, int(l) - 1))
-        return cuts
+        cuts.append((int(r) + 1, int(l) - 1))
+    return cuts
 
 
 SIZE_CUT = os.environ.get("SEFER_OCR_SIZE_CUT", "1") != "0"   # 0: cut_at_size_change() cuts nothing
