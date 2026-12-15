@@ -1468,6 +1468,7 @@ PITCH_FINE_SIZE = 1.12  # ... when its type is this much larger as well
 TALMUD_LOCAL_EDGES = os.environ.get("SEFER_OCR_TALMUD_LOCAL", "1") != "0"   # 0: talmud_streams as before round 11
 MARGIN_BY_SIZE = os.environ.get("SEFER_OCR_MARGIN_SIZE", "1") != "0"   # 0: margin notes by width and place only
 MARGIN_SIZE = float(os.environ.get("SEFER_OCR_MARGIN_RATIO", "0.86"))    # of the commentary's type size: under it, a block beside the central text is margin notes
+MARGIN_BESIDE = os.environ.get("SEFER_OCR_MARGIN_BESIDE", "1") != "0"   # 0: a wide block under or over the central text can be margin notes by its size too
 MARGIN_PCT = float(os.environ.get("SEFER_OCR_MARGIN_PCT", "75"))
 CENTRAL_STEP = 1.08  # line spacing this much wider: the central text rather than a commentary
 
@@ -1560,6 +1561,17 @@ def talmud_streams(body: list[Block]) -> bool:
     # the commentary's size is that of the larger type beside the centre)
     beside_c = [l.body for b in body if len(b.lines) >= 3 and not central(b) for l in b.lines]
     c_size = max(nl.size, nr.size, float(np.percentile(beside_c, MARGIN_PCT)) if beside_c else 0.0)
+    # (a text set under the central text, or over it, in lines as long as
+    # a commentary's or longer is a further commentary in smaller type, not
+    # notes of the margin: Migdal Oz and Hagahot Maimoniyot under the
+    # Rambam and the Kesef Mishneh)
+    # (a line or two in the centre's width, a heading or a catchword, is "central" anywhere on the page)
+    cen = [m] + [b for b in body if len(b.lines) >= 3 and central(b)]
+    cy0, cy1 = min(b.bbox[1] for b in cen), max(b.bbox[3] for b in cen)
+
+    def beyond(b, w):
+        return MARGIN_BESIDE and w >= cw and (b.bbox[1] >= cy1 - 0.5 * b.pitch or b.bbox[3] <= cy0 + 0.5 * b.pitch)
+
     for b in body:
         x0, x1 = ex[id(b)]
         w = x1 - x0
@@ -1572,11 +1584,88 @@ def talmud_streams(body: list[Block]) -> bool:
         side = "right" if (x0 + x1) / 2 > (cx0 + cx1) / 2 else "left"
         if w < 0.5 * cw and (x1 < ex[id(nl)][0] + tol or x0 > ex[id(nr)][1] - tol):
             b.level, b.lane = 2, side
-        elif MARGIN_BY_SIZE and b.size < MARGIN_SIZE * c_size and not inside:
+        elif MARGIN_BY_SIZE and b.size < MARGIN_SIZE * c_size and not inside and not beyond(b, w):
             b.level, b.lane = 2, side
         else:
             b.level, b.lane = 1, side
     return True
+
+
+TALMUD_ROWS = os.environ.get("SEFER_OCR_TALMUD_ROWS", "1") != "0"   # 0: rows_over_centre() cuts nothing
+ROWS_GAP = 1.4      # the white a row of two commentaries is cut at, in letter heights, at least ...
+ROWS_GAP_WORD = 2.0   # ... over the row's usual word space ...
+ROWS_GAP_NEXT = 1.4   # ... and over its next widest white
+
+
+def rows_over_centre(lines: list[Line], ink: np.ndarray, rules: list[list[int]], xh: float, direction: str = "rtl") -> list[Line]:
+    """The rows of the two commentaries over the central text of a Talmud
+    page, or under it, read as one line each: the first rows of Rashi and
+    Tosafot stand a little white apart with no column line at that white
+    (the Gemara starts below them), so nothing in find_lines can tell them
+    from a line set in two halves. That the page IS such a page is the
+    evidence it lacks: the streams are worked out once on the lines as
+    they are, and on a page with a central text a line is cut when
+
+    * it lies wholly over the central text or under it and runs on past
+      both its edges (a line of the central text, or of one commentary,
+      does not),
+    * it is in type of the commentaries' size, and
+    * its widest white stands over the middle third of the central
+      column, ROWS_GAP letter heights wide or more, ROWS_GAP_WORD times
+      the line's usual word space and ROWS_GAP_NEXT times its next widest
+      white (the gutter of the commentaries, which the central column's
+      middle continues).
+
+    Returns LINES, with such rows as two lines each; LINES itself when
+    the page is no such page or has no such row."""
+    if not TALMUD_ROWS or len(lines) < 12:
+        return lines
+    blocks = build_blocks(list(lines))
+    mark_head_foot(blocks, ink.shape[0], rules)
+    if assign_streams(blocks, direction, rules) != "talmud":
+        return lines
+    cen = [b for b in blocks if b.level == 0 and b.role == "" and len(b.lines) >= 3]
+    side = [l.body for b in blocks if b.level == 1 and b.role == "" and len(b.lines) >= 3 for l in b.lines]
+    if not cen or not side:
+        return lines
+    m = max(cen, key=lambda b: len(b.lines))
+    cx0, cx1 = m.edges()
+    cy0, cy1 = min(b.bbox[1] for b in cen), max(b.bbox[3] for b in cen)
+    c_size = float(np.median(side))
+    third = (cx1 - cx0) / 3
+    skip = {id(l) for b in blocks if b.role in ("head", "foot") for l in b.lines}
+    out, cut = [], False
+    for l in lines:
+        x0, y0, x1, y1 = l.bbox
+        out.append(l)
+        if id(l) in skip or x0 > cx0 - 3 * xh or x1 < cx1 + 3 * xh:
+            continue
+        if not (y1 <= cy0 + 0.3 * xh or y0 >= cy1 - 0.3 * xh) or not 0.8 * c_size <= l.body <= 1.15 * c_size:
+            continue
+        sub = ink[y0:y1, x0:x1]
+        runs = _word_runs(sub.any(0), max(2, int(0.25 * xh)))
+        gaps = sorted(((runs[i + 1][0] - runs[i][1], x0 + runs[i][1], x0 + runs[i + 1][0]) for i in range(len(runs) - 1)), reverse=True)
+        if not gaps:
+            continue
+        w, a, b = gaps[0]
+        if w < ROWS_GAP * xh or w < ROWS_GAP_WORD * _word_gap(sub, xh) or (len(gaps) > 1 and w < ROWS_GAP_NEXT * gaps[1][0]):
+            continue
+        if not cx0 + third <= (a + b) / 2 <= cx1 - third:
+            continue
+        pieces = []
+        for q0, q1 in ((x0, a), (b, x1)):
+            part = ink[y0:y1, q0:q1]
+            c, r = np.nonzero(part.any(0))[0], np.nonzero(part.any(1))[0]
+            if len(c):
+                box = [q0 + int(c[0]), y0 + int(r[0]), q0 + int(c[-1]) + 1, y0 + int(r[-1]) + 1]
+                pieces.append(Line(box, L.body_height(ink, box), box[3] - box[1]))
+        if len(pieces) == 2:
+            out[-1:] = pieces
+            cut = True
+    if not cut:
+        return lines
+    out.sort(key=lambda l: (l.bbox[1], l.bbox[0]))
+    return out
 
 
 def _block_height(b: Block) -> float:
@@ -2229,6 +2318,7 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
     passed on its own). Boxes are shifted by x_offset into photo coordinates."""
     H, W = ink.shape
     lines, rules, xh = find_lines(ink, vrules=vrules)
+    lines = rows_over_centre(lines, ink, rules, xh, direction)
     attach_words(lines, words, direction)
     lines += orphan_lines(ink, lines, words, direction)
     blocks = build_blocks(lines)
