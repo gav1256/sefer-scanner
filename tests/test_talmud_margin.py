@@ -137,3 +137,28 @@ def test_three_columns_of_one_text_are_still_no_talmud_page():
     cols = [_col(x, x + 280, 100, 26, 30) for x in (100, 400, 700)]
     assert not flow.talmud_streams(cols)
     assert all(b.level == -1 for b in cols)
+
+
+def test_a_wide_text_in_smaller_type_under_the_central_text_is_a_commentary(monkeypatch):
+    """Round 12: under the Rambam and the Kesef Mishneh stand Migdal Oz and
+    Hagahot Maimoniyot, in smaller type and in lines longer than the
+    commentary's beside the central text: a further commentary, not notes
+    of the margin. A column of notes beside the central text stays notes."""
+    gemara, rashi, tosafot, wide, narrow = _vilna()
+    rashi.lines, tosafot.lines = rashi.lines[:30], tosafot.lines[:30]
+    lower = _col(120, 540, 100 + 30 * 30 + 20, 22, 8, height=20, body=10.0)     # 420 wide, the commentary 260
+    body = [gemara, rashi, tosafot, wide, narrow, lower]
+    assert flow.talmud_streams(body)
+    assert (lower.level, lower.lane) == (1, "left")
+    assert (wide.level, narrow.level) == (2, 2)
+    monkeypatch.setattr(flow, "MARGIN_BESIDE", False)       # as round 11 had it
+    assert flow.talmud_streams(body)
+    assert lower.level == 2
+
+
+def test_a_narrow_block_of_small_type_under_the_central_text_is_still_notes():
+    gemara, rashi, tosafot, wide, narrow = _vilna()
+    rashi.lines, tosafot.lines = rashi.lines[:30], tosafot.lines[:30]
+    low_notes = _col(120, 330, 100 + 30 * 30 + 20, 18, 8, height=16, body=8.0)   # narrower than a commentary column
+    assert flow.talmud_streams([gemara, rashi, tosafot, wide, narrow, low_notes])
+    assert low_notes.level == 2
