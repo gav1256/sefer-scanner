@@ -69,7 +69,37 @@ def score(truth: dict, preds: list[dict], min_score=0.3) -> dict:
                   "true": tp[n] + fn[n]}
     f1s = [v["F1"] for v in out.values()]
     out["_macro_F1"] = round(sum(f1s) / max(1, len(f1s)), 3)
+    T, P, N = sum(tp.values()), sum(fp.values()), sum(fn.values())
+    out["_micro_F1"] = round(2 * T / max(1, 2 * T + P + N), 3)
+    big = [v["F1"] for v in out.values() if isinstance(v, dict) and v["true"] >= 15]
+    out["_macro15_F1"] = round(sum(big) / max(1, len(big)), 3)
     return out
+
+
+def bootstrap(truth: dict, preds: list[dict], min_score=0.3, n=300, seed=0) -> dict:
+    """95% interval of micro F1 and macro-over-big-classes F1, resampling
+    pages with replacement (a test set of a few dozen pages is noisy)."""
+    import random
+    rng = random.Random(seed)
+    ids = [im["id"] for im in truth["images"]]
+    by_t = defaultdict(list)
+    for a in truth["annotations"]:
+        by_t[a["image_id"]].append(a)
+    by_p = defaultdict(list)
+    for p in preds:
+        by_p[p["image_id"]].append(p)
+    micro, macro = [], []
+    for _ in range(n):
+        pick = [rng.choice(ids) for _ in ids]
+        T, P = [], []
+        for j, i in enumerate(pick):
+            T += [dict(a, image_id=j) for a in by_t[i]]
+            P += [dict(p, image_id=j) for p in by_p[i]]
+        r = score(dict(truth, annotations=T), P, min_score)
+        micro.append(r["_micro_F1"])
+        macro.append(r["_macro15_F1"])
+    q = lambda v: (round(sorted(v)[int(0.025 * n)], 3), round(sorted(v)[int(0.975 * n) - 1], 3))  # noqa: E731
+    return {"micro_F1_95": q(micro), "macro15_F1_95": q(macro)}
 
 
 def main(argv=None):
@@ -78,6 +108,7 @@ def main(argv=None):
     ap.add_argument("pred")
     ap.add_argument("--min-score", type=float, default=0.3)
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--bootstrap", type=int, default=0, help="page resamples for a 95%% interval")
     ap.add_argument("--merge-body", action="store_true",
                     help="count text, commentary and footnote as one class (layout without stream roles)")
     a = ap.parse_args(argv)
@@ -96,7 +127,10 @@ def main(argv=None):
     res = score(truth, preds, a.min_score)
     print(json.dumps(res, indent=1) if a.json else
           "\n".join(f"{k:14s} F1 {v['F1']:.3f}  P {v['P']:.3f}  R {v['R']:.3f}  n={v['true']}"
-                    for k, v in res.items() if not k.startswith("_")) + f"\nmacro F1 {res['_macro_F1']}")
+                    for k, v in res.items() if not k.startswith("_")) + f"\nmacro F1 {res['_macro_F1']}"
+          f"  micro F1 {res['_micro_F1']}  macro(n>=15) F1 {res['_macro15_F1']}")
+    if a.bootstrap:
+        print("95% interval:", bootstrap(truth, preds, a.min_score, a.bootstrap))
 
 
 if __name__ == "__main__":
