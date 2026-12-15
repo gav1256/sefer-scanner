@@ -25,6 +25,9 @@ line's "quotes": [[word index, the token as read]].
    (maqaf_marks): Hebrew has no word of one letter, so a maqaf before a
    token's last letter is no maqaf. This needs no ink, and so old layouts
    gain by it too (refresh.py).
+5. A maqaf beside gershayim before a token's last letter (ס״־ק, תקנ״־א,
+   ברמ־"א): the reader gave the one mark twice. The maqaf is dropped
+   (maqaf_marks as well).
 """
 from __future__ import annotations
 
@@ -188,10 +191,10 @@ def apply(ink: np.ndarray, segments: list[dict]) -> int:
         return 0
     todo = []
     for sg in segments:
-        if sg.get("kind") != "text":
-            continue
+        if sg.get("kind") != "text" or sg.get("fixed_by"):
+            continue        # (a box a person typed: only met when an old folder is refreshed)
         for ln in sg.get("lines", []):
-            if _eligible(ln):
+            if _eligible(ln) and not ln.get("word_fixes"):
                 ws, bh = _line_words(ln, ink)
                 if ws:
                     todo.append((sg, ln, ws, bh))
@@ -212,7 +215,7 @@ def apply(ink: np.ndarray, segments: list[dict]) -> int:
                 toks[i] = new
         if fixes:
             ln["text"] = " ".join(toks)
-            ln["quotes"] = fixes
+            ln["quotes"] = sorted(ln.get("quotes", []) + fixes)
             changed += len(fixes)
             sg["_quotes"] = True
     for sg in segments:
@@ -229,7 +232,17 @@ _MAQAF = re.compile(r"^([(\[]*)([א-ת]{1,7})־([א-ת])([.,:;!?)\]]*)$")
 _PAIRS = {"זל", "סק", "עש", "עפ", "כק"}
 
 
+# ... and the same mark given twice: gershayim and a maqaf side by side before
+# the one last letter (ס״־ק, ברמ־"א). Only there: בית־"המדרש" opens a quotation.
+_G = "\"״“”"
+_DOUBLED = re.compile(rf"^([(\[]*)([א-ת]{{1,7}})(?:־([{_G}])|([{_G}])־)([א-ת])([.,:;!?)\]]*)$")
+
+
 def _maqaf_token(tok: str) -> str | None:
+    m = _DOUBLED.match(tok)
+    if m:
+        lead, a, q1, q2, b, trail = m.groups()
+        return f"{lead}{a}{q1 or q2}{b}{trail}"
     m = _MAQAF.match(tok)
     if not m:
         return None
@@ -244,7 +257,8 @@ def _maqaf_token(tok: str) -> str | None:
 def maqaf_marks(segments: list[dict]) -> int:
     """Gershayim read as a maqaf, from the text alone (module text, 4): a
     token of letters, a maqaf and ONE last letter becomes the abbreviation
-    or number it is (וברש־י: וברש"י, קכ־ט: קכ"ט). Lines with vowel points,
+    or number it is (וברש־י: וברש"י, קכ־ט: קכ"ט); a maqaf beside gershayim
+    there is dropped (ס״־ק: ס״ק; module text, 5). Lines with vowel points,
     boxes a person typed and lines with a word a person fixed are left.
     Noted in the line's "quotes" like the marks put back from their ink.
     Returns the words changed."""

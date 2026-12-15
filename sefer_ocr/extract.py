@@ -638,7 +638,9 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     return {"image": img.name, "size": [W, H], "body_size": round(body, 1), "segments": segs,
             "paragraphs": paras, "streams": streams, "page_kinds": kinds, "direction": direction,
             "source": source, "target": target, "extractor": 3, "gutter": gutter,
-            "rashi_lines": n_rashi, "marks": n_marks, "elements": lay["elements"], "schema": lay["schema"]}
+            "rashi_lines": n_rashi, "marks": n_marks, "elements": lay["elements"], "schema": lay["schema"],
+            # read with its image in hand: refresh's "pages" step has nothing to add (refresh.PAGES_STEP)
+            "refreshed": {"pages": 1}}
 
 
 def read_letter(arr: np.ndarray, lang: str) -> str:
