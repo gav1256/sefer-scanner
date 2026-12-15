@@ -607,6 +607,8 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
     if src_script is flow.SCRIPTS["rtl_hebrew"]:
         # quote marks, geresh and gershayim the page reader lost, from their ink
         quotes.apply(page_ink, segs)
+        # ... and gershayim it read as a maqaf (וברש־י), from the text alone
+        quotes.maqaf_marks(segs)
     lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
     elements.analyse(lay, np.array(_normalized(im).convert("L")), np.array(im.convert("L")),
@@ -739,26 +741,31 @@ def read_small(im: Image.Image, boxes: list[list[int]], lang: str, height: int =
         return [run(p, 60).strip() for p in paths]
 
 
-def write_links(work: Path) -> list:
-    """work/flow.json: paragraphs that run from one page on to the next,
-    over the whole book in file order. Rebuilt from the layouts each time."""
+def book_links(layouts: list[tuple[str, dict]]) -> dict:
+    """{"links", "review"} of a book from its layouts in file order, each
+    (page key, layout): what write_links puts in work/flow.json."""
     pages, kinds = [], {}
-    for lp in sorted((work / "layout").glob("*.json")):
-        lay = json.loads(lp.read_text(encoding="utf-8"))
+    for key, lay in layouts:
         if lay.get("extractor") != 3:
             continue
         byid = {p["id"]: p for p in lay["paragraphs"]}
         for pi in sorted({st["page"] for st in lay["streams"]}):
             sts = [st for st in lay["streams"] if st["page"] == pi and st["level"] >= 0]
-            pages.append({"key": lp.stem, "streams": sts, "paragraphs": byid})
+            pages.append({"key": key, "streams": sts, "paragraphs": byid})
         for pi, k in enumerate(lay.get("page_kinds") or []):
-            kinds[f"{lp.stem}/{pi}"] = k
-    links = flow.link_pages(pages)
+            kinds[f"{key}/{pi}"] = k
     # a link inside one photo (right page to left page of a spread) is kept too;
     # "review": pages whose layout kind differs from the rest of the book
-    fileio.write_text(work / "flow.json", json.dumps({"links": links, "review": flow.pages_to_review(kinds)},
-                                                     indent=1))
-    return links
+    return {"links": flow.link_pages(pages), "review": flow.pages_to_review(kinds)}
+
+
+def write_links(work: Path) -> list:
+    """work/flow.json: paragraphs that run from one page on to the next,
+    over the whole book in file order. Rebuilt from the layouts each time."""
+    lays = [(lp.stem, json.loads(lp.read_text(encoding="utf-8"))) for lp in sorted((work / "layout").glob("*.json"))]
+    out = book_links(lays)
+    fileio.write_text(work / "flow.json", json.dumps(out, indent=1))
+    return out["links"]
 
 
 def _failed_before(lp: Path) -> bool:
