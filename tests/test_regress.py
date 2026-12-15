@@ -68,7 +68,8 @@ REPORT = {"line": {"CER": 1.5, "gemara": {"CER": 2.5, "coverage": 94.0}, "rashi"
                    "tosafot": {"CER": 0.7, "coverage": 85.0}},
           "chunk": {"CER": 1.0, "gemara": {"CER": 1.3, "coverage": 90.0}, "rashi": {"CER": 1.1, "coverage": 87.0},
                     "tosafot": {"CER": 0.6, "coverage": 83.0}},
-          "streams": {"talmud_pages": 30, "of": 30, "purity": 95.8, "notes_in_text_streams": 229, "not_talmud": []},
+          "streams": {"talmud_pages": 30, "of": 30, "purity": 95.8, "notes_in_text_streams": 229,
+                      "text_in_other_streams": 762, "not_talmud": []},
           "order": {"follow": 97.5, "pairs": 3356, "in_sequence": 97.2, "placed": 3445}}
 
 
@@ -92,6 +93,12 @@ def test_a_talmud_page_no_longer_found_is_a_regression_though_no_error_rate_move
     bad = regress.compare(base, {"metrics": regress.talmud_metrics(moved)}, regress.TALMUD_RULES)
     assert sorted(b.split(":")[0] for b in bad) == ["ALL/notes in text streams", "ALL/order follow",
                                                     "ALL/order in sequence", "ALL/purity"]
+    # a commentary column filed as footnotes: purity and order may even look better, the count does not
+    gone = json.loads(json.dumps(REPORT))
+    gone["streams"].update(purity=96.5, text_in_other_streams=830)
+    gone["order"].update(follow=99.0)
+    bad = regress.compare(base, {"metrics": regress.talmud_metrics(gone)}, regress.TALMUD_RULES)
+    assert [b.split(":")[0] for b in bad] == ["ALL/text in other streams"]
     better = json.loads(json.dumps(REPORT))
     better["streams"].update(purity=97.0, notes_in_text_streams=150)
     better["line"]["CER"] = 1.2
