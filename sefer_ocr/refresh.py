@@ -17,6 +17,10 @@ What is done, in this order (each step can be left out with steps=):
           to undo it ("was") is undone; one from an older layout is only
           no longer a marker and its token stays in the text as it is
           ("unmarked" on the line): nothing is guessed.
+"quotes"  gershayim the reader took for a maqaf (וברש־י, כמ־ש), from the
+          text alone (quotes.maqaf_marks). This is the one step that changes
+          the words of a box: the pages are listed in the report
+          ("by_page": {"quotes": n}) for whoever keeps translations of them.
 "language" "lang" on each paragraph, WORK/language.json.
 "links"   WORK/flow.json built again (flow.link_pages with its guard: two
           paragraphs never share one continuation).
@@ -32,9 +36,9 @@ import copy
 import json
 from pathlib import Path
 
-from . import doubt, elements, fileio, flow, language, marks
+from . import doubt, elements, fileio, flow, language, marks, quotes
 
-STEPS = ("doubt", "notes", "stray", "language", "links")
+STEPS = ("doubt", "notes", "stray", "quotes", "language", "links")
 
 
 def _dump(data) -> str:
@@ -101,6 +105,7 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
      "doubt": words scored anew, "joined": markers joined to notes,
      "moved": boxes moved to the footnotes, "stray": markers put back,
      "unmarked": of those, tokens only unmarked (older layouts),
+     "quotes": words whose maqaf became gershayim,
      "language": pages whose language tags changed,
      "links": [before, after] or None when flow.json was not rebuilt,
      "links_added": [...], "links_removed": [...],
@@ -114,7 +119,7 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
     if unknown:
         raise ValueError(f"unknown steps: {sorted(unknown)}")
     rep = {"pages": 0, "changed": [], "doubt": 0, "joined": 0, "moved": 0, "stray": 0, "unmarked": 0,
-           "language": 0, "links": None, "links_added": [], "links_removed": [], "files": 0,
+           "quotes": 0, "language": 0, "links": None, "links_added": [], "links_removed": [], "files": 0,
            "by_page": {}, "skipped": []}
     lays: list[tuple[Path, dict, str]] = []     # (file, layout, as it was on disk)
     for lp in sorted((work / "layout").glob("*.json")):
@@ -146,6 +151,10 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
                 lay["marks"] = sum(len(ln.get("marks", [])) for sg in lay["segments"] for ln in sg.get("lines", []))
                 note(lp, "stray", n)
                 note(lp, "unmarked", un(lay) - h)
+    if "quotes" in steps:
+        for lp, lay, _ in lays:
+            if _hebrew(lay, source):
+                note(lp, "quotes", quotes.maqaf_marks(lay["segments"]))
     if "language" in steps:
         for lp, lay, _ in lays:
             note(lp, "language", int(language.tag_layout(lay)))
@@ -184,6 +193,7 @@ def summary(rep: dict) -> str:
            + (f", {len(rep['skipped'])} skipped" if rep["skipped"] else "")]
     for key, text in (("doubt", "words given a doubt score"), ("joined", "markers joined to their notes"),
                       ("moved", "boxes moved to the footnotes"), ("stray", "stray note markers put back into the text"),
+                      ("quotes", "words whose maqaf became gershayim"),
                       ("language", "pages with new language tags")):
         if rep[key]:
             out.append(f"{rep[key]} {text}" + (f" ({rep['unmarked']} only unmarked, text kept)"

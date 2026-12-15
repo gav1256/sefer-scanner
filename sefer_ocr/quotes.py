@@ -19,6 +19,12 @@ where each word stands, so the marks are looked for directly:
 Only square-type lines the page reader read, without vowel points (points
 and accents hang there too), are looked at. Each change is noted in the
 line's "quotes": [[word index, the token as read]].
+
+4. Gershayim read as a maqaf (וברש־י, כמ־ש, קכ־ט: the strokes join the
+   letters' ink, so no blob shows them) are put right from the text alone
+   (maqaf_marks): Hebrew has no word of one letter, so a maqaf before a
+   token's last letter is no maqaf. This needs no ink, and so old layouts
+   gain by it too (refresh.py).
 """
 from __future__ import annotations
 
@@ -211,5 +217,60 @@ def apply(ink: np.ndarray, segments: list[dict]) -> int:
             sg["_quotes"] = True
     for sg in segments:
         if sg.pop("_quotes", False):
+            sg["text"] = L.join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
+    return changed
+
+
+# gershayim the reader took for a maqaf: letters, a maqaf (the Hebrew one, at
+# the top of the line; a hyphen at mid-height is a range, ג-ט), one last letter
+_MAQAF = re.compile(r"^([(\[]*)([א-ת]{1,7})־([א-ת])([.,:;!?)\]]*)$")
+# two letters that rise in value could be a range of verses set with a
+# maqaf (א־ג); only abbreviations too common to doubt are taken among those
+_PAIRS = {"זל", "סק", "עש", "עפ", "כק"}
+
+
+def _maqaf_token(tok: str) -> str | None:
+    m = _MAQAF.match(tok)
+    if not m:
+        return None
+    lead, a, b, trail = m.groups()
+    if len(a) == 1 and a + b not in _PAIRS:
+        va, vb = marks.value(a), marks.value(b)
+        if va is None or vb is None or va < vb:
+            return None         # א־ג: it may be a range
+    return f'{lead}{a}"{b}{trail}'
+
+
+def maqaf_marks(segments: list[dict]) -> int:
+    """Gershayim read as a maqaf, from the text alone (module text, 4): a
+    token of letters, a maqaf and ONE last letter becomes the abbreviation
+    or number it is (וברש־י: וברש"י, קכ־ט: קכ"ט). Lines with vowel points,
+    boxes a person typed and lines with a word a person fixed are left.
+    Noted in the line's "quotes" like the marks put back from their ink.
+    Returns the words changed."""
+    if not ON:
+        return 0
+    changed = 0
+    for sg in segments:
+        if sg.get("kind") != "text" or sg.get("fixed_by"):
+            continue
+        hit = False
+        for ln in sg.get("lines", []):
+            t = ln.get("text") or ""
+            if "־" not in t or _POINTS.search(t) or ln.get("word_fixes"):
+                continue
+            toks = t.split()
+            fixes = []
+            for i, tok in enumerate(toks):
+                new = _maqaf_token(tok)
+                if new:
+                    fixes.append([i, tok])
+                    toks[i] = new
+            if fixes:
+                ln["text"] = " ".join(toks)
+                ln["quotes"] = sorted(ln.get("quotes", []) + fixes)
+                changed += len(fixes)
+                hit = True
+        if hit:
             sg["text"] = L.join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return changed

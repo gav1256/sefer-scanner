@@ -117,3 +117,13 @@ def test_env_model_must_be_the_pinned_file(tmp_path, monkeypatch):
     monkeypatch.setenv("SEFER_OCR_SECOND_MODEL", str(f))
     with pytest.raises(RuntimeError):
         second.ensure_model()
+
+
+def test_a_doubted_word_makes_its_line_worth_a_second_reading():
+    # round 8: the stored doubt of a word (doubt.py) is the trigger; confidence under 60 only where no doubt is stored
+    ln = {"text": "שלום ראוי", "conf": 95}
+    assert not second.doubtful({**ln, "words": [["שלום", 0, 10, 96, 1], ["ראוי", 12, 20, 91, 4]]}, LEX)
+    assert second.doubtful({**ln, "words": [["שלום", 0, 10, 96, 1], ["ראוי", 12, 20, 91, 5]]}, LEX)
+    assert not second.doubtful({**ln, "words": [["שלום", 0, 10, 55, 2], ["ראוי", 12, 20, 91, 0]]}, LEX)   # doubt speaks, not conf
+    assert second.doubtful({**ln, "words": [["שלום", 0, 10, 55], ["ראוי", 12, 20, 91]]}, LEX)              # an older layout
+    assert not second.doubtful({**ln, "words": [["שלום", 0, 10, None, None], ["ראוי", 12, 20, 91, None]]}, LEX)
