@@ -490,6 +490,12 @@ def analyse_v2(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             "extractor": 2, "gutter": gutter}
 
 
+def refresh_stamp() -> int:
+    """The stamp of refresh's "pages" step that a page read now carries."""
+    from .refresh import PAGES_STEP
+    return PAGES_STEP
+
+
 def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
                source: str = "English", target: str = "Hebrew", keep_lang: str = "heb",
                rashi_mode: str = "auto", heb_model: str = "heb") -> dict:
@@ -645,7 +651,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             "source": source, "target": target, "extractor": 3, "gutter": gutter,
             "rashi_lines": n_rashi, "marks": n_marks, "elements": lay["elements"], "schema": lay["schema"],
             # read with its image in hand: refresh's "pages" step has nothing to add (refresh.PAGES_STEP)
-            "refreshed": {"pages": 1}}
+            "refreshed": {"pages": refresh_stamp()}}
 
 
 def read_letter(arr: np.ndarray, lang: str) -> str:
