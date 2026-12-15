@@ -127,3 +127,23 @@ def test_a_doubted_word_makes_its_line_worth_a_second_reading():
     assert not second.doubtful({**ln, "words": [["שלום", 0, 10, 55, 2], ["ראוי", 12, 20, 91, 0]]}, LEX)   # doubt speaks, not conf
     assert second.doubtful({**ln, "words": [["שלום", 0, 10, 55], ["ראוי", 12, 20, 91]]}, LEX)              # an older layout
     assert not second.doubtful({**ln, "words": [["שלום", 0, 10, None, None], ["ראוי", 12, 20, 91, None]]}, LEX)
+
+
+def test_the_gate_holds_back_takes_that_drop_text_and_the_second_readers_own_slips():
+    """Round 9: second.keep_take."""
+    from sefer_ocr import second as S
+    lex = {"בהמה": 3000, "כהמה": 2, "להם": 9000, "תן": 500, "קרי": 300, "דאמר": 4000, "קרא": 5000, "הכא": 800,
+           "הבא": 900, "אבל": 9000, "אכל": 1500, "דהם": 100}
+    w = lambda *ws: [{"s": s, "p": 0.999} for s in ws]
+    # its own slip, towards a rarer word: the engine's word stays; the other way round is taken
+    assert S.merge("ואמר בהמה כאן", 50.0, w("ואמר", "כהמה", "כאן"), lex) == ("ואמר בהמה כאן", 0)
+    assert S.merge("ואמר כהמה כאן", 50.0, w("ואמר", "בהמה", "כאן"), lex) == ("ואמר בהמה כאן", 1)
+    assert S.merge("ואמר אבל כאן", 50.0, w("ואמר", "אכל", "כאן"), lex) == ("ואמר אבל כאן", 0)
+    # the engine's slip (ל for ד) towards a rarer word is still taken when the line was read badly
+    assert S.merge("ואמר להם כאן", 50.0, w("ואמר", "דהם", "כאן"), lex) == ("ואמר דהם כאן", 1)
+    # a stretch of the engine's answered by far fewer words: nothing is dropped
+    line = "ואמר להם תן קרי דאמר קרא כאן"
+    assert S.merge(line, 50.0, w("ואמר", "להם", "כאן"), lex) == (line, 0)
+    st = [x for x in S.stretches(line, 50.0, w("ואמר", "להם", "כאן"), lex) if x["rule"]]
+    assert len(st) == 1 and not S.keep_take(st[0], lex)
+    assert S.merge(line, 50.0, w("ואמר", "להם", "כאן"), lex, gate=lambda st, lex: True)[1] == 1
