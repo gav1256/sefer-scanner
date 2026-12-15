@@ -152,6 +152,64 @@ def find(ink: np.ndarray, bbox: list[int], body: float, loose: bool = False) -> 
     return out
 
 
+def find_raised(ink: np.ndarray, bbox: list[int], body: float) -> list[dict]:
+    """Raised groups of one line by where their ink stands, not by white
+    space round them: a marker set tight against its word joins the word's
+    ink (one blob), so find() never sees it. Looked at column by column, a
+    marker is a run of columns whose ink ends well above the base line
+    (letters go down to it; a yod does not, but a yod hangs from the top
+    of the letter band) and begins above the band, over more columns
+    than the neck of a lamed. Each run: {"kind":
+    "sup", "bbox", "band"}, as find() gives. For the second look only
+    (second_look), where the page's notes say which numbers to expect."""
+    if ink is None:
+        return []
+    x0, y0, x1, y1 = bbox
+    h = y1 - y0
+    pad = int(round(0.5 * h))
+    Y0, Y1 = max(0, y0 - pad), min(ink.shape[0], y1 + pad)
+    crop = ink[Y0:Y1, x0:x1] > 0
+    if crop.size == 0 or crop.shape[1] < 3 * h:
+        return []
+    b = band(crop[y0 - Y0:y1 - Y0])
+    if b is None:
+        return []
+    top, bot = b[0] + y0 - Y0, b[1] + y0 - Y0
+    bh = bot - top
+    if bh < 6:
+        return []
+    r0 = max(0, int(top - 0.6 * bh))       # (higher up are the tails of the line above)
+    part = crop[r0:bot + 1]
+    has = part.any(0)
+    first = np.where(has, part.argmax(0), 0) + r0                           # top ink row of each column
+    last = np.where(has, part.shape[0] - 1 - part[::-1].argmax(0), 0) + r0  # bottom ink row
+    floating = has & (last <= top + 0.68 * bh)
+    out = []
+    cols = np.nonzero(floating)[0]
+    if not len(cols):
+        return []
+    gap = max(1, int(round(0.12 * bh)))
+    runs = np.split(cols, np.nonzero(np.diff(cols) > gap)[0] + 1)
+    for run in runs:
+        c0, c1 = int(run[0]), int(run[-1]) + 1
+        if has[c0:c1].mean() < 0.6 or not floating[c0:c1][has[c0:c1]].all():
+            continue        # a letter stands inside the run
+        t, bt = int(first[run].min()), int(last[run].max()) + 1
+        w, hh = c1 - c0, bt - t
+        if t <= r0 or part[0, c0:c1].any():
+            continue        # cut by the top of the strip: it hangs down from the line above
+        # most of it begins above the band, and that part is wider than the neck of a lamed
+        # (a lamed and the yod after it make such a run too)
+        up = int((first[c0:c1][has[c0:c1]] <= top - 0.12 * bh).sum())
+        if up < 0.6 * int(has[c0:c1].sum()) or up < 0.27 * bh:
+            continue
+        if t > top - 0.12 * bh or hh < 0.42 * bh or hh > 1.2 * bh or w < 0.22 * bh or w > 3.5 * bh:
+            continue
+        out.append({"kind": "sup", "bbox": [int(x0 + c0), int(Y0 + t), int(x0 + c1), int(Y0 + bt)],
+                    "band": [int(Y0 + top), int(Y0 + bot)], "raised": True})
+    return out
+
+
 def _token_spans(n_tokens: int, boxes: list | None, bbox: list[int], direction: str) -> list[tuple[float, float]]:
     """x-range of each token of the line: from the OCR word boxes when they
     match the tokens, else spread over the line's width by order."""
@@ -208,7 +266,11 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
     token that holds the word and the marker (the page reader took the
     marker for a quote mark on the word, or left it out of the text but
     inside the word's box) keeps the word, and the marker goes on the side
-    of it where it stands in print. Marks the line already has stay."""
+    of it where it stands in print. Marks the line already has stay.
+    Each mark notes how to take it out again ("was": [the token it was
+    read from, where that token stands: 0 the marker's own place, -1 the
+    word before, 1 the word after], or None for a marker put in as a token
+    of its own): see unplace."""
     toks = line["text"].split()
     boxes = line.get("_wb")
     real = bool(boxes) and len(boxes) == len(toks)      # spans are the reader's own word boxes
@@ -216,7 +278,7 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
     old = [dict(m) for m in line.get("marks", [])]
     marks = []
 
-    def insert(at, txt, f):
+    def insert(at, txt, f, was=None, beside=0):
         toks.insert(at, txt)
         spans.insert(at, (f["bbox"][0], f["bbox"][2]))
         if real:
@@ -224,7 +286,10 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
         for m in marks + old:
             if m["word"] >= at:
                 m["word"] += 1
-        marks.append({"kind": f["kind"], "text": txt.rstrip(",.:;!?)]"), "bbox": f["bbox"], "word": at})
+        m = {"kind": f["kind"], "text": txt.rstrip(",.:;!?)]"), "bbox": f["bbox"], "word": at}
+        # how to take the marker out again (unplace): the token it was cut from, and where that stands
+        m["was"] = [was, beside] if was is not None else None
+        marks.append(m)
 
     for f, txt in sorted(zip(found, readings), key=lambda p: -p[0]["bbox"][0] if direction == "rtl"
                          else p[0]["bbox"][0]):
@@ -246,12 +311,13 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
                 kept = _without_marker(toks[best], after)
                 if kept:
                     word, trail = kept
+                    was = toks[best]
                     if after:
                         toks[best] = word
-                        insert(best + 1, txt + trail, f)
+                        insert(best + 1, txt + trail, f, was, -1)
                     else:
                         toks[best] = word + trail
-                        insert(best, txt, f)
+                        insert(best, txt, f, was, 1)
                     continue
             core = toks[best].strip(_PUNCT + "()[]?")
             known = _known(core)
@@ -259,8 +325,9 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
                 # the token is the marker (misread): keep its trailing
                 # punctuation, which belongs to the sentence
                 trail = re.search(r"[,.:;)\]]*$", toks[best]).group(0)
+                was = toks[best]
                 toks[best] = txt + trail
-                marks.append({"kind": f["kind"], "text": txt, "bbox": f["bbox"], "word": best})
+                marks.append({"kind": f["kind"], "text": txt, "bbox": f["bbox"], "word": best, "was": [was, 0]})
                 continue
         # read into a word or not read at all: add it after the word before
         # it (in reading order)
@@ -272,6 +339,46 @@ def place(line: dict, found: list[dict], readings: list[str | None], direction: 
     if marks:
         line["text"] = " ".join(toks)
         line["marks"] = sorted(old + marks, key=lambda m: m["word"])
+
+
+def unplace(line: dict, mark: dict) -> bool:
+    """Take a marker out of its line again (it was no marker: stray): the
+    line's text is put back as the page reader had it at that spot, the
+    mark is dropped, and the word numbers of the other marks and of the
+    quote marks put back ("quotes") follow. False when the mark does not
+    say how (a layout made before "was" was kept) or the text has changed
+    since: the line is then left alone."""
+    if "was" not in mark or mark not in line.get("marks", []):
+        return False
+    toks = (line.get("text") or "").split()
+    w = mark["word"]
+    if not 0 <= w < len(toks) or not toks[w].startswith(mark["text"]):
+        return False
+    was = mark["was"]
+    if was is not None and was[1] and not 0 <= w + was[1] < len(toks):
+        return False
+    if was is None:
+        del toks[w]
+        gone = w
+    elif was[1] == 0:
+        toks[w] = was[0]
+        gone = None
+    else:
+        toks[w + was[1]] = was[0]
+        del toks[w]
+        gone = w
+    line["marks"] = [m for m in line["marks"] if m is not mark]
+    if gone is not None:
+        for m in line["marks"]:
+            if m["word"] > gone:
+                m["word"] -= 1
+        for q in line.get("quotes", []):
+            if q[0] > gone:
+                q[0] -= 1
+    if not line["marks"]:
+        del line["marks"]
+    line["text"] = " ".join(toks)
+    return True
 
 
 def _known(word: str) -> bool:
@@ -499,12 +606,15 @@ def _label(n: int, digits: bool) -> str:
 
 
 def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[int]]], list[str]],
-                direction: str = "rtl", notes: list[dict] | None = None) -> int:
+                direction: str = "rtl", notes: list[dict] | None = None,
+                read_digits: Callable[[list[list[int]]], list[str]] | None = None) -> int:
     """Markers the first pass missed, where the page's notes say they must
     be: notes 12, 13, 14, 15 open on the page and the text has markers 12,
     13, 15, so a marker 14 stands between 13 and 15. That stretch of the
     text is searched again with the looser test (find(loose=True): a
-    marker set tight against its word) and each small raised group is read;
+    marker set tight against its word) and by where the ink stands
+    (find_raised: one that joins its word's ink), and each small raised
+    group is read (on a page numbered in digits, by read_digits);
     a group is the marker when it reads as the number expected, in order.
     (Tried and left out: one letter off, which is the next number, קיב for
     קיג; and taking the groups of a stretch that holds just as many as it
@@ -568,10 +678,20 @@ def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list
                         continue
                     f["_strict"] = any(g["bbox"] == f["bbox"] for g in strict)
                     cands.append((pos(k, x), ln, f))
-            if not cands or len(cands) > 60:
+                # ... and those set so tight that they join the word's ink (by where the ink stands)
+                for f in find_raised(ink, ln["bbox"], ln.get("body") or ln["height"]):
+                    x = (f["bbox"][0] + f["bbox"][2]) / 2
+                    if not start < pos(k, x) < end:
+                        continue
+                    if any(min(b[2], f["bbox"][2]) - max(b[0], f["bbox"][0]) > 0 for b in held):
+                        continue
+                    f["_strict"] = True
+                    cands.append((pos(k, x), ln, f))
+            if not cands or len(cands) > 90:
                 continue
             cands.sort(key=lambda c: c[0])
-            rd = [clean(t) for t in read([f["bbox"] for _, _, f in cands])]
+            raw = (read_digits if digits and read_digits else read)([f["bbox"] for _, _, f in cands])
+            rd = [clean(t) for t in raw]
             if DEBUG:
                 print("second look", run, [(r, f["_strict"], f["bbox"]) for r, (_, _, f) in zip(rd, cands)], flush=True)
             labels = [_label(v, digits) for v in run]
@@ -609,6 +729,7 @@ def second_look(ink: np.ndarray, segments: list[dict], read: Callable[[list[list
             for i, j in took.items():
                 _, ln, f = cands[i]
                 f.pop("_strict", None)
+                f.pop("raised", None)
                 by_line.setdefault(id(ln), [ln, [], []])
                 by_line[id(ln)][1].append(f)
                 by_line[id(ln)][2].append(labels[j])
@@ -638,8 +759,10 @@ def link(segments: list[dict], notes: list[dict] | None = None) -> int:
     for side in sorted({_side(x["seg"]) for x in notes}):
         mine = {x["n"]: x for x in notes if _side(x["seg"]) == side}
         digits = next(iter(mine.values()))["digits"]
+        # (a raised number that opens a note's own line is that note's number, not a call)
         ms = [m for sg in segments if _side(sg) == side for ln in sg.get("lines", []) for m in ln.get("marks", [])
-              if m["kind"] == "sup" and m["text"].isdigit() == digits and value(m["text"]) in mine]
+              if m["kind"] == "sup" and m["text"].isdigit() == digits and value(m["text"]) in mine
+              and not (m["word"] == 0 and mine[value(m["text"])]["ln"] is ln)]
         if not ms and not all(x["seg"].get("role") == "footnote" for x in mine.values()):
             continue
         for x in mine.values():
@@ -694,9 +817,138 @@ def notes_pass(ink: np.ndarray, segments: list[dict], read: Callable[[list[list[
     notes = note_numbers(segments)
     n = 0
     if notes:
-        n = second_look(ink, segments, read, direction, notes)
+        n = second_look(ink, segments, read, direction, notes, read_digits)
         link(segments, notes)
     for sg in segments:
         if any(before[id(ln)] != ln.get("text") for ln in sg.get("lines", [])):
             sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     return n
+
+
+# ------------------------------------------------------------ stray markers
+# A word or a seif letter read as a raised marker (רי after והרי, של, a 7)
+# stands alone: the page has no run of markers, no note of the page or the
+# next opens with its number, and the book's markers do not pass through
+# it. Known only once the whole book is read.
+CHAIN_PAGES = 20     # a book's lone markers run on within this many pages of each other
+CHAIN_MIN = 4        # ... and at least this many of them make a run
+
+
+def _page_marks(segments: list[dict]) -> list[tuple[dict, dict, dict]]:
+    return [(sg, ln, m) for sg in segments for ln in sg.get("lines", []) for m in ln.get("marks", [])
+            if m.get("kind") == "sup"]
+
+
+def stray(pages: list[list[dict]]) -> list[list[dict]]:
+    """Which raised markers of a book are not markers. pages: the segments
+    of each page in order. Returns, per page, the marks (the dicts of the
+    layout) to drop. A marker stays when
+    * it is joined to a note ("note"), or a note of its page or of the next
+      page opens with its number;
+    * another marker of the page is within three of it (a run);
+    * it was found by the notes ("how": "notes");
+    * it is on the last page given (its notes may be on a page not read yet);
+    * a marker of the page before or after is within four of it; or
+    * it stands in a run of lone markers through the book: at least
+      CHAIN_MIN of them, each within CHAIN_PAGES pages of the last and
+      higher by no more than the pages between allow (endnotes: one
+      marker every few pages, their notes elsewhere)."""
+    info = []       # (page, mark, value, digits, kept)
+    notes = [{(x["n"], x["digits"]) for x in note_numbers(segs)} for segs in pages]
+    for i, segs in enumerate(pages):
+        ms = [m for _, _, m in _page_marks(segs)]
+        vals = [(value(m["text"]), m["text"].isdigit()) for m in ms]
+        for j, m in enumerate(ms):
+            v, d = vals[j]
+            if v is None:
+                info.append((i, m, None, d, True))      # an asterisk, a letter: not judged here
+                continue
+            kept = bool(m.get("note")) or m.get("how") == "notes" or (v, d) in notes[i] or i == len(pages) - 1 \
+                or (i + 1 < len(pages) and (v, d) in notes[i + 1]) \
+                or any(k != j and u is not None and e == d and 1 <= abs(u - v) <= 3 for k, (u, e) in enumerate(vals))
+            info.append((i, m, v, d, kept))
+    kept_at: dict[int, list[tuple[int, bool]]] = {}
+    for i, m, v, d, kept in info:
+        if kept and v is not None:
+            kept_at.setdefault(i, []).append((v, d))
+    loose = []
+    for k, (i, m, v, d, kept) in enumerate(info):
+        if kept:
+            continue
+        if any(e == d and 1 <= abs(u - v) <= 4 for p in (i - 1, i + 1) for u, e in kept_at.get(p, [])):
+            continue
+        loose.append(k)
+    # runs of lone markers through the book (longest rising chain, page by page)
+    best = [1] * len(loose)
+    prev = [-1] * len(loose)
+    for b in range(len(loose)):
+        ib, _, vb, db, _ = info[loose[b]]
+        for a in range(b):
+            ia, _, va, da, _ = info[loose[a]]
+            gap = ib - ia
+            if da == db and 0 < gap <= CHAIN_PAGES and 1 <= vb - va <= 3 + 2 * gap and best[a] + 1 > best[b]:
+                best[b], prev[b] = best[a] + 1, a
+    in_chain: set[int] = set()
+    order = sorted(range(len(loose)), key=lambda b: -best[b])
+    for b in order:
+        if best[b] < CHAIN_MIN or b in in_chain:
+            continue
+        chain, x = [], b
+        while x >= 0:
+            chain.append(x)
+            x = prev[x]
+        if len(chain) >= CHAIN_MIN:
+            in_chain.update(chain)
+    out: list[list[dict]] = [[] for _ in pages]
+    for b, k in enumerate(loose):
+        if b not in in_chain:
+            out[info[k][0]].append(info[k][1])
+    return out
+
+
+def drop_stray(pages: list[list[dict]]) -> list[int]:
+    """Take the stray markers (stray) of a book out of its lines (unplace)
+    and put the boxes' text together again. pages: the segments of each
+    page in order, changed in place. Returns how many were dropped per page."""
+    out = []
+    for segs, ms in zip(pages, stray(pages)):
+        ids = {id(m) for m in ms}
+        n = 0
+        for sg in segs:
+            hit = False
+            if sg.get("fixed_by"):
+                continue        # a person typed this box: it stays as typed
+            for ln in sg.get("lines", []):
+                if ln.get("word_fixes"):
+                    continue
+                for m in [m for m in ln.get("marks", []) if id(m) in ids]:
+                    if unplace(ln, m):
+                        hit = True
+                        n += 1
+            if hit:
+                sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
+        out.append(n)
+    return out
+
+
+def drop_stray_layouts(layouts: list) -> int:
+    """drop_stray over the layout files of a book, in order; the files
+    whose text changed are written again. Returns the markers dropped."""
+    import json
+    from pathlib import Path
+    from . import fileio
+    lays = []
+    for lp in sorted(Path(p) for p in layouts):
+        try:
+            lay = json.loads(lp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if lay.get("extractor") == 3 and isinstance(lay.get("segments"), list):
+            lays.append((lp, lay))
+    total = 0
+    for (lp, lay), n in zip(lays, drop_stray([lay["segments"] for _, lay in lays])):
+        if n:
+            lay["marks"] = sum(len(ln.get("marks", [])) for sg in lay["segments"] for ln in sg.get("lines", []))
+            fileio.write_json(lp, lay)
+            total += n
+    return total
