@@ -38,13 +38,21 @@ One more step is not among the defaults, because it opens the page images
           the doubt step has something to score; (b) quote marks the
           reader lost are put back from their ink (quotes.apply); (c) note
           markers the page's notes call for are looked for again
-          (marks.second_look). (b) and (c) change words of the page: the
-          report lists them ("quotes", "marks" in "by_page"). The page is
-          NOT read again as a whole: boxes, order, streams and every word
-          not named above stay. Each page is written as soon as it is
-          done and stamped ("refreshed": {"pages": 1}), so the step can be
-          stopped (stop=) and picked up again. Only pages in Hebrew letters.
-          A page read by this version carries the stamp from its reading.
+          (marks.second_look); (d) the page reader's lines that hold a
+          doubted word are read once more on their own and their words
+          marked "the line reading has it otherwise / the same"
+          (reread.apply), which moves the words' doubt and so which words
+          are shown as unclear. (b) and (c) change words of the page: the
+          report lists them ("quotes", "marks" in "by_page"); (d) changes
+          no text ("reread": lines read again). The page is NOT read
+          again as a whole: boxes, order, streams and every word not
+          named above stay. Each page is written as soon as it is done
+          and stamped ("refreshed": {"pages": 2}), so the step can be
+          stopped (stop=) and picked up again. Only pages in Hebrew
+          letters. A page read by this version carries the stamp from its
+          reading. A page with the older stamp 1 (read, or gone through,
+          before the second reading existed) gets (d) alone, and its
+          image is opened only when it has a line to read.
 
 Boxes a person typed ("fixed_by") and lines with a word a person fixed
 ("word_fixes") keep their text. Every file is written whole or not at all
@@ -116,7 +124,8 @@ def _notes(lay: dict) -> tuple[int, int]:
     return joined() - had, moved
 
 
-PAGES_STEP = 1          # the stamp of the "pages" step ("refreshed": {"pages": 1})
+PAGES_STEP = 2          # the stamp of the "pages" step ("refreshed": {"pages": 2}); 1: all of it but the
+                        # second reading of doubted lines (reread.py)
 DIFFERS_CONF = 30       # the confidence kept for a word of the text that the line read anew has otherwise
                         # (worn synthetic pages: such a word is wrong about one time in two; DictaRashi
                         # and Vilna pages cannot say, their lines are a line reader's)
@@ -188,15 +197,42 @@ def _snap_words(ln: dict, ink) -> None:
         ln["words"][i][1], ln["words"][i][2] = min(a for a, _ in rs), max(b for _, b in rs)
 
 
-def _with_page(lay: dict, im, heb_model: str, tessdata, notes_step: bool) -> dict:
+def _reread(lay: dict, im, heb_model: str, tessdata, source: str | None = None) -> int:
+    """Part (d) of the "pages" step: the doubted lines of the page reader
+    read once more (reread.apply). Returns the lines read. The words must
+    have their doubt first: it says which lines are worth reading."""
+    from . import reread
+    hebrew = _hebrew(lay, source)
+    doubt.annotate(lay["segments"], hebrew)
+    return reread.apply(im, lay["segments"], heb_model, tessdata, hebrew)
+
+
+def _wants_reread(lay: dict, source: str | None = None) -> bool:
+    """Has the page a line for part (d)? Asked of a page that had the rest
+    of the step, before its image is opened."""
+    from . import reread
+    if not reread.ON:
+        return False
+    probe = copy.deepcopy(lay["segments"])
+    doubt.annotate(probe, _hebrew(lay, source))
+    return bool(reread.lines_to_read(probe))
+
+
+def _with_page(lay: dict, im, heb_model: str, tessdata, notes_step: bool, source: str | None = None,
+               reread_only: bool = False) -> dict:
     """The "pages" step for one page (module text): {"words": lines given
-    their words, "quotes": words mended from ink, "marks": markers found}."""
+    their words, "quotes": words mended from ink, "marks": markers found,
+    "reread": lines read a second time}. REREAD_ONLY: part (d) alone, for
+    a page that had the others."""
     import numpy as np
     from . import extract as X
     from . import layout as L
     from . import rashi
-    out = {"words": 0, "quotes": 0, "marks": 0}
+    out = {"words": 0, "quotes": 0, "marks": 0, "reread": 0}
     segs = lay["segments"]
+    if reread_only:
+        out["reread"] = _reread(lay, im, heb_model, tessdata, source)
+        return out
     direction = lay.get("direction") or "rtl"
     # what a person typed or fixed stays to the letter
     held = [(ln, copy.deepcopy(ln)) for sg in segs for ln in sg.get("lines", [])
@@ -253,6 +289,8 @@ def _with_page(lay: dict, im, heb_model: str, tessdata, notes_step: bool) -> dic
         if any(ln.get("word_fixes") for ln in sg.get("lines", [])):
             sg["text"] = L.join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
     lay["marks"] = sum(len(ln.get("marks", [])) for sg in segs for ln in sg.get("lines", []))
+    # last, on the words as they stand now (a person's fixes are not read again: reread.lines_to_read)
+    out["reread"] = _reread(lay, im, heb_model, tessdata, source)
     return out
 
 
@@ -265,7 +303,13 @@ def _pages_step(work: Path, lays: list, rep: dict, note, write: bool, source: st
     st = rep["pages_step"] = {"todo": 0, "done": 0, "no_image": 0, "failed": [], "stopped": False}
     todo = []
     for lp, lay, _ in lays:
-        if (lay.get("refreshed") or {}).get("pages") == PAGES_STEP or not _hebrew(lay, source):
+        stamp = (lay.get("refreshed") or {}).get("pages")
+        if stamp == PAGES_STEP or not _hebrew(lay, source):
+            continue
+        if stamp == 1 and not _wants_reread(lay, source):
+            # all but the second reading done, and no line to read a second time: nothing to open
+            if write:
+                lay["refreshed"]["pages"] = PAGES_STEP
             continue
         img = work / "pages" / str(lay.get("image") or "")
         if not lay.get("image") or not img.is_file():
@@ -287,13 +331,14 @@ def _pages_step(work: Path, lays: list, rep: dict, note, write: bool, source: st
                 im = f.convert("RGB")
             if lay.get("size") and list(im.size) != list(lay["size"]):
                 raise ValueError("the page image is not the one the layout was made from")
-            got = _with_page(lay, im, heb, td, notes_step)
+            got = _with_page(lay, im, heb, td, notes_step, source,
+                             reread_only=(lay.get("refreshed") or {}).get("pages") == 1)
         except Exception as e:      # a damaged image, tesseract or its model missing: the page stays as it is
             st["failed"].append(lp.stem)
             print(f"note: {lp.stem} left as it is ({type(e).__name__}: {e})", flush=True)
             continue
         lay.setdefault("refreshed", {})["pages"] = PAGES_STEP
-        for what in ("words", "quotes", "marks"):
+        for what in ("words", "quotes", "marks", "reread"):
             note(lp, what, got[what])
         fileio.write_json(lp, lay)      # at once: a stop or a crash loses no finished page
         on_disk[lp] = _dump(lay)
@@ -331,7 +376,8 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
      "skipped": [page keys that could not be read or are not extractor 3]}
 
     With "pages" among the steps (module text): "words": lines given
-    their words, "marks": note markers found, "pages_step": {"todo",
+    their words, "marks": note markers found, "reread": lines read a
+    second time for their words' doubt, "pages_step": {"todo",
     "done", "no_image", "failed", "stopped"}; progress(done, todo, page
     key) is called after each page; stop: a function or an Event, asked
     before each page (the pages done stay done, the other steps still
@@ -345,7 +391,7 @@ def refresh(work: Path, steps: tuple = STEPS, write: bool = True, source: str | 
         raise ValueError(f"unknown steps: {sorted(unknown)}")
     rep = {"pages": 0, "changed": [], "doubt": 0, "joined": 0, "moved": 0, "stray": 0, "unmarked": 0,
            "leftover": 0, "quotes": 0, "language": 0, "links": None, "links_added": [], "links_removed": [], "files": 0,
-           "by_page": {}, "skipped": [], "words": 0, "marks": 0, "pages_step": None}
+           "by_page": {}, "skipped": [], "words": 0, "marks": 0, "reread": 0, "pages_step": None}
     lays: list[tuple[Path, dict, str]] = []     # (file, layout, as it was on disk)
     for lp in sorted((work / "layout").glob("*.json")):
         lay = _read(lp)
@@ -436,7 +482,8 @@ def summary(rep: dict) -> str:
                       ("quotes", "words whose quote marks were put right (a maqaf for gershayim or beside them; with the page images, marks lost)"),
                       ("language", "pages with new language tags"),
                       ("words", "lines given their words and confidences from the page image"),
-                      ("marks", "note markers found on the page image")):
+                      ("marks", "note markers found on the page image"),
+                      ("reread", "lines with a doubted word read a second time (their words' doubt moved; no text changed)")):
         if rep[key] and (key != "leftover" or any("leftover" in v for v in rep["by_page"].values())):
             out.append(f"{rep[key]} {text}" + (f" ({rep['unmarked']} only unmarked, text kept)"
                                                 if key == "stray" and rep["unmarked"] else ""))

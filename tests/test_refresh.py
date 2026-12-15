@@ -235,7 +235,17 @@ def _pages_work(tmp_path, monkeypatch, n=3):
             words_out.append(ws)
         return [(ln["text"], 90.0) for ln in lines]
     monkeypatch.setattr(rashi, "read_lines", read_lines)
+
+    # the second reading of doubted lines (round 11, part (d)): every word as the text has it
+    def read_raw(im, lines, tessdata, workers=None, model=None):
+        REREAD.append([ln["text"] for ln in lines])
+        return [[(90.0, [(c, []) for c in t]) for t in ln["text"].split()] for ln in lines]
+    del REREAD[:]
+    monkeypatch.setattr(rashi, "_read_raw", read_raw)
     return tmp_path, calls
+
+
+REREAD: list = []       # the lines _pages_work's second reading was asked for
 
 
 def test_pages_step_gives_words_and_is_stamped_once(tmp_path, monkeypatch):
@@ -254,7 +264,7 @@ def test_pages_step_gives_words_and_is_stamped_once(tmp_path, monkeypatch):
     assert "2 of 2 pages gone through, 1 have no image left" in R.summary(rep)
     a = json.loads((work / "layout" / "p001.json").read_text(encoding="utf-8"))
     l0, l1 = a["segments"][0]["lines"]
-    assert a["refreshed"] == {"pages": 1} and l0["text"] == "והנה הוא אמר כן" and l0["words_by"] == "refresh"
+    assert a["refreshed"] == {"pages": R.PAGES_STEP} and l0["text"] == "והנה הוא אמר כן" and l0["words_by"] == "refresh"
     # the word read otherwise this time is kept as the text has it, to be doubted; the others as read
     assert [(w[0], w[3]) for w in l0["words"]] == [("והנה", 90), ("הוא", 90), ("אמר", 30), ("כן", 90)]
     assert all(w[1] < w[2] for w in l0["words"]) and l0["words"][0][1] == l0["bbox"][0] - 2
@@ -312,15 +322,86 @@ def test_keep_words_drops_a_line_that_reads_as_another():
 
 
 def test_a_page_read_now_is_not_gone_through_again(tmp_path, monkeypatch):
-    """A layout that carries the stamp of its reading ("refreshed": {"pages": 1},
+    """A layout that carries the stamp of its reading ("refreshed": {"pages": 2},
     which extract.analyse_v3 sets) is not opened by the "pages" step."""
     import inspect
     from sefer_ocr import extract
-    assert '"refreshed": {"pages": 1}' in inspect.getsource(extract.analyse_v3) and R.PAGES_STEP == 1
+    assert '"refreshed": {"pages": refresh_stamp()}' in inspect.getsource(extract.analyse_v3)
+    assert extract.refresh_stamp() == R.PAGES_STEP == 2
     work, calls = _pages_work(tmp_path, monkeypatch, n=1)
     lp = work / "layout" / "p001.json"
     lay = json.loads(lp.read_text(encoding="utf-8"))
-    lay["refreshed"] = {"pages": 1}
+    lay["refreshed"] = {"pages": R.PAGES_STEP}
     lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
     rep = R.refresh(work, steps=("pages",))
-    assert rep["pages_step"]["todo"] == 0 and calls == [] and rep["changed"] == []
+    assert rep["pages_step"]["todo"] == 0 and calls == [] and REREAD == [] and rep["changed"] == []
+
+
+# ---- round 11: the "pages" step gives old pages the second reading of doubted lines (reread.py)
+def _trained() -> bool:
+    from sefer_ocr import doubt, lexicon
+    return doubt.trained(True, lexicon.load())
+
+
+def test_pages_step_reads_doubted_lines_a_second_time(tmp_path, monkeypatch):
+    from sefer_ocr import quotes as Q
+    if not _trained():
+        return
+    work, calls = _pages_work(tmp_path, monkeypatch, n=1)
+    monkeypatch.setattr(Q, "apply", lambda ink, segs: 0)
+    rep = R.refresh(work, steps=R.STEPS + ("pages",))
+    # the line whose word came out otherwise (kept at a low confidence) is the doubted one: read once more
+    assert REREAD == [["והנה הוא אמר כן"]] and rep["reread"] == 1 and rep["by_page"]["p001"]["reread"] == 1
+    assert "1 lines with a doubted word read a second time" in R.summary(rep)
+    a = json.loads((work / "layout" / "p001.json").read_text(encoding="utf-8"))
+    l0, l1 = a["segments"][0]["lines"]
+    assert l0["text"] == "והנה הוא אמר כן" and [w[0] for w in l0["words"]] == ["והנה", "הוא", "אמר", "כן"]
+    assert [w[5] for w in l0["words"]] == [0, 0, 0, 0]          # the second reading has every word the same
+    assert all(len(w) == 5 for w in l1["words"])                # a line with a word a person fixed is not read again
+    assert a["refreshed"] == {"pages": 2}
+    again = R.refresh(work, steps=R.STEPS + ("pages",))
+    assert again["changed"] == [] and again["files"] == 0 and len(REREAD) == 1
+
+
+def test_a_page_with_the_older_stamp_gets_the_second_reading_alone(tmp_path, monkeypatch):
+    """Stamp 1: read, or gone through, before the second reading existed. Its words are not
+    read again and no quote or marker pass runs: only the doubted lines are read once more."""
+    from sefer_ocr import quotes as Q
+    if not _trained():
+        return
+    work, calls = _pages_work(tmp_path, monkeypatch, n=2)       # (page 2 has no image)
+    monkeypatch.setattr(Q, "apply", lambda ink, segs: 1 / 0)    # must not be called
+    for k in (1, 2):
+        lp = work / "layout" / f"p{k:03d}.json"
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        ln = lay["segments"][0]["lines"][0]
+        ln["words"] = [[t, 100 + 40 * i, 130 + 40 * i, 95 if t != "אמר" else 30] for i, t in enumerate(ln["text"].split())]
+        lay["refreshed"] = {"pages": 1}
+        lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    dry = R.refresh(work, steps=("pages",), write=False)
+    assert dry["pages_step"]["todo"] == 1 and dry["pages_step"]["no_image"] == 1 and REREAD == []
+    rep = R.refresh(work, steps=("pages", "doubt"))
+    assert calls == [] and REREAD == [["והנה הוא אמר כן"]] and rep["reread"] == 1 and rep["words"] == 0
+    a = json.loads((work / "layout" / "p001.json").read_text(encoding="utf-8"))
+    assert a["refreshed"] == {"pages": 2} and [w[5] for w in a["segments"][0]["lines"][0]["words"]] == [0, 0, 0, 0]
+    # the page without its image keeps the older stamp: it is asked for again when the image is back
+    assert json.loads((work / "layout" / "p002.json").read_text(encoding="utf-8"))["refreshed"] == {"pages": 1}
+    again = R.refresh(work, steps=("pages", "doubt"))
+    assert again["pages_step"]["todo"] == 0 and again["pages_step"]["no_image"] == 1 and len(REREAD) == 1
+
+
+def test_an_older_stamp_with_no_doubted_line_opens_no_image(tmp_path, monkeypatch):
+    if not _trained():
+        return
+    work, calls = _pages_work(tmp_path, monkeypatch, n=1)
+    lp = work / "layout" / "p001.json"
+    lay = json.loads(lp.read_text(encoding="utf-8"))
+    for sg in lay["segments"]:
+        for ln in sg["lines"]:
+            ln["words"] = [[t, 100 + 40 * i, 130 + 40 * i, 96] for i, t in enumerate(ln["text"].split())]
+    lay["refreshed"] = {"pages": 1}
+    lp.write_text(json.dumps(lay, ensure_ascii=False), encoding="utf-8")
+    (work / "pages" / "p001.png").unlink()                      # not even needed
+    rep = R.refresh(work, steps=("pages", "doubt"))
+    assert rep["pages_step"]["todo"] == 0 and rep["pages_step"]["no_image"] == 0 and REREAD == [] and calls == []
+    assert json.loads(lp.read_text(encoding="utf-8"))["refreshed"] == {"pages": 2}
