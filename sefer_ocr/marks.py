@@ -906,10 +906,27 @@ def stray(pages: list[list[dict]]) -> list[list[dict]]:
     return out
 
 
-def drop_stray(pages: list[list[dict]]) -> list[int]:
+def unmark(line: dict, mark: dict) -> bool:
+    """A stray marker of a layout made before "was" was kept: how the page
+    reader had the line is not known, so the text stays as it is and the
+    token is only no longer a marker (the mark is dropped and noted in
+    the line's "unmarked": [[word index, text]]). False for a mark that
+    says how to undo it (unplace is for those)."""
+    if "was" in mark or mark not in line.get("marks", []):
+        return False
+    line["marks"] = [m for m in line["marks"] if m is not mark]
+    if not line["marks"]:
+        del line["marks"]
+    line.setdefault("unmarked", []).append([mark.get("word"), mark.get("text")])
+    return True
+
+
+def drop_stray(pages: list[list[dict]], old: bool = False) -> list[int]:
     """Take the stray markers (stray) of a book out of its lines (unplace)
     and put the boxes' text together again. pages: the segments of each
-    page in order, changed in place. Returns how many were dropped per page."""
+    page in order, changed in place. old: markers of layouts made before
+    "was" was kept are unmarked (unmark: the text is not touched); without
+    it they are left alone. Returns how many were dropped per page."""
     out = []
     for segs, ms in zip(pages, stray(pages)):
         ids = {id(m) for m in ms}
@@ -924,6 +941,8 @@ def drop_stray(pages: list[list[dict]]) -> list[int]:
                 for m in [m for m in ln.get("marks", []) if id(m) in ids]:
                     if unplace(ln, m):
                         hit = True
+                        n += 1
+                    elif old and unmark(ln, m):
                         n += 1
             if hit:
                 sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])

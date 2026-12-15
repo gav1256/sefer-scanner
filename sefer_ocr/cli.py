@@ -1,5 +1,6 @@
 """Command line:  sefer-ocr extract book.pdf -o work/   (or python -m sefer_ocr)
-                 sefer-ocr rescan work/              (which photos to take again)"""
+                 sefer-ocr rescan work/              (which photos to take again)
+                 sefer-ocr refresh work/             (an older work folder brought up to date, no page read again)"""
 from __future__ import annotations
 
 import argparse
@@ -66,7 +67,19 @@ def main(argv=None):
     r = sub.add_parser("rescan", help="list the photos to take again (missing pages by the printed page "
                                       "numbers, blurred, glare, cut off, read badly): WORK/rescan.json")
     r.add_argument("work", type=Path)
+    f = sub.add_parser("refresh", help="bring a work folder read by an older version up to date from its stored "
+                                       "layouts (no page is read again): word doubt, markers and notes, "
+                                       "stray markers, language, WORK/flow.json")
+    f.add_argument("work", type=Path)
+    f.add_argument("--dry-run", action="store_true", help="say what would change and write nothing")
+    f.add_argument("--only", default=None, help="comma-separated steps: doubt,notes,stray,language,links")
+    f.add_argument("--source", default=None, help="language of the book (default: found from its pages)")
     a = ap.parse_args(argv)
+    if a.cmd == "refresh":
+        from . import refresh as _refresh
+        steps = tuple(x for x in a.only.split(",") if x) if a.only else _refresh.STEPS
+        print(_refresh.summary(_refresh.refresh(a.work, steps=steps, write=not a.dry_run, source=a.source)))
+        return
     if a.cmd == "rescan":
         from . import rescan
         print(rescan.summary(rescan.check(a.work)))
