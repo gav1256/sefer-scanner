@@ -22,7 +22,9 @@ import argparse
 import json
 from pathlib import Path
 
-CUT = {"initial": 0.9, "picture": 0.5, "frame": 0.5}
+# frame 0.35 for detector_v4 (set on non-test Pninei pages: a real shaded box at 0.375,
+# a tinted heading band at 0.31); v3 was set at 0.5.
+CUT = {"initial": 0.9, "picture": 0.5, "frame": 0.35}
 DEFAULT_CUT = 0.4
 
 
@@ -42,10 +44,19 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
     for b in bs:
         if b["category"] == "heading" and b["bbox"][1] < 0.05 * H:
             b["score"] += 1.0
+    for b in bs:
+        if b["category"] == "footnote" and b["bbox"][1] > 0.7 * H:
+            b["score"] += 0.3      # notes sit at the foot; body labels there are the usual mistake
     bs.sort(key=lambda b: -b["score"])
     keep: list[dict] = []
     for b in bs:
-        if any(k["category"] != b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.7 for k in keep):
+        # a frame shares its box with what it frames, so it is never dropped for it
+        if b["category"] not in ("frame",) and any(
+                k["category"] != b["category"] and k["category"] != "frame"
+                and _iou(k["bbox"], b["bbox"]) >= 0.7 for k in keep):
+            continue
+        # the same thing found twice (thin bands come out as a stack of boxes)
+        if any(k["category"] == b["category"] and _iou(k["bbox"], b["bbox"]) >= 0.5 for k in keep):
             continue
         keep.append(b)
     cats = {b["category"] for b in keep}
@@ -64,6 +75,7 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
                and b["bbox"][3] <= 0.035 * H and b["bbox"][2] < 0.65 * W]
     for t in top:
         t["category"], t["rule"] = "running_head", "top heading"
+    retitle(keep, W, H)
     if "page_number" not in cats:
         small = [b for b in keep if b["category"] in ("heading", "text", "initial")
                  and b["bbox"][2] <= 0.12 * W and b["bbox"][3] <= 0.05 * H
@@ -85,6 +97,42 @@ def apply(boxes: list[dict], size, image=None) -> list[dict]:
     return keep
 
 
+TITLES = ("heading", "running_head", "column_title")
+
+
+def retitle(keep, W, H):
+    """Title lines are found well but often given the wrong title class, so
+    the class comes from the place on the page (Fable review, round 3):
+    above every body block at the top -> running head; sitting right above a
+    narrow body column and no wider than it -> column title; else heading."""
+    body = [b for b in keep if b["category"] in ("text", "commentary", "footnote")]
+    if not body:
+        return
+    top_body = min(b["bbox"][1] for b in body)
+    for t in keep:
+        if t["category"] not in TITLES or t.get("rule") == "top heading":
+            continue
+        if t["category"] == "column_title" and t.get("score", 0) >= 0.5:   # the model is sure
+            continue
+        x, y, w, h = t["bbox"]
+        cx = x + w / 2
+        if y + h <= top_body + 0.3 * h and y < 0.1 * H and h <= 0.04 * H:
+            new = "running_head"
+        else:
+            below = [b for b in body if b["bbox"][0] - 0.02 * W <= cx <= b["bbox"][0] + b["bbox"][2] + 0.02 * W
+                     and -0.5 * h <= b["bbox"][1] - (y + h) <= 2.5 * h]
+            col = [b for b in below if b["bbox"][2] < 0.6 * W and w <= b["bbox"][2] * 1.05]
+            # column titles are set small; a bold heading over a column stays a heading
+            if col and w < 0.6 * col[0]["bbox"][2] and (h <= 0.0185 * H or t["category"] == "column_title"):
+                new = "column_title"
+            elif below:
+                new = "heading"
+            else:
+                new = t["category"] if t["category"] != "running_head" else "heading"
+        if new != t["category"]:
+            t["category"], t["rule"] = new, "title by position"
+
+
 def _ocr_digits(crop):
     """tesseract sparse-text digits on a crop: (text, conf, [x, y, w, h])."""
     import re
@@ -93,9 +141,12 @@ def _ocr_digits(crop):
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "c.png"
         crop.save(f)
-        out = subprocess.run(["tesseract", str(f), "-", "--psm", "11", "-c",
-                              "tessedit_char_whitelist=0123456789", "tsv"],
-                             capture_output=True, text=True, timeout=60).stdout
+        try:
+            out = subprocess.run(["tesseract", str(f), "-", "--psm", "11", "-c",
+                                  "tessedit_char_whitelist=0123456789", "tsv"],
+                                 capture_output=True, text=True, timeout=120).stdout
+        except subprocess.TimeoutExpired:
+            return
     for line in out.splitlines()[1:]:
         f = line.split("\t")
         if len(f) >= 12 and re.fullmatch(r"\d{1,4}", f[11].strip()):

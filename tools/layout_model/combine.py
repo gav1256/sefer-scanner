@@ -87,9 +87,12 @@ def _read_crop(image, box, grow):
         f = Path(d) / "c.png"
         out.save(f)
         for psm in ("8", "7"):
-            tsv = subprocess.run(["tesseract", str(f), "-", "--psm", psm, "-c",
-                                  "tessedit_char_whitelist=0123456789", "tsv"],
-                                 capture_output=True, text=True, timeout=60).stdout
+            try:
+                tsv = subprocess.run(["tesseract", str(f), "-", "--psm", psm, "-c",
+                                      "tessedit_char_whitelist=0123456789", "tsv"],
+                                     capture_output=True, text=True, timeout=120).stdout
+            except subprocess.TimeoutExpired:
+                continue
             for line in tsv.splitlines()[1:]:
                 c = line.split("\t")
                 if len(c) >= 12 and re.fullmatch(r"\d{1,4}", c[11].strip()) and float(c[10]) > best[1]:
@@ -306,13 +309,38 @@ def combine_page(lay, raw, image):
     post = postrules.apply(raw, (W, H), None)
     out = [dict(b, source="model") for b in post
            if b["category"] not in ("running_head", "page_number", "initial")]
-    heads = running_heads(lay, raw, W, H)
+    # the detector's own heads (after post-rules) when it found any; the
+    # rules engine's heads only fill pages where it found none
+    mheads = [dict(b, source="model") for b in post if b["category"] == "running_head"]
+    heads = mheads or running_heads(lay, raw, W, H)
     # boxes now taken as heads are not ornaments or headings
     out = [b for b in out if not any(_inside(h["bbox"], b["bbox"]) or postrules._iou(h["bbox"], b["bbox"]) > 0.5
                                      for h in heads if h["source"] == "model")]
     out += heads
+    postrules.retitle(out, W, H)
     out += [dict(b, source="model") for b in drop_caps(raw, W, H)]
     return out, page_number(lay, post, image)
+
+
+def rules_titles(lay, boxes, W, H):
+    """Short title lines the rules engine set apart (column titles, small
+    headings) where the detector drew nothing: the detector misses most
+    small column titles, the rules engine has many of them."""
+    out = []
+    for sg in lay.get("segments", []):
+        role = sg.get("role") or ""
+        level = str(sg.get("stream", "")).split(":")[-1]
+        if role not in ("coltitle", "heading", "title") and level != "t":
+            continue
+        x0, y0, x1, y1 = sg["bbox"]
+        b = [x0, y0, x1 - x0, y1 - y0]
+        if b[3] > 0.025 * H or b[2] > 0.15 * W or b[3] < 0.006 * H:
+            continue
+        if any(postrules._iou(b, k["bbox"]) > 0.05 or _inside(k["bbox"], b) for k in boxes + out):
+            continue
+        out.append({"category": "column_title" if role == "coltitle" or level == "t" else "heading",
+                    "bbox": b, "source": "rules", "score": 0.5})
+    return out
 
 
 def _scale(boxes, s):
