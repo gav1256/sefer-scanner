@@ -1,3 +1,4 @@
+import pytest
 """tools/regress.py: the comparison with the stored baseline."""
 import importlib.util
 import json
@@ -49,7 +50,12 @@ def test_run_exits_nonzero_on_a_regression_and_skips_absent_sets(tmp_path, monke
     assert regress.main(args) == 0
     out = capsys.readouterr().out
     assert "formats:\n  skipped" in out                           # no page images here
-    assert "vilna:\n  skipped: 30 of the scans are not in the cache" in out     # ... and nothing is downloaded unasked
+    assert "vilna:\n  skipped: " in out                            # ... and nothing is downloaded unasked
+    try:
+        import rapidfuzz  # noqa: F401  (without it the Talmud eval cannot load at all)
+        assert "vilna:\n  skipped: 30 of the scans are not in the cache" in out
+    except ImportError:
+        pass
     result["metrics"]["ALL/lines found"] = 96.0
     assert regress.main(args) == 1
     result["config"]["pages"] = 3                                  # other pages: not comparable
@@ -106,6 +112,7 @@ def test_a_talmud_page_no_longer_found_is_a_regression_though_no_error_rate_move
 
 
 def test_the_talmud_set_scores_a_folder_already_read_and_is_skipped_without_its_scans(tmp_path, monkeypatch):
+    pytest.importorskip("rapidfuzz")
     monkeypatch.setenv("SEFER_OCR_CACHE", str(tmp_path / "cache" / "sefer-ocr"))
     assert "not in the cache" in regress.run_talmud("vilna", tmp_path, None, False, False)
     assert "--edition bomberg" in regress.run_talmud("bomberg", tmp_path, None, False, False)
