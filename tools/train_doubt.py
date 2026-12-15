@@ -142,7 +142,7 @@ def main(argv: list[str]) -> None:
     rows: list[dict] = []
     write = "--write" in argv
     l2 = float(argv[argv.index("--l2") + 1]) if "--l2" in argv else 1.0
-    limits = {"line": 20.0, "page": 30.0}
+    limits = {"line": 20.0, "page": 40.0}
     if "--limit" in argv:
         a, b = argv[argv.index("--limit") + 1].split(",")
         limits = {"line": float(a), "page": float(b)}
