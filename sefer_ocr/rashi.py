@@ -52,6 +52,7 @@ MODES = ("auto", "all", "off")
 MAIN_MARGIN = -5     # a main-text line votes Rashi when DictaRashi scores this much better
 _POINTS = re.compile(r"[\u05b0-\u05bc\u05c1\u05c2\u05c7]")
 MAIN_SHARE = 0.6    # share of a main stream's lines that must vote Rashi
+MIXED_SHARE = 0.4   # ... and the share from which a long main stream may be a Talmud page filed as one stream
 SQUARE_MIN_LINES = 40   # long lines a page needs before _square_share() judges it
 SQUARE_SHARE = 0.06
 TALMUD_MIN_LINES = 20   # commentary lines a page needs to count as a Talmud page
@@ -359,6 +360,25 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     square_main = any(n >= 3 and st not in rashi_main for st, (k, n) in votes.items()) or _square_share(lines, got)
     if mode == "auto" and square and square_main and _talmud_page(lines, got, side):
         return _apply_talmud(im, todo, lines, got, dwords, square, tessdata)
+    # A Talmud page whose streams were not found is one main stream of both
+    # types, and its vote falls near MAIN_SHARE by chance (Berakhot 40a of
+    # the Vilna set: 60.6% of its lines, 58% once its margin references are
+    # lines of their own): then nothing was read as Rashi script. A long
+    # main stream of which MIXED_SHARE votes Rashi goes the Talmud page's
+    # way as well, line by line with both models, when its lines pass the
+    # same test. Only on a page read in full (no sample: the square reading
+    # has too many unknown words to be square type throughout).
+    if mode == "auto" and square and sample is None:
+        mixed = {st for st, (k, n) in votes.items() if st not in rashi_main and n >= SQUARE_MIN_LINES
+                 and k >= MIXED_SHARE * n}
+        if mixed:
+            both = dict(side)
+            for sg in todo:
+                if level.get(sg.get("stream"), 0) < 1 and sg.get("stream") in mixed:
+                    for ln in sg["lines"]:
+                        both[id(ln)] = True
+            if _talmud_page(lines, got, both):
+                return _apply_talmud(im, todo, lines, got, dwords, square, tessdata)
     forced = _lexicon_vote(todo, level, rashi_main, reading, side) if mode == "auto" else set()
     changed = 0
     dwords += [None] * (len(lines) - len(dwords))

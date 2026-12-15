@@ -35,6 +35,7 @@ paragraphs in reading order (see translate.py).
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -811,6 +812,151 @@ def cut_at_column_edges(boxes: list[list[int]], ink: np.ndarray, pitch: float, x
     return out
 
 
+SIZE_CUT = os.environ.get("SEFER_OCR_SIZE_CUT", "1") != "0"   # 0: cut_at_size_change() cuts nothing
+SIZE_STEP = 1.3      # type sizes this far apart on the two sides of a column's edge are two kinds of text
+SIZE_MIN_SMALL = 3.0  # ink of the smaller type, in letter heights of the page, at least
+SIZE_MIN_LARGE = 5.0  # ... and of the larger
+SIZE_BEYOND = 2      # lines wholly beyond the edge that must stand near the piece cut off
+
+
+def _word_runs(cols: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """Runs of inked columns no further apart than GAP: words, more or less."""
+    runs, x, n = [], 0, len(cols)
+    while x < n:
+        if not cols[x]:
+            x += 1
+            continue
+        a = x
+        while x < n and (cols[x] or cols[x:x + gap].any()):
+            x += 1
+        runs.append((a, x))
+    return runs
+
+
+def piece_size(sub: np.ndarray, xh: float) -> list[int]:
+    """Type size of a piece of a line (ink as booleans), a word at a time:
+    for each of its words the height of the band that holds the middle 80%
+    of the word's ink. Their median is the piece's size. A word at a time,
+    so that a descender of the line above or a large first word that the
+    box took in moves one word's measure and not the piece's."""
+    hs = []
+    for a, b in _word_runs(sub.any(0), max(2, int(0.25 * xh))):
+        if b - a < 0.5 * xh:
+            continue
+        prof = sub[:, a:b].sum(1)
+        c = np.cumsum(prof) / max(1, prof.sum())
+        hs.append(int(np.searchsorted(c, 0.9)) - int(np.searchsorted(c, 0.1)))
+    return hs
+
+
+def _two_sizes(small: list[int], large: list[int]) -> bool:
+    """Do the words of two pieces (piece_size; SMALL the one of the lower
+    median) show two sizes of type? The medians stand SIZE_STEP apart, and
+    four in five words of the smaller piece are smaller than the larger
+    piece's usual word."""
+    ms, ml = float(np.median(small)), float(np.median(large))
+    return ml >= SIZE_STEP * max(1.0, ms) and sum(h < ml for h in small) >= 0.8 * len(small)
+
+
+def _size_cut(p: list[int], boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> tuple[int, int] | None:
+    """Where cut_at_size_change() would cut the line P: (a, b), the white
+    columns of the page between its two pieces; None for no cut."""
+    x0, y0, x1, y1 = p
+    if x1 - x0 < 5 * xh:
+        return None
+    cy = (y0 + y1) / 2
+    near = [o for o in boxes if o is not p and 0.5 * pitch < abs((o[1] + o[3]) / 2 - cy) < 6 * pitch
+            and min(o[2], x1) - max(o[0], x0) > 0]
+    if len(near) < 3:
+        return None
+    sub = ink[y0:y1, x0:x1] > 0
+    cols = sub.any(0)
+    n = len(cols)
+    for left in (True, False):          # the neighbours' left edges, then their right edges
+        es = sorted(e for e in (o[0] if left else o[2] for o in near) if x0 + 1.5 * xh < e < x1 - 1.5 * xh)
+        seen: list[float] = []
+        for e in es:
+            at = [e2 for e2 in es if abs(e2 - e) <= 0.5 * xh]
+            if len(at) < 3 or any(abs(e - s) <= xh for s in seen):
+                continue
+            edge = float(np.median(at))
+            seen.append(edge)
+            # the line's own white at that edge: the widest gap whose side
+            # towards the column stands where the column's lines begin
+            k = int(round(edge)) - x0
+            best = None
+            x, hi = max(1, int(k - xh)), min(n - 1, int(k + xh))
+            while x < hi:
+                if cols[x]:
+                    x += 1
+                    continue
+                a = x
+                while x < n and not cols[x]:
+                    x += 1
+                if x < n and x - a >= max(2, 0.2 * xh) and abs((x if left else a) - k) <= 0.7 * xh \
+                        and (best is None or x - a > best[1] - best[0]):
+                    best = (a, x)
+            if best is None:
+                continue
+            a, b = best
+            inner, outer = (sub[:, b:], sub[:, :a]) if left else (sub[:, :a], sub[:, b:])
+            # text of its own stands beyond the edge near by as well (a
+            # column of notes, the next column): two lines or more that lie
+            # wholly on that side, where the piece to be cut off lies
+            o0, o1 = (x0, x0 + a) if left else (x0 + b, x1)
+            beyond = [o for o in near if (o[2] <= edge + 0.5 * xh if left else o[0] >= edge - 0.5 * xh)
+                      and o[2] - o[0] >= 2 * xh and min(o[2], o1) - max(o[0], o0) > 0]
+            if len(beyond) < SIZE_BEYOND:
+                continue
+            pieces = [(piece_size(q, xh), int(q.any(0).sum())) for q in (inner, outer)]
+            if not pieces[0][0] or not pieces[1][0]:
+                continue
+            (small, w_small), (large, w_large) = sorted(pieces, key=lambda q: float(np.median(q[0])))
+            # The smaller type must be a few words wide (a verse number set
+            # beside its line, a note's letter, stay with the line) and the
+            # larger a few words more (one large or bold word that opens a
+            # paragraph is no change of type).
+            if w_small < SIZE_MIN_SMALL * xh or w_large < SIZE_MIN_LARGE * xh:
+                continue
+            if _two_sizes(small, large):
+                return x0 + a, x0 + b
+    return None
+
+
+def cut_at_size_change(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: float) -> list[list[int]]:
+    """Cut a line where the lines above and below it end (three or more of
+    them start or end at one x) and where, at that very place, the line has
+    white and its type changes size: text of another kind was read on with
+    it. On a Talmud page these are the small references of the margin (Ein
+    Mishpat, Mesoret haShas, Torah Or) glued to a line of Tosafot or of the
+    Gemara, and a Gemara line run on into the commentary beside it. The
+    line readers scale a line by its type size and read the smaller part
+    as junk; cut, each part is read at its own size and filed with its own
+    kind. The size test is made only at a column's edge: over a whole line
+    the measure is too easily moved (by a neighbour's descenders, a large
+    first word) to say where a line should be cut."""
+    if not SIZE_CUT:
+        return boxes
+    out = []
+    todo = list(boxes)
+    for _ in range(2):          # a line can have a margin at both ends
+        nxt = []
+        for p in todo:
+            cut = _size_cut(p, boxes, ink, pitch, xh)
+            if cut is None:
+                out.append(p)
+                continue
+            x0, y0, x1, y1 = p
+            for q0, q1 in ((x0, cut[0]), (cut[1], x1)):
+                sub = ink[y0:y1, q0:q1]
+                c = np.nonzero(sub.any(0))[0]
+                rws = np.nonzero(sub.any(1))[0]
+                if len(c):
+                    nxt.append([q0 + int(c[0]), y0 + int(rws[0]), q0 + int(c[-1]) + 1, y0 + int(rws[-1]) + 1])
+        todo = nxt
+    return out + todo
+
+
 def clean_ink(ink: np.ndarray, gray: np.ndarray, vrules: list | None = None) -> np.ndarray:
     """Drop what the threshold found that is not print: faint marks (the
     edge of the paper, the shadow of the next page, show-through) and long
@@ -926,6 +1072,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None,
     boxes = cut_at_gutters(boxes, ink, pitch, xh)
     boxes = cut_at_channels(boxes, ink, pitch, xh)
     boxes = cut_at_column_edges(boxes, ink, pitch, xh)
+    boxes = cut_at_size_change(boxes, ink, pitch, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
