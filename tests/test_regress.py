@@ -41,12 +41,15 @@ def test_compare_flags_only_what_got_worse_by_more_than_allowed():
 def test_run_exits_nonzero_on_a_regression_and_skips_absent_sets(tmp_path, monkeypatch, capsys):
     result = {"config": {"books": ["a"], "pages": 2}, "metrics": {"ALL/lines found": 98.0}, "seconds_per_page": 3.0}
     monkeypatch.setattr(regress, "run_synth", lambda *a: json.loads(json.dumps(result)))
+    monkeypatch.setenv("SEFER_OCR_CACHE", str(tmp_path / "cache" / "sefer-ocr"))    # no Talmud scans cached there
     base = tmp_path / "baseline.json"
     args = ["--baseline", str(base), "--work", str(tmp_path / "w")]
     assert regress.main(args + ["--update"]) == 0
-    assert json.loads(base.read_text())["sets"]["synth"]["metrics"] == {"ALL/lines found": 98.0}
+    assert json.loads(base.read_text(encoding="utf-8"))["sets"]["synth"]["metrics"] == {"ALL/lines found": 98.0}
     assert regress.main(args) == 0
-    assert "formats:\n  skipped" in capsys.readouterr().out      # no page images here
+    out = capsys.readouterr().out
+    assert "formats:\n  skipped" in out                           # no page images here
+    assert "vilna:\n  skipped: 30 of the scans are not in the cache" in out     # ... and nothing is downloaded unasked
     result["metrics"]["ALL/lines found"] = 96.0
     assert regress.main(args) == 1
     result["config"]["pages"] = 3                                  # other pages: not comparable
@@ -59,3 +62,55 @@ def test_the_stored_baseline_holds_numbers_only():
     for s in base["sets"].values():
         assert s["config"]["pages"] > 0 and s["metrics"]
         assert all(v is None or isinstance(v, (int, float)) for v in s["metrics"].values())
+
+
+REPORT = {"line": {"CER": 1.5, "gemara": {"CER": 2.5, "coverage": 94.0}, "rashi": {"CER": 1.2, "coverage": 88.0},
+                   "tosafot": {"CER": 0.7, "coverage": 85.0}},
+          "chunk": {"CER": 1.0, "gemara": {"CER": 1.3, "coverage": 90.0}, "rashi": {"CER": 1.1, "coverage": 87.0},
+                    "tosafot": {"CER": 0.6, "coverage": 83.0}},
+          "streams": {"talmud_pages": 30, "of": 30, "purity": 95.8, "notes_in_text_streams": 229, "not_talmud": []},
+          "order": {"follow": 97.5, "pairs": 3356, "in_sequence": 97.2, "placed": 3445}}
+
+
+def test_a_talmud_page_no_longer_found_is_a_regression_though_no_error_rate_moves():
+    """Round 12: how the Talmud pages' lines are filed and ordered is stored
+    with the error rates, which cannot see it."""
+    base = {"metrics": regress.talmud_metrics(REPORT)}
+    assert base["metrics"]["ALL/talmud pages"] == 30 and base["metrics"]["rashi/coverage"] == 88.0
+    assert regress.compare(base, {"metrics": regress.talmud_metrics(REPORT)}, regress.TALMUD_RULES) == []
+    lost = json.loads(json.dumps(REPORT))
+    lost["streams"]["talmud_pages"] = 29
+    bad = regress.compare(base, {"metrics": regress.talmud_metrics(lost)}, regress.TALMUD_RULES)
+    assert len(bad) == 1 and bad[0].startswith("ALL/talmud pages: 30.0 -> 29.0")
+    # a few lines changing stream are within the room; a column filed with the wrong text, or read out of order, is not
+    moved = json.loads(json.dumps(REPORT))
+    moved["streams"].update(purity=95.5, notes_in_text_streams=240)
+    moved["order"].update(follow=97.3)
+    assert regress.compare(base, {"metrics": regress.talmud_metrics(moved)}, regress.TALMUD_RULES) == []
+    moved["streams"].update(purity=93.0, notes_in_text_streams=300)
+    moved["order"].update(follow=96.0, in_sequence=95.0)
+    bad = regress.compare(base, {"metrics": regress.talmud_metrics(moved)}, regress.TALMUD_RULES)
+    assert sorted(b.split(":")[0] for b in bad) == ["ALL/notes in text streams", "ALL/order follow",
+                                                    "ALL/order in sequence", "ALL/purity"]
+    better = json.loads(json.dumps(REPORT))
+    better["streams"].update(purity=97.0, notes_in_text_streams=150)
+    better["line"]["CER"] = 1.2
+    assert regress.compare(base, {"metrics": regress.talmud_metrics(better)}, regress.TALMUD_RULES) == []
+
+
+def test_the_talmud_set_scores_a_folder_already_read_and_is_skipped_without_its_scans(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEFER_OCR_CACHE", str(tmp_path / "cache" / "sefer-ocr"))
+    assert "not in the cache" in regress.run_talmud("vilna", tmp_path, None, False, False)
+    assert "--edition bomberg" in regress.run_talmud("bomberg", tmp_path, None, False, False)
+    import eval_vilna
+    seen = []
+    monkeypatch.setattr(eval_vilna, "not_cached", lambda edition: [])
+    monkeypatch.setattr(eval_vilna, "evaluate", lambda args: seen.append(args) or json.loads(json.dumps(REPORT)))
+    assert "no pages read" in regress.run_talmud("vilna", tmp_path, None, False, True)
+    (tmp_path / "vilna-work" / "layout").mkdir(parents=True)
+    r = regress.run_talmud("vilna", tmp_path, None, False, True)
+    assert r["config"] == {"edition": "vilna", "pages": 30} and r["metrics"]["ALL/order follow"] == 97.5
+    assert seen[-1][-1] == "--score-only" and (tmp_path / "vilna-work" / "layout").is_dir()
+    r = regress.run_talmud("vilna", tmp_path, 2, False, False)          # a reading: a fresh folder, --adapt off
+    assert seen[-1][-4:] == ["--adapt", "off", "--workers", "2"] and not (tmp_path / "vilna-work").exists()
+    assert r["seconds_per_page"] is not None
