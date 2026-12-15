@@ -24,3 +24,14 @@ Westminster Leningrad Codex, public domain, https://tanach.us), vowels
 kept and cantillation dropped; and Targum Onkelos on the Torah, "Torat
 Emet" (CC BY-NC; this program is not for commercial use). Both from
 Sefaria's exports; built with `tools/build_known.py`.
+
+# doubt.json
+
+Coefficients of the word-doubt rule (`sefer_ocr/doubt.py`): one logistic
+rule for words the page reader read and one for words a line reader read
+(DictaRashi, a tuned reader, a Talmud page's merged reading), the limit
+from which a word is listed as unclear, and how many words each was fitted
+on. Numbers only: no page image, no text. Made by `tools/train_doubt.py`
+from Dicta's Rashi test pages, Vilna Talmud pages and synthetic pages
+(clean, and worn to phone quality); rerun it after the feature list in
+`doubt.py` changes.

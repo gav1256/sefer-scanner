@@ -1,0 +1,125 @@
+{
+ "names": [
+  "bias",
+  "conf",
+  "under90",
+  "under60",
+  "under30",
+  "line",
+  "below_line",
+  "page",
+  "neighbours",
+  "unknown",
+  "unknown_low",
+  "common",
+  "abbrev",
+  "short",
+  "long",
+  "stray",
+  "first",
+  "last",
+  "wide",
+  "narrow",
+  "not_hebrew",
+  "likelier_near",
+  "abbrev_unsure",
+  "near_low",
+  "unknown_below_page"
+ ],
+ "limit": {
+  "line": 20.0,
+  "page": 30.0
+ },
+ "trained_on": {
+  "line": {
+   "dicta": {
+    "words": 10318,
+    "wrong": 131
+   },
+   "vilna": {
+    "words": 33202,
+    "wrong": 1555
+   },
+   "synth:worn-work": {
+    "words": 2829,
+    "wrong": 515
+   },
+   "synth:synth-work": {
+    "words": 25252,
+    "wrong": 1269
+   }
+  },
+  "page": {
+   "dicta": {
+    "words": 61,
+    "wrong": 7
+   },
+   "synth:worn-work": {
+    "words": 15164,
+    "wrong": 730
+   },
+   "synth:synth-work": {
+    "words": 22961,
+    "wrong": 6
+   }
+  }
+ },
+ "line": {
+  "w": [
+   -4.8571,
+   3.68,
+   -1.3456,
+   -4.9055,
+   2.8215,
+   1.3536,
+   3.1288,
+   3.0715,
+   1.4649,
+   7.1928,
+   4.8912,
+   -0.5213,
+   0.4388,
+   0.3746,
+   -0.218,
+   1.3055,
+   0.0656,
+   0.2134,
+   0.1215,
+   4.5635,
+   0.0,
+   7.9043,
+   1.0239,
+   4.9295,
+   -5.7417
+  ]
+ },
+ "page": {
+  "w": [
+   -5.529,
+   3.1128,
+   -0.9947,
+   -2.3842,
+   0.2634,
+   1.2456,
+   1.6807,
+   5.0319,
+   1.3281,
+   3.3073,
+   2.3631,
+   -0.3121,
+   3.3192,
+   -0.7177,
+   -0.7674,
+   1.1098,
+   -0.2399,
+   -0.1709,
+   -3.0627,
+   -1.2296,
+   0.0,
+   8.5459,
+   -0.969,
+   4.3669,
+   0.9625
+  ]
+ }
+}
