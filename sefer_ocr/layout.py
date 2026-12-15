@@ -182,9 +182,11 @@ def keep_words(ln: dict) -> None:
 
 def line_words(ln: dict) -> list[dict] | None:
     """The words of the line's text as it stands, each {"text", "x0", "x1",
-    "conf", "doubt"}; None when the line has no stored words. "doubt" is
-    the word's doubt as stored when the page was read (doubt.py, 0-100;
-    None in layouts made before it). A word of the text
+    "conf", "doubt", "other"}; None when the line has no stored words.
+    "doubt" is the word's doubt as stored when the page was read (doubt.py,
+    0-100; None in layouts made before it). "other": the line was read once
+    more on its own (reread.py) and has the word otherwise (1) or the same
+    (0); None when it was not. A word of the text
     that is not (by its letters) a word OCR read has conf None: it was put
     there later by something surer. Its place (x0, x1) is known when it
     stands for one OCR word, else None."""
@@ -195,7 +197,7 @@ def line_words(ln: dict) -> list[dict] | None:
         return None
     a = [_letters_of(w[0]) for w in stored]
     b = [_letters_of(t) for t in toks]
-    out = [{"text": t, "x0": None, "x1": None, "conf": None, "doubt": None} for t in toks]
+    out = [{"text": t, "x0": None, "x1": None, "conf": None, "doubt": None, "other": None} for t in toks]
     if a == b:
         ops = [("equal", 0, len(a), 0, len(b))]
     else:
@@ -207,6 +209,7 @@ def line_words(ln: dict) -> list[dict] | None:
                 if op == "equal":
                     out[j]["conf"] = stored[i][3]
                     out[j]["doubt"] = stored[i][4] if len(stored[i]) > 4 else None
+                    out[j]["other"] = stored[i][5] if len(stored[i]) > 5 else None
     return out
 
 
