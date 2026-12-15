@@ -979,12 +979,61 @@ def unmark(line: dict, mark: dict) -> bool:
     return True
 
 
+# Hebrew words that are also written as numbers (לא is 31): a stray marker
+# that reads so was a word all along and is not listed as a leftover
+_NUMBER_WORDS = set("טו טז יד כד כה כל לא לב לה לו לח מה מו מח נא נח סב סד עב עד עז פה צו קב קל רב רך רע שב שד שח "
+                    "שי של שם שמו שלח שמח שנה שעה שכל שלו שלי".split())
+
+
+def not_a_word(tok: str, hebrew: bool = True) -> bool:
+    """A token left where a stray marker stood that is no word of the
+    sentence: a lone number of one or two digits among Hebrew words, or one
+    to three Hebrew letters that are a number (רי, יז) and not also a
+    common word (לא, של)."""
+    core = tok.strip(_PUNCT + "()[]?\"'׳״")
+    if not core:
+        return False
+    if core.isdigit():
+        return hebrew and len(core) <= 2
+    return bool(re.fullmatch("[א-ת]{1,3}", core)) and value(core) is not None and core not in _NUMBER_WORDS
+
+
+def flag_leftovers(segments: list[dict]) -> int:
+    """Tokens that were stray markers and are not words ("leftover":
+    [[word index, token]] on the line), for a person to look at: nothing
+    is taken out of the text. They are the line's "unmarked" tokens
+    (unmark) and "restored" ones (unplace gave the reader's own token back) that
+    still stand at their place and that not_a_word holds to be none.
+    Worked out anew each time; boxes a person typed, lines with a word
+    fix, running heads and page numbers are not listed. Returns how many are flagged on the page."""
+    n = 0
+    for sg in segments:
+        heb = bool(re.search("[א-ת]", sg.get("text") or ""))
+        for ln in sg.get("lines", []):
+            toks = (ln.get("text") or "").split()
+            out = []
+            if not sg.get("fixed_by") and not ln.get("word_fixes") and sg.get("kind") != "keep" \
+                    and sg.get("role") not in ("head", "foot", "pageno"):
+                for w, t in ln.get("unmarked", []) + ln.get("restored", []):
+                    if isinstance(w, int) and 0 <= w < len(toks) and t and toks[w].startswith(t) \
+                            and len(toks) > 1 and not_a_word(toks[w], heb) and [w, toks[w]] not in out:
+                        out.append([w, toks[w]])
+            if out:
+                ln["leftover"] = out
+                n += len(out)
+            else:
+                ln.pop("leftover", None)
+    return n
+
+
 def drop_stray(pages: list[list[dict]], old: bool = False) -> list[int]:
     """Take the stray markers (stray) of a book out of its lines (unplace)
     and put the boxes' text together again. pages: the segments of each
     page in order, changed in place. old: markers of layouts made before
     "was" was kept are unmarked (unmark: the text is not touched); without
-    it they are left alone. Returns how many were dropped per page."""
+    it they are left alone. A token that stays in the text and is no word
+    (a lone 7, רי) is flagged on its line ("leftover": flag_leftovers).
+    Returns how many were dropped per page."""
     out = []
     for segs, ms in zip(pages, stray(pages)):
         ids = {id(m) for m in ms}
@@ -997,13 +1046,21 @@ def drop_stray(pages: list[list[dict]], old: bool = False) -> list[int]:
                 if ln.get("word_fixes"):
                     continue
                 for m in [m for m in ln.get("marks", []) if id(m) in ids]:
+                    own = m.get("was") and m["was"][1] == 0     # the reader's own token comes back
+                    w = m.get("word")
                     if unplace(ln, m):
                         hit = True
                         n += 1
+                        if own and not_a_word(ln["text"].split()[w]):
+                            # it was read as a token of its own and is no word: kept, and
+                            # noted for flag_leftovers
+                            ln.setdefault("restored", []).append([w, ln["text"].split()[w]])
                     elif old and unmark(ln, m):
                         n += 1
             if hit:
                 sg["text"] = join_lines(ln["text"] for ln in sg["lines"] if ln["text"])
+        if n or any("unmarked" in ln or "restored" in ln or "leftover" in ln for sg in segs for ln in sg.get("lines", [])):
+            flag_leftovers(segs)
         out.append(n)
     return out
 

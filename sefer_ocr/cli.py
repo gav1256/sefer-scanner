@@ -72,13 +72,21 @@ def main(argv=None):
                                        "stray markers, language, WORK/flow.json")
     f.add_argument("work", type=Path)
     f.add_argument("--dry-run", action="store_true", help="say what would change and write nothing")
-    f.add_argument("--only", default=None, help="comma-separated steps: doubt,notes,stray,quotes,language,links")
+    f.add_argument("--only", default=None, help="comma-separated steps: doubt,notes,stray,quotes,language,links (and pages)")
     f.add_argument("--source", default=None, help="language of the book (default: found from its pages)")
+    f.add_argument("--with-pages", action="store_true",
+                   help="also go through the page images still in WORK/pages (a few seconds a page): words and "
+                        "confidences for lines that have none, quote marks lost, note markers the notes call for; "
+                        "no page is read again as a whole")
     a = ap.parse_args(argv)
     if a.cmd == "refresh":
         from . import refresh as _refresh
         steps = tuple(x for x in a.only.split(",") if x) if a.only else _refresh.STEPS
-        print(_refresh.summary(_refresh.refresh(a.work, steps=steps, write=not a.dry_run, source=a.source)))
+        if a.with_pages and "pages" not in steps:
+            steps = tuple(steps) + ("pages",)
+        say = (lambda done, total, key: print(f"  {done}/{total} {key}", flush=True)) if a.with_pages else None
+        print(_refresh.summary(_refresh.refresh(a.work, steps=steps, write=not a.dry_run, source=a.source,
+                                                progress=say)))
         return
     if a.cmd == "rescan":
         from . import rescan
