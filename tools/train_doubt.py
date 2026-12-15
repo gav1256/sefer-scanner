@@ -157,6 +157,9 @@ def main(argv: list[str]) -> None:
         else:
             i += 1
     out = {"names": doubt.NAMES, "limit": limits, "trained_on": {}}
+    kept = ((doubt.model() or {}).get("trained_on") or {}).get("page_reread")
+    if kept:
+        out["trained_on"]["page_reread"] = kept
     for rd in ("line", "page"):
         mine = [r for r in rows if r["reader"] == rd]
         if sum(r["y"] for r in mine) < 30:
@@ -181,6 +184,13 @@ def main(argv: list[str]) -> None:
             report(f"doubt, as many flags as by hand ({n})", sub, [p[k] for k in idx], [p[k] >= cut for k in idx])
         X = np.array([r["x"] for r in mine])
         w = fit(X, np.array(y, float), weights(mine), l2)
+        # The two weights of the second line reading (sefer_ocr/reread.py) were fitted on top of the
+        # others, on pages read again line by line (round 10). Work folders read before that carry
+        # no such marks: their columns are all zero here and the stored weights are kept.
+        old = (doubt.model() or {}).get(rd, {}).get("w", [])
+        for k, name in enumerate(doubt.NAMES):
+            if name in ("reads_otherwise", "reads_same") and not X[:, k].any() and k < len(old):
+                w[k] = old[k]
         out[rd] = {"w": [round(float(v), 4) for v in w]}
         sets = {}
         for r in mine:

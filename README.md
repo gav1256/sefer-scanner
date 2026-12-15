@@ -79,7 +79,12 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
   logistic rule per reader (`sefer_ocr/doubt.py`, coefficients in
   `data/doubt.json`, trained by `tools/train_doubt.py` on words whose truth
   is known: the reader's confidence against its line and page, the word
-  list, abbreviations, the word's shape). A word whose doubt reaches its
+  list, abbreviations, the word's shape). A line of the page reader that
+  holds a doubted word is read once more on its own (`sefer_ocr/reread.py`;
+  `SEFER_OCR_REREAD=0` turns it off): a word that comes out otherwise is
+  doubted more, one that comes out the same less, and the word keeps that
+  as an optional sixth item (1 otherwise, 0 the same; the text is not
+  changed). A word whose doubt reaches its
   reader's limit is listed, the most doubtful first, with its `"doubt"`, its box and
   a crop of it among its neighbours; `rescan.set_word()` puts the right word in;
 * facing pages saved in swapped order (299, 298, 301, 300...: some scanner
