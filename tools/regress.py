@@ -24,6 +24,8 @@ Sets:
            them there), or with --fetch.
   bomberg  the same on 18 scans of the Venice printing (--sets bomberg; not
            one of the default sets).
+           Both keep the names of the pages not found as Talmud pages: a page
+           lost is named, even when another found makes up the count.
 A set whose inputs are not there is skipped and says so. Each set is read
 into a fresh work folder with --adapt off. Only numbers are stored in the
 baseline: no page images, no book text.
@@ -104,6 +106,12 @@ def compare(base: dict, now: dict, rules: dict, time_tolerance: float | None = N
             bad.append(f"{name}: was {b}, now missing")
         elif (b - n if way == "up" else n - b) > tol + 1e-9:
             bad.append(f"{name}: {b} -> {n} (allowed {'-' if way == 'up' else '+'}{tol:g})")
+    # Talmud sets: the pages not found as Talmud pages, by name (a page lost
+    # while another is gained leaves the count as it was)
+    if base.get("not_talmud") is not None and now.get("not_talmud") is not None:
+        lost = sorted(set(now["not_talmud"]) - set(base["not_talmud"]))
+        if lost:
+            bad.append(f"no longer found as Talmud pages: {', '.join(lost)}")
     if time_tolerance and base.get("seconds_per_page") and now.get("seconds_per_page"):
         if now["seconds_per_page"] > time_tolerance * base["seconds_per_page"]:
             bad.append(f"seconds/page: {base['seconds_per_page']} -> {now['seconds_per_page']} "
@@ -256,6 +264,7 @@ def run_talmud(edition: str, work: Path, workers: int | None, fetch: bool, score
         return f"could not get the pages ({type(e).__name__}: {e})"
     pages = report["streams"]["of"]
     return {"config": {"edition": edition, "pages": pages}, "metrics": talmud_metrics(report),
+            "not_talmud": sorted(report["streams"].get("not_talmud") or []),
             "seconds_per_page": None if score_only else round((time.time() - t0) / max(1, pages), 2)}
 
 
@@ -328,6 +337,10 @@ def main(argv=None) -> int:
               f"{b.get('seconds_per_page')} -> {r['seconds_per_page']} s/page)")
         for k in better:
             print(f"  changed  {k}: {b['metrics'][k]} -> {r['metrics'][k]}")
+        if b.get("not_talmud") is not None and r.get("not_talmud") is not None:
+            found = sorted(set(b["not_talmud"]) - set(r["not_talmud"]))
+            if found:
+                print(f"  changed  now found as Talmud pages: {', '.join(found)}")
         for line in bad:
             print(f"  WORSE    {line}")
         if bad:
