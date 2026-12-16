@@ -2,16 +2,15 @@
 
 A chapter often opens with a big letter in an ornamental box: a black letter
 with a white outline on a floral woodcut ground, a white letter in a black
-box, an outlined or hatched letter. Tesseract reads few of these. The
-classifier (tools/initials/train_initials.py, trained only on synthetic
-boxes from tools/initials/synth_initials.py) gives a probability for each
-letter; `choose` weighs that against the word the letter must complete
-(ום -> יום), so a clear reading wins over the word list and the word list
-breaks near-ties.
+box, an outlined or hatched letter. Tesseract reads few of these. A small
+trained classifier gives a probability for each letter; `choose` weighs
+that against the word the letter must complete (ום -> יום), so a clear
+reading wins over the word list and the word list breaks near-ties.
 
 The model is optional: without onnxruntime or the model file `letter_probs`
 returns None and callers keep their old path. Model file: the environment
-variable SEFER_OCR_INITIALS_MODEL, else sefer_ocr/data/initials.onnx.
+variable SEFER_OCR_INITIALS_MODEL, else sefer_ocr/data/initials.onnx if
+present, else the released model (weights.py; downloaded once, 2.8 MB).
 """
 from __future__ import annotations
 
@@ -30,12 +29,21 @@ SIZE = 80
 
 @lru_cache(maxsize=1)
 def _session():
-    path = Path(os.environ.get("SEFER_OCR_INITIALS_MODEL", DATA / "initials.onnx"))
-    if os.environ.get("SEFER_OCR_INITIALS") == "off" or not path.exists():
+    if os.environ.get("SEFER_OCR_INITIALS") == "off":
         return None
     try:
         import onnxruntime as ort
     except ImportError:
+        return None
+    env = os.environ.get("SEFER_OCR_INITIALS_MODEL")
+    path = Path(env) if env else DATA / "initials.onnx"
+    if not env and not path.exists():
+        from . import weights
+        d = weights.try_ensure("initials")
+        if d is None:
+            return None
+        path = d / "initials.onnx"
+    if not path.exists():
         return None
     so = ort.SessionOptions()
     so.intra_op_num_threads = 1

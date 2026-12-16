@@ -2,6 +2,10 @@
 
 python tools/layout_model/predict.py MODEL_DIR OUT_DIR PAGES... [--threshold 0.4] [--dpi 150] [--pdf-pages 0]
 
+MODEL_DIR: a model folder, or "default" for the released model (downloaded
+once, 80 MB; sefer_ocr/weights.py). Needs torch and transformers
+(pip install sefer-ocr[layout]).
+
 PAGES: image files, folders of images, or PDFs (each page; --pdf-pages N
 takes at most N evenly spaced pages from each PDF). Writes
 OUT_DIR/predictions.json ({file name: [{category, score, bbox x,y,w,h}]}) and
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import torch
@@ -57,6 +62,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
     torch.set_num_threads(a.threads)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
+    if a.model == "default":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from sefer_ocr import weights
+        a.model = str(weights.ensure("layout") or sys.exit("the layout model is not here and downloads are off"))
     proc = AutoImageProcessor.from_pretrained(a.model)
     model = AutoModelForObjectDetection.from_pretrained(a.model).to(dev).eval()
     names = model.config.id2label
