@@ -1393,12 +1393,20 @@ LEVEL_STEP_SPACED = 1.10  # ... or this far apart, at line spacings PITCH_STEP a
 PITCH_STEP = 1.4
 
 
+LEVEL_PITCH = os.environ.get("SEFER_OCR_LEVEL_PITCH", "1") != "0"   # 0: _levels counts blocks whose lines overlap too
+
+
 def _levels(blocks: list[Block]) -> list[float]:
     """Type sizes of the running text, largest first: cluster the line sizes
     of blocks of three or more lines; a size needs a fair share of the
     lines to count (a few large lines are headings, not a stream). Entries:
     (size, lines, top, bottom) of each block."""
-    big = [b for b in blocks if len(b.lines) >= 3] or blocks
+    # (a block whose lines stand closer than its type is tall holds no
+    # lines of text: boxes of a line and a slice of the next, each
+    # measuring as type twice the page's, stacked; rashi_script_book p70,
+    # where they were taken for the main text and the page's text for a
+    # commentary on them)
+    big = [b for b in blocks if len(b.lines) >= 3 and (not LEVEL_PITCH or b.pitch >= b.size)] or blocks
     sizes = sorted((b.size, len(b.lines), b.bbox[1], b.bbox[3], b.pitch) for b in big)
     if not sizes:
         return []
