@@ -128,3 +128,16 @@ def test_the_talmud_set_scores_a_folder_already_read_and_is_skipped_without_its_
     r = regress.run_talmud("vilna", tmp_path, 2, False, False)          # a reading: a fresh folder, --adapt off
     assert seen[-1][-4:] == ["--adapt", "off", "--workers", "2"] and not (tmp_path / "vilna-work").exists()
     assert r["seconds_per_page"] is not None
+
+
+def test_the_talmud_sets_name_the_pages_not_found_as_talmud_pages():
+    """Round 14: the baseline keeps which pages were not found as Talmud
+    pages (Bomberg has two), so a page lost while another is gained, which
+    leaves the count as it was, is still flagged, and by name."""
+    base = {"metrics": regress.talmud_metrics(REPORT), "not_talmud": ["Yevamot_100b", "Bava_Batra_150a"]}
+    same = {"metrics": regress.talmud_metrics(REPORT), "not_talmud": ["Bava_Batra_150a", "Yevamot_100b"]}
+    assert regress.compare(base, same, regress.TALMUD_RULES) == []
+    swapped = {"metrics": regress.talmud_metrics(REPORT), "not_talmud": ["Yevamot_100b", "Gittin_10b"]}
+    assert regress.compare(base, swapped, regress.TALMUD_RULES) == ["no longer found as Talmud pages: Gittin_10b"]
+    # a baseline stored before the list was kept compares the numbers alone
+    assert regress.compare({"metrics": base["metrics"]}, swapped, regress.TALMUD_RULES) == []
