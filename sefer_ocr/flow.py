@@ -1062,6 +1062,91 @@ def cut_at_size_change(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh
     return out + todo
 
 
+TRIM_SLICES = os.environ.get("SEFER_OCR_TRIM", "1") != "0"   # 0: trim_slices() changes nothing
+TRIM_WHITE = 0.12     # rows with ink under this share of the line's fullest row are white between two bands
+TRIM_EDGE = 0.3       # the box's outermost row over this share of the slice's fullest row: the box cuts through a band
+TRIM_PEAK = 0.5       # the slice's fullest row, of the line's own
+TRIM_HEIGHT = 0.6     # the slice's height, of the line's own band, at most
+
+
+def trim_slices(boxes: list[list[int]], ink: np.ndarray, xh: float) -> list[list[int]]:
+    """Take off a line's box the slice of the NEXT line it reaches into.
+
+    Lines set tight touch one another (an ascender meets a descender); the
+    pieces they are cut into do not all end on the same row, and a line
+    joined from such pieces has a box that runs some rows into the line
+    above or below: a strip of that line's letters, cut through, at the
+    box's edge. The line then measures as type twice its size (its ink
+    fills the box from top to bottom), leaves its column's block for one of
+    its own, and is read with half a line of other letters in its picture.
+
+    A slice is taken off when it is a band of its own at the box's top or
+    bottom (white rows between it and the line's band, TRIM_WHITE), cut
+    through by the box's edge (TRIM_EDGE: a line's own ink thins out
+    towards its box's edge), as dense as running text (TRIM_PEAK: vowel
+    points and accents are not), lower than the line's own band
+    (TRIM_HEIGHT), and inside the box of another line that stands over or
+    under this one. The white rows stay with the line (its ascenders or
+    descenders are in them)."""
+    if not TRIM_SLICES:
+        return boxes
+    out = []
+    for p in boxes:
+        x0, y0, x1, y1 = p
+        h = y1 - y0
+        if x1 - x0 < 4 * xh or h < 1.5 * xh:
+            out.append(p)
+            continue
+        prof = (ink[y0:y1, x0:x1] > 0).sum(1).astype(float)
+        peak = float(prof.max())
+        if peak <= 0:
+            out.append(p)
+            continue
+        dark = prof >= TRIM_WHITE * peak
+        # bands of dark rows; white of one or two rows inside a band does not part it
+        bands, a = [], None
+        for i in range(h + 1):
+            if i < h and dark[i]:
+                if a is None:
+                    a = i
+            elif a is not None:
+                if bands and a - bands[-1][1] < 3:
+                    bands[-1][1] = i
+                else:
+                    bands.append([a, i])
+                a = None
+        if len(bands) < 2:
+            out.append(p)
+            continue
+        main = max(bands, key=lambda b: prof[b[0]:b[1]].sum())
+        mh, mpeak = main[1] - main[0], float(prof[main[0]:main[1]].max())
+        ny0, ny1 = y0, y1
+        for top, b in ((True, bands[0]), (False, bands[-1])):
+            if b is main or (b[0] > 0 if top else b[1] < h):
+                continue
+            sp = float(prof[b[0]:b[1]].max())
+            edge = prof[0] if top else prof[h - 1]
+            if b[1] - b[0] > TRIM_HEIGHT * mh or sp < TRIM_PEAK * mpeak or edge < TRIM_EDGE * sp:
+                continue
+            sy0, sy1 = y0 + b[0], y0 + b[1]
+            # another line's box holds the slice, and that line stands beyond this one's band
+            def holds(o):
+                if o is p or _ov(o[0], o[2], x0, x1) < 0.5 * (x1 - x0):
+                    return False
+                if not (o[1] <= sy0 and o[3] >= sy1):
+                    return False
+                return (o[1] + o[3]) / 2 < y0 + main[0] if top else (o[1] + o[3]) / 2 > y0 + main[1]
+            wide = [o for o in boxes if o[2] - o[0] >= 4 * xh]
+            if not any(holds(o) for o in wide):
+                continue
+            if top:
+                ny0 = sy1
+            else:
+                ny1 = sy0
+        out.append([x0, ny0, x1, ny1] if (ny0, ny1) != (y0, y1) else p)
+    return out
+
+
 def clean_ink(ink: np.ndarray, gray: np.ndarray, vrules: list | None = None) -> np.ndarray:
     """Drop what the threshold found that is not print: faint marks (the
     edge of the paper, the shadow of the next page, show-through) and long
@@ -1182,6 +1267,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None,
         # once more, now that margin notes are off the lines' ends and the rows cut
         # show the columns to the rows beside them
         boxes = cut_at_column_edges(boxes, ink, pitch, xh)
+    boxes = trim_slices(boxes, ink, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
