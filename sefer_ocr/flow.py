@@ -1463,8 +1463,17 @@ def _wider_set(m: Block, nl: Block, nr: Block) -> bool:
     return all(mp > PITCH_FINE * _fine_pitch(n) and m.size >= PITCH_FINE_SIZE * n.size for n in (nl, nr))
 
 
-PITCH_FINE = 1.05       # the central text's line spacing over a commentary's, measured finely (_fine_pitch) ...
-PITCH_FINE_SIZE = 1.12  # ... when its type is this much larger as well
+# The central text's line spacing over a commentary's, measured finely
+# (_fine_pitch) ... when its type is PITCH_FINE_SIZE larger as well. Round 14:
+# 1.03, not 1.05. On the 30 Vilna pages the test is asked 42 times and says
+# yes twice (Berakhot 20b at 1.062, Sanhedrin 60a at 1.121, both with type
+# 1.167 larger); every no has type at most 1.0 larger, so it is the size
+# that refuses them, and none comes near on spacing with the size passed.
+# 1.05 left Berakhot 20b a margin of 0.012 (at 1.07 it is lost as a Talmud
+# page); 1.03 gives 0.032 and files every page as before (Vilna, the formats
+# pages; on Bomberg the test is never asked).
+PITCH_FINE = 1.03
+PITCH_FINE_SIZE = 1.12
 TALMUD_LOCAL_EDGES = os.environ.get("SEFER_OCR_TALMUD_LOCAL", "1") != "0"   # 0: talmud_streams as before round 11
 MARGIN_BY_SIZE = os.environ.get("SEFER_OCR_MARGIN_SIZE", "1") != "0"   # 0: margin notes by width and place only
 MARGIN_SIZE = float(os.environ.get("SEFER_OCR_MARGIN_RATIO", "0.86"))    # of the commentary's type size: under it, a block beside the central text is margin notes
@@ -1588,7 +1597,30 @@ def talmud_streams(body: list[Block]) -> bool:
             b.level, b.lane = 2, side
         else:
             b.level, b.lane = 1, side
+    if WIDE_LANE:
+        # A commentary set across the page under the central text (or over
+        # it), past both its edges, goes on from the commentary column that
+        # runs down to it (or up from it), not from the side its middle
+        # happens to lean to: the two sides of such a block are a few
+        # letters apart.
+        for b in body:
+            x0, y0, x1, y1 = b.bbox
+            if b.level != 1 or not (x0 < cx0 - tol and x1 > cx1 + tol):
+                continue
+            under, over = y0 >= cy1 - 0.5 * b.pitch, y1 <= cy0 + 0.5 * b.pitch
+            if under == over:
+                continue
+            cols = [o for o in body if o is not b and o.level == 1 and len(o.lines) >= 3
+                    and _ov(o.bbox[0], o.bbox[2], x0, x1) > 0.5 * (o.bbox[2] - o.bbox[0])
+                    and not (o.bbox[0] < cx0 - tol and o.bbox[2] > cx1 + tol)
+                    and (o.bbox[3] <= y0 + b.pitch if under else o.bbox[1] >= y1 - b.pitch)]
+            if cols:
+                near = max(cols, key=lambda o: o.bbox[3]) if under else min(cols, key=lambda o: o.bbox[1])
+                b.lane = near.lane
     return True
+
+
+WIDE_LANE = os.environ.get("SEFER_OCR_WIDE_LANE", "1") != "0"   # 0: a wide commentary block under the centre takes the side of its middle
 
 
 TALMUD_ROWS = os.environ.get("SEFER_OCR_TALMUD_ROWS", "1") != "0"   # 0: rows_over_centre() cuts nothing
