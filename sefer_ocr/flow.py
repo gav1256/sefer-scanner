@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -1062,6 +1062,91 @@ def cut_at_size_change(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh
     return out + todo
 
 
+TRIM_SLICES = os.environ.get("SEFER_OCR_TRIM", "1") != "0"   # 0: trim_slices() changes nothing
+TRIM_WHITE = 0.12     # rows with ink under this share of the line's fullest row are white between two bands
+TRIM_EDGE = 0.3       # the box's outermost row over this share of the slice's fullest row: the box cuts through a band
+TRIM_PEAK = 0.5       # the slice's fullest row, of the line's own
+TRIM_HEIGHT = 0.6     # the slice's height, of the line's own band, at most
+
+
+def trim_slices(boxes: list[list[int]], ink: np.ndarray, xh: float) -> list[list[int]]:
+    """Take off a line's box the slice of the NEXT line it reaches into.
+
+    Lines set tight touch one another (an ascender meets a descender); the
+    pieces they are cut into do not all end on the same row, and a line
+    joined from such pieces has a box that runs some rows into the line
+    above or below: a strip of that line's letters, cut through, at the
+    box's edge. The line then measures as type twice its size (its ink
+    fills the box from top to bottom), leaves its column's block for one of
+    its own, and is read with half a line of other letters in its picture.
+
+    A slice is taken off when it is a band of its own at the box's top or
+    bottom (white rows between it and the line's band, TRIM_WHITE), cut
+    through by the box's edge (TRIM_EDGE: a line's own ink thins out
+    towards its box's edge), as dense as running text (TRIM_PEAK: vowel
+    points and accents are not), lower than the line's own band
+    (TRIM_HEIGHT), and inside the box of another line that stands over or
+    under this one. The white rows stay with the line (its ascenders or
+    descenders are in them)."""
+    if not TRIM_SLICES:
+        return boxes
+    out = []
+    for p in boxes:
+        x0, y0, x1, y1 = p
+        h = y1 - y0
+        if x1 - x0 < 4 * xh or h < 1.5 * xh:
+            out.append(p)
+            continue
+        prof = (ink[y0:y1, x0:x1] > 0).sum(1).astype(float)
+        peak = float(prof.max())
+        if peak <= 0:
+            out.append(p)
+            continue
+        dark = prof >= TRIM_WHITE * peak
+        # bands of dark rows; white of one or two rows inside a band does not part it
+        bands, a = [], None
+        for i in range(h + 1):
+            if i < h and dark[i]:
+                if a is None:
+                    a = i
+            elif a is not None:
+                if bands and a - bands[-1][1] < 3:
+                    bands[-1][1] = i
+                else:
+                    bands.append([a, i])
+                a = None
+        if len(bands) < 2:
+            out.append(p)
+            continue
+        main = max(bands, key=lambda b: prof[b[0]:b[1]].sum())
+        mh, mpeak = main[1] - main[0], float(prof[main[0]:main[1]].max())
+        ny0, ny1 = y0, y1
+        for top, b in ((True, bands[0]), (False, bands[-1])):
+            if b is main or (b[0] > 0 if top else b[1] < h):
+                continue
+            sp = float(prof[b[0]:b[1]].max())
+            edge = prof[0] if top else prof[h - 1]
+            if b[1] - b[0] > TRIM_HEIGHT * mh or sp < TRIM_PEAK * mpeak or edge < TRIM_EDGE * sp:
+                continue
+            sy0, sy1 = y0 + b[0], y0 + b[1]
+            # another line's box holds the slice, and that line stands beyond this one's band
+            def holds(o):
+                if o is p or _ov(o[0], o[2], x0, x1) < 0.5 * (x1 - x0):
+                    return False
+                if not (o[1] <= sy0 and o[3] >= sy1):
+                    return False
+                return (o[1] + o[3]) / 2 < y0 + main[0] if top else (o[1] + o[3]) / 2 > y0 + main[1]
+            wide = [o for o in boxes if o[2] - o[0] >= 4 * xh]
+            if not any(holds(o) for o in wide):
+                continue
+            if top:
+                ny0 = sy1
+            else:
+                ny1 = sy0
+        out.append([x0, ny0, x1, ny1] if (ny0, ny1) != (y0, y1) else p)
+    return out
+
+
 def clean_ink(ink: np.ndarray, gray: np.ndarray, vrules: list | None = None) -> np.ndarray:
     """Drop what the threshold found that is not print: faint marks (the
     edge of the paper, the shadow of the next page, show-through) and long
@@ -1182,6 +1267,7 @@ def find_lines(ink: np.ndarray, xh: float | None = None,
         # once more, now that margin notes are off the lines' ends and the rows cut
         # show the columns to the rows beside them
         boxes = cut_at_column_edges(boxes, ink, pitch, xh)
+    boxes = trim_slices(boxes, ink, xh)
     boxes = _absorb_inside(boxes)
     boxes = _attach_small(boxes, small, xh)
     lines = [Line(b, L.body_height(ink, b), b[3] - b[1]) for b in boxes]
@@ -1463,8 +1549,17 @@ def _wider_set(m: Block, nl: Block, nr: Block) -> bool:
     return all(mp > PITCH_FINE * _fine_pitch(n) and m.size >= PITCH_FINE_SIZE * n.size for n in (nl, nr))
 
 
-PITCH_FINE = 1.05       # the central text's line spacing over a commentary's, measured finely (_fine_pitch) ...
-PITCH_FINE_SIZE = 1.12  # ... when its type is this much larger as well
+# The central text's line spacing over a commentary's, measured finely
+# (_fine_pitch) ... when its type is PITCH_FINE_SIZE larger as well. Round 14:
+# 1.03, not 1.05. On the 30 Vilna pages the test is asked 42 times and says
+# yes twice (Berakhot 20b at 1.062, Sanhedrin 60a at 1.121, both with type
+# 1.167 larger); every no has type at most 1.0 larger, so it is the size
+# that refuses them, and none comes near on spacing with the size passed.
+# 1.05 left Berakhot 20b a margin of 0.012 (at 1.07 it is lost as a Talmud
+# page); 1.03 gives 0.032 and files every page as before (Vilna, the formats
+# pages; on Bomberg the test is never asked).
+PITCH_FINE = 1.03
+PITCH_FINE_SIZE = 1.12
 TALMUD_LOCAL_EDGES = os.environ.get("SEFER_OCR_TALMUD_LOCAL", "1") != "0"   # 0: talmud_streams as before round 11
 MARGIN_BY_SIZE = os.environ.get("SEFER_OCR_MARGIN_SIZE", "1") != "0"   # 0: margin notes by width and place only
 MARGIN_SIZE = float(os.environ.get("SEFER_OCR_MARGIN_RATIO", "0.86"))    # of the commentary's type size: under it, a block beside the central text is margin notes
@@ -1553,8 +1648,14 @@ def talmud_streams(body: list[Block]) -> bool:
         x0, x1 = ex[id(b)]
         return _ov(x0, x1, cx0, cx1) > 0.6 * min(x1 - x0, cx1 - cx0)
 
+    # (the central text's own type, where the page sets it clearly larger
+    # than both commentaries, is the central text even where its lines
+    # run closer: Bomberg's Gemara widening under a short commentary)
+    big = CENTRAL_BY_SIZE and m.size >= PITCH_FINE_SIZE * max(nl.size, nr.size)
+
     def central(b):
-        return inside_of(b) and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch)
+        return inside_of(b) and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch or
+                                 big and b.size >= 0.95 * m.size)
 
     # (the column found next to the central text can itself be one of
     # notes, where the commentary is short or wraps over the central text:
@@ -1588,7 +1689,51 @@ def talmud_streams(body: list[Block]) -> bool:
             b.level, b.lane = 2, side
         else:
             b.level, b.lane = 1, side
+    if WIDE_LANE:
+        # A commentary set across the page under the central text (or over
+        # it), past both its edges, goes on from the commentary that runs
+        # down to it (or up from it), not from the side its middle happens
+        # to lean to: the two sides of such a block are a few letters
+        # apart. That is the commentary block over it (under it) that ends
+        # nearest to it, within three lines, and clearly nearer than one of
+        # the other side (two columns ending on the same row leave the
+        # side as it was, unless the block's first line stands under one of
+        # them alone). Blocks under the centre are taken top down (one
+        # across the page goes on from one across the page above it).
+        def wide(b):
+            x0, x1 = ex[id(b)]
+            return x0 < cx0 - tol and x1 > cx1 + tol
+
+        for under in (True, False):
+            todo = [b for b in body if b.level == 1 and wide(b) and len(b.lines) >= 2 and
+                    (b.bbox[1] >= cy1 - 0.5 * b.pitch if under else b.bbox[3] <= cy0 + 0.5 * b.pitch)]
+            for b in sorted(todo, key=lambda b: b.bbox[1] if under else -b.bbox[3]):
+                x0, y0, x1, y1 = b.bbox
+                p = b.pitch
+                cols = [o for o in body if o is not b and o.level == 1 and len(o.lines) >= 2
+                        and _ov(o.bbox[0], o.bbox[2], x0, x1) > 0.5 * (o.bbox[2] - o.bbox[0])
+                        and (y0 - 3 * p <= o.bbox[3] <= y0 + p if under else y1 - p <= o.bbox[1] <= y1 + 3 * p)]
+                if not cols:
+                    continue
+                gap = (lambda o: y0 - o.bbox[3]) if under else (lambda o: o.bbox[1] - y1)
+                near = min(cols, key=gap)
+                tie = [o for o in cols if o.lane != near.lane and gap(o) < gap(near) + 0.5 * p]
+                if tie:
+                    # two columns end on the same row: the one this block's
+                    # first line (last, over the centre) stands under alone,
+                    # the other having ended a line short
+                    ln = (b.lines[0] if under else b.lines[-1]).bbox
+                    cover = [o for o in [near] + tie
+                             if _ov(ln[0], ln[2], o.bbox[0], o.bbox[2]) > 0.5 * (o.bbox[2] - o.bbox[0])]
+                    if len(cover) != 1:
+                        continue
+                    near = cover[0]
+                b.lane = near.lane
     return True
+
+
+CENTRAL_BY_SIZE = os.environ.get("SEFER_OCR_CENTRAL_SIZE", "1") != "0"   # 0: a block in the centre is central text by its line spacing only
+WIDE_LANE = os.environ.get("SEFER_OCR_WIDE_LANE", "1") != "0"   # 0: a wide commentary block under the centre takes the side of its middle
 
 
 TALMUD_ROWS = os.environ.get("SEFER_OCR_TALMUD_ROWS", "1") != "0"   # 0: rows_over_centre() cuts nothing
@@ -1955,6 +2100,70 @@ def _column_runs_beside(bb: list, i: int, b: list) -> bool:
     return any(k != i and c[3] <= a[1] + 2 and c[1] <= b[3] and _ov(c[0], c[2], a[0], a[2]) > 0.8 * w
                and c[2] - c[0] < 1.5 * w + 1 and not _ov(c[0], c[2], b[0], b[2]) > 0
                for k, c in enumerate(bb))
+
+
+SPLIT_NESTED = os.environ.get("SEFER_OCR_SPLIT_NESTED", "1") != "0"   # 0: split_nested() changes nothing
+
+
+def split_nested(blocks: list[Block], direction: str = "rtl") -> list[Block]:
+    """Cut a block of one stream where another block of the stream stands
+    between its lines: a line set apart by its size (a heading, a line
+    with a large opening word such as מתני' or גמ', a line of Rashi with
+    brackets) is a block of its own, while the lines above and below it
+    can still be one block. order_blocks compares the two by their middles,
+    so the lone line went before the whole block or after it. Cut there, it
+    goes between the lines it stands between (after those of its own row
+    that come before it in the reading direction). Only where a line of the
+    block lies wholly above the other block and another wholly below it,
+    both over it (half the narrower width): a drop cap beside a paragraph's
+    first lines, or a block beside a column, is left as it is."""
+    if not SPLIT_NESTED or len(blocks) < 2:
+        return blocks
+    out = list(blocks)
+    for _ in range(4 * len(blocks)):
+        done = True
+        for a in out:
+            if len(a.lines) < 2:
+                continue
+            for b in out:
+                if b is a:
+                    continue
+                bx0, by0, bx1, by1 = b.bbox
+
+                def over(l):
+                    return _ov(l.bbox[0], l.bbox[2], bx0, bx1) >= 0.5 * min(l.bbox[2] - l.bbox[0], bx1 - bx0)
+
+                def above(l):   # (lines touch: a third of the line's height may reach past)
+                    return l.bbox[3] <= by0 + 0.3 * (l.bbox[3] - l.bbox[1])
+
+                def below(l):
+                    return l.bbox[1] >= by1 - 0.3 * (l.bbox[3] - l.bbox[1])
+                if not any(above(l) and over(l) for l in a.lines) or not any(below(l) and over(l) for l in a.lines):
+                    continue
+                # lines over it, and lines in its own row that come before it
+                # (it may be a row's first word set apart in bold type):
+                # beside it, sharing half the lower one's height
+                bcx, bcy = (bx0 + bx1) / 2, (by0 + by1) / 2
+
+                def first(l):
+                    lx0, ly0, lx1, ly1 = l.bbox
+                    if _ov(ly0, ly1, by0, by1) >= 0.5 * min(ly1 - ly0, by1 - by0) and \
+                            _ov(lx0, lx1, bx0, bx1) <= 0.2 * min(lx1 - lx0, bx1 - bx0):
+                        return (lx0 + lx1) / 2 > bcx if direction == "rtl" else (lx0 + lx1) / 2 < bcx
+                    return (ly0 + ly1) / 2 < bcy
+                up = [l for l in a.lines if first(l)]
+                down = [l for l in a.lines if not first(l)]
+                if not up or not down:
+                    continue
+                i = out.index(a)
+                out[i:i + 1] = [replace(a, lines=up), replace(a, lines=down)]
+                done = False
+                break
+            if not done:
+                break
+        if done:
+            break
+    return out
 
 
 def order_blocks(blocks: list[Block], direction: str) -> list[Block]:
@@ -2372,7 +2581,7 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
     for key in keys:
         band, lv, lane = key
         sid = f"{page}:{lv}{lane[:1]}" if not band else f"{page}:{band}.{lv}{lane[:1]}"
-        ordered = order_blocks(streams[key], direction)
+        ordered = order_blocks(split_nested(streams[key], direction), direction)
         st = {"id": sid, "page": page, "level": lv, "lane": lane, "band": band,
               "label": stream_label(page_kind, lv, lane),
               "size": round(float(np.median([l.body for b in streams[key] for l in b.lines])), 1),

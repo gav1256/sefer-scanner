@@ -616,7 +616,7 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
         quotes.apply(page_ink, segs)
         # ... and gershayim it read as a maqaf (וברש־י), from the text alone
         quotes.maqaf_marks(segs)
-    lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction}
+    lay = {"segments": segs, "paragraphs": paras, "streams": streams, "direction": direction, "page_kinds": kinds}
     heb_lang = heb_model if src_script is flow.SCRIPTS["rtl_hebrew"] else None
     elements.analyse(lay, np.array(_normalized(im).convert("L")), np.array(im.convert("L")),
                      page_ink, lambda boxes, what: read_number(im, boxes, heb_lang) if what == "number"
