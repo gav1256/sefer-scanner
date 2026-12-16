@@ -121,7 +121,7 @@
     "twocol/CER square": 0.0,
     "twocol/CER rashi": null
    },
-   "seconds_per_page": 8.89
+   "seconds_per_page": 10.34
   },
   "vilna": {
    "config": {
@@ -144,11 +144,11 @@
     "ALL/purity": 96.9,
     "ALL/notes in text streams": 224.0,
     "ALL/text in other streams": 524.0,
-    "ALL/order follow": 99.2,
-    "ALL/order in sequence": 99.0
+    "ALL/order follow": 99.8,
+    "ALL/order in sequence": 99.5
    },
    "not_talmud": [],
-   "seconds_per_page": null
+   "seconds_per_page": 24.75
   },
   "bomberg": {
    "config": {
@@ -171,14 +171,64 @@
     "ALL/purity": 98.0,
     "ALL/notes in text streams": 262.0,
     "ALL/text in other streams": 1.0,
-    "ALL/order follow": 99.3,
-    "ALL/order in sequence": 99.0
+    "ALL/order follow": 99.9,
+    "ALL/order in sequence": 99.7
    },
    "not_talmud": [
     "Yevamot_100b"
    ],
-   "seconds_per_page": null
+   "seconds_per_page": 18.24
+  },
+  "formats": {
+   "config": {
+    "families": [
+     "midrash_rabbah",
+     "mikraot_gedolot",
+     "mishnah",
+     "modern_prose",
+     "rambam",
+     "rashi_script_book",
+     "responsa",
+     "shulchan_aruch",
+     "siddur",
+     "tanakh_nikkud"
+    ],
+    "pages": 60
+   },
+   "metrics": {
+    "mishnah/CER": 3.6,
+    "mishnah/matched": 77.8,
+    "mishnah/lexicon": 95.2,
+    "rambam/CER": 5.06,
+    "rambam/matched": 90.5,
+    "rambam/lexicon": 95.7,
+    "shulchan_aruch/CER": 3.26,
+    "shulchan_aruch/matched": 76.8,
+    "shulchan_aruch/lexicon": 97.2,
+    "mikraot_gedolot/CER": 3.79,
+    "mikraot_gedolot/matched": 89.7,
+    "mikraot_gedolot/lexicon": 97.0,
+    "tanakh_nikkud/CER": 0.8,
+    "tanakh_nikkud/matched": 99.0,
+    "tanakh_nikkud/lexicon": 98.2,
+    "midrash_rabbah/CER": 8.68,
+    "midrash_rabbah/matched": 57.3,
+    "midrash_rabbah/lexicon": 95.1,
+    "responsa/CER": 0.4,
+    "responsa/matched": 98.9,
+    "responsa/lexicon": 97.8,
+    "siddur/CER": 8.75,
+    "siddur/matched": 30.7,
+    "siddur/lexicon": 85.9,
+    "rashi_script_book/CER": null,
+    "rashi_script_book/matched": null,
+    "rashi_script_book/lexicon": 95.3,
+    "modern_prose/CER": 5.8,
+    "modern_prose/matched": 57.1,
+    "modern_prose/lexicon": 89.4
+   },
+   "seconds_per_page": 29.27
   }
  },
- "git": "c7c34d5"
+ "git": "cbf9213"
 }

@@ -97,3 +97,31 @@ def test_not_cached_lists_what_a_run_would_download(tmp_path, monkeypatch):
         (d / n).write_text("{}", encoding="utf-8")
     assert "Berakhot_5a" not in ev.not_cached("vilna") and len(ev.not_cached("vilna")) == 29
     assert ev.not_cached("vilna", 1) == []
+
+
+def test_a_line_whose_words_come_twice_is_placed_at_the_occurrence_nearest_its_neighbours():
+    # the reference repeats a passage (the Gemara quoting its Mishnah); the
+    # second copy's line matches the first copy equally well, and is placed
+    # there by best_match, but it is read in its place
+    words = WORDS[:20] + RASHI[:15] + WORDS[:20]
+    gt = {"gemara": ev.norm(" ".join(words)), "rashi": "", "tosafot": ""}
+    g = _lines(words)
+    o = ev.stream_order(_lay(g, []), gt)
+    assert o["placed"] == len(g)
+    assert o["follow"] == o["pairs"] == len(g) - 1 and o["in_sequence"] == o["placed"]
+    # a line read out of place is still out of place
+    moved = g[4:] + g[:4]
+    o = ev.stream_order(_lay(moved, []), gt)
+    assert o["pairs"] - o["follow"] >= 1
+
+
+def test_occurrences_and_the_choice_of_places():
+    g = ev.norm(" ".join(WORDS[:10] + RASHI[:10] + WORDS[:10]))
+    h = ev.norm(" ".join(WORDS[2:7]))
+    m = ev.best_match(h, {"x": g})
+    occ = ev.occurrences(h, g, m)
+    assert occ[0] == m[2] and len(occ) == 2 and occ[1] != occ[0]
+    assert ev._nearest_places([(5,), (100, 20), (30,)]) == [5, 20, 30]
+    assert ev._longest_rising_choice([(5,), (100, 20), (30,)]) == 3
+    assert ev._longest_rising_choice([(5, 6), (7,)]) == 2           # one place a line, never two
+    assert ev._longest_rising_choice([(9,), (5, 6)]) == 1

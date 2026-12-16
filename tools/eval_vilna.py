@@ -257,8 +257,36 @@ def _line_matches(lay: dict, gt: dict[str, str]) -> list[tuple]:
             if len(h) < 8:
                 continue
             m = best_match(h, gt)
-            out.append((sg.get("stream"), sg.get("para"), len(h), None if m is None or m[0] > MAX_DIST * len(h) else m))
+            if m is None or m[0] > MAX_DIST * len(h):
+                m = None
+            elif len(h) >= ORDER_MIN and m[0] <= ORDER_DIST * len(h):
+                m = (*m, occurrences(h, gt[m[1]], m))
+            out.append((sg.get("stream"), sg.get("para"), len(h), m))
     return out
+
+
+OCCUR_MAX = 6   # places of one line kept for the order score
+
+
+def occurrences(h: str, g: str, m: tuple) -> tuple[int, ...]:
+    """The starts of every place in G (best_match's text) where H stands
+    within ORDER_DIST of its letters, the best match M's own first. The
+    Gemara repeats the Mishnah's words, and a commentary its catchwords:
+    a line whose words come twice may stand at either place, and the order
+    score takes the one nearest its neighbours."""
+    lim = ORDER_DIST * len(h)
+    found = [m[2]]
+    todo = [(0, m[2]), (m[3], len(g))]
+    while todo and len(found) < OCCUR_MAX:
+        lo, hi = todo.pop()
+        if hi - lo < 0.8 * len(h):
+            continue
+        b = best_match(h, {"x": g[lo:hi]})
+        if b is None or b[0] > lim:
+            continue
+        found.append(lo + b[2])
+        todo += [(lo, lo + b[2]), (lo + b[3], hi)]
+    return (found[0], *sorted(found[1:]))
 
 
 def stream_filing(lay: dict, gt: dict[str, str], matches: list[tuple] | None = None) -> dict:
@@ -316,7 +344,13 @@ def stream_order(lay: dict, gt: dict[str, str], matches: list[tuple] | None = No
     after the first in the reference (a block read out of place breaks one
     or two pairs); "placed" and "in_sequence": the lines, and how many of
     them are in the longest run that keeps the reference's order (a block
-    out of place loses all its lines here)."""
+    out of place loses all its lines here). A line whose words stand more
+    than once in its text (the Gemara repeating its Mishnah) may stand at
+    any of those places (occurrences): the pairs take the places nearest
+    the line's neighbours, the sequence the longest run any choice gives,
+    so the matcher's choice of copy is not counted as the engine's error
+    (round 15: on the 30 Vilna pages 18 of 36 lines out of sequence were
+    such lines)."""
     level = {st["id"]: st.get("level") for st in lay.get("streams", [])}
     matches = _line_matches(lay, gt) if matches is None else matches
     out = {"pairs": 0, "follow": 0, "placed": 0, "in_sequence": 0}
@@ -333,14 +367,46 @@ def stream_order(lay: dict, gt: dict[str, str], matches: list[tuple] | None = No
         if not kinds:
             continue
         own = max(kinds, key=kinds.get)
-        pos = [m[2] for _, _, n, m in mine if m is not None and m[1] == own and n >= ORDER_MIN and m[0] <= ORDER_DIST * n]
-        if len(pos) < 2:
+        cands = [m[4] if len(m) > 4 else (m[2],) for _, _, n, m in mine
+                 if m is not None and m[1] == own and n >= ORDER_MIN and m[0] <= ORDER_DIST * n]
+        if len(cands) < 2:
             continue
+        pos = _nearest_places(cands)
         out["pairs"] += len(pos) - 1
         out["follow"] += sum(b > a for a, b in zip(pos, pos[1:]))
         out["placed"] += len(pos)
-        out["in_sequence"] += _longest_rising(pos)
+        out["in_sequence"] += _longest_rising_choice(cands)
     return out
+
+
+def _nearest_places(cands: list[tuple[int, ...]]) -> list[int]:
+    """One place for each line out of its CANDS (the best match first): the
+    choice with the most pairs that follow, then the least distance between
+    neighbours, then the best matches (Viterbi over the lines)."""
+    best = [((0, 0, -int(i > 0)), [c]) for i, c in enumerate(cands[0])]
+    for opts in cands[1:]:
+        nxt = []
+        for i, c in enumerate(opts):
+            sc, path = max((((s[0] + (c > p[-1]), s[1] - abs(c - p[-1]), s[2] - int(i > 0)), p) for s, p in best),
+                           key=lambda t: t[0])
+            nxt.append((sc, path + [c]))
+        best = nxt
+    return max(best, key=lambda t: t[0])[1]
+
+
+def _longest_rising_choice(cands: list[tuple[int, ...]]) -> int:
+    """_longest_rising where each line may stand at any of its places (at
+    most one of them counts): a line's places are taken highest first."""
+    import bisect
+    tails: list[int] = []
+    for opts in cands:
+        for x in sorted(set(opts), reverse=True):
+            i = bisect.bisect_left(tails, x)
+            if i == len(tails):
+                tails.append(x)
+            else:
+                tails[i] = x
+    return len(tails)
 
 
 def evaluate(argv: list[str]) -> dict:
