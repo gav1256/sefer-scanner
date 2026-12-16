@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -1957,6 +1957,70 @@ def _column_runs_beside(bb: list, i: int, b: list) -> bool:
                for k, c in enumerate(bb))
 
 
+SPLIT_NESTED = os.environ.get("SEFER_OCR_SPLIT_NESTED", "1") != "0"   # 0: split_nested() changes nothing
+
+
+def split_nested(blocks: list[Block], direction: str = "rtl") -> list[Block]:
+    """Cut a block of one stream where another block of the stream stands
+    between its lines: a line set apart by its size (a heading, a line
+    with a large opening word such as מתני' or גמ', a line of Rashi with
+    brackets) is a block of its own, while the lines above and below it
+    can still be one block. order_blocks compares the two by their middles,
+    so the lone line went before the whole block or after it. Cut there, it
+    goes between the lines it stands between (after those of its own row
+    that come before it in the reading direction). Only where a line of the
+    block lies wholly above the other block and another wholly below it,
+    both over it (half the narrower width): a drop cap beside a paragraph's
+    first lines, or a block beside a column, is left as it is."""
+    if not SPLIT_NESTED or len(blocks) < 2:
+        return blocks
+    out = list(blocks)
+    for _ in range(4 * len(blocks)):
+        done = True
+        for a in out:
+            if len(a.lines) < 2:
+                continue
+            for b in out:
+                if b is a:
+                    continue
+                bx0, by0, bx1, by1 = b.bbox
+
+                def over(l):
+                    return _ov(l.bbox[0], l.bbox[2], bx0, bx1) >= 0.5 * min(l.bbox[2] - l.bbox[0], bx1 - bx0)
+
+                def above(l):   # (lines touch: a third of the line's height may reach past)
+                    return l.bbox[3] <= by0 + 0.3 * (l.bbox[3] - l.bbox[1])
+
+                def below(l):
+                    return l.bbox[1] >= by1 - 0.3 * (l.bbox[3] - l.bbox[1])
+                if not any(above(l) and over(l) for l in a.lines) or not any(below(l) and over(l) for l in a.lines):
+                    continue
+                # lines over it, and lines in its own row that come before it
+                # (it may be a row's first word set apart in bold type):
+                # beside it, sharing half the lower one's height
+                bcx, bcy = (bx0 + bx1) / 2, (by0 + by1) / 2
+
+                def first(l):
+                    lx0, ly0, lx1, ly1 = l.bbox
+                    if _ov(ly0, ly1, by0, by1) >= 0.5 * min(ly1 - ly0, by1 - by0) and \
+                            _ov(lx0, lx1, bx0, bx1) <= 0.2 * min(lx1 - lx0, bx1 - bx0):
+                        return (lx0 + lx1) / 2 > bcx if direction == "rtl" else (lx0 + lx1) / 2 < bcx
+                    return (ly0 + ly1) / 2 < bcy
+                up = [l for l in a.lines if first(l)]
+                down = [l for l in a.lines if not first(l)]
+                if not up or not down:
+                    continue
+                i = out.index(a)
+                out[i:i + 1] = [replace(a, lines=up), replace(a, lines=down)]
+                done = False
+                break
+            if not done:
+                break
+        if done:
+            break
+    return out
+
+
 def order_blocks(blocks: list[Block], direction: str) -> list[Block]:
     """Reading order of the blocks of one stream (Breuel 2002, "two
     geometric rules"): a comes before b if they overlap horizontally and a is
@@ -2372,7 +2436,7 @@ def analyse_page(ink: np.ndarray, words: list[dict], direction: str, src_script:
     for key in keys:
         band, lv, lane = key
         sid = f"{page}:{lv}{lane[:1]}" if not band else f"{page}:{band}.{lv}{lane[:1]}"
-        ordered = order_blocks(streams[key], direction)
+        ordered = order_blocks(split_nested(streams[key], direction), direction)
         st = {"id": sid, "page": page, "level": lv, "lane": lane, "band": band,
               "label": stream_label(page_kind, lv, lane),
               "size": round(float(np.median([l.body for b in streams[key] for l in b.lines])), 1),
