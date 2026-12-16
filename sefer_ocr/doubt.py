@@ -2,10 +2,8 @@
 
 The hand limits of rescan.unclear_words (confidence under 20; under 80 for
 a word the word list lacks; limits of their own for lines a line reader
-read) are replaced by a small logistic rule per reader, trained on words
-whose truth is known (tools/train_doubt.py: Dicta's expert transcriptions
-and the Vilna Talmud for the line readers, synthetic pages clean and worn
-for the page reader; held out by page). What it looks at:
+read) are replaced by a small logistic rule per reader, fitted on words
+whose truth is known. What it looks at:
 
 * the reader's confidence in the word, and how it stands against the
   other words of its line and of its page (a book read unsurely all
@@ -235,7 +233,7 @@ def annotate(segs: list[dict], hebrew: bool, lex: dict | None = None) -> int:
 # of low doubt is listed only on a page with few doubtful words (12 a page
 # are shown), which is a clean page, where it is right. A few dozen labels
 # of that kind cannot carry a limit, so the trained limits stay; the labels
-# are worth more pooled over books as truth for tools/train_doubt.py.
+# are worth more pooled over books as truth for fitting the rule again.
 BAND = 5.0               # score_fixes counts by bands of this much doubt
 
 

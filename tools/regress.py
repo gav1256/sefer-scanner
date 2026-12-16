@@ -9,9 +9,9 @@ more than its tolerance, 0 otherwise.
     python tools/regress.py --update             # store the numbers as the new baseline
 
 Sets:
-  synth    the synthetic sefer pages of tools/layout_corpus/synth.py (made from
-           Sefaria texts cached in ~/.cache/sefaria-texts, or fetched; needs the
-           Culmus fonts), scored by tools/layout_corpus/eval_layout.py.
+  synth    synthetic sefer pages with exact truth (--synth DIR, or made by the
+           private page generator when SEFER_OCR_TRAINING names its folder),
+           scored by tools/layout_corpus/eval_layout.py.
   formats  tools/eval_formats.py: needs the page images (--scans or
            SEFER_OCR_FORMATS_SCANS) and its cached reference texts.
   vilna    tools/eval_vilna.py: 30 scans of the Vilna Shas against Sefaria's text
@@ -133,6 +133,10 @@ def run_synth(synth: Path | None, work: Path, workers: int | None, books: list[s
     sys.path.insert(0, str(ROOT))
     from sefer_ocr.cli import main as cli_main
     if synth is None:
+        gen = os.environ.get("SEFER_OCR_TRAINING")
+        if not gen or not (Path(gen) / "tools" / "layout_corpus" / "synth.py").exists():
+            return "no --synth pages, and SEFER_OCR_TRAINING does not name the page generator's folder"
+        sys.path.insert(0, str(Path(gen) / "tools" / "layout_corpus"))
         synth = work / "synth-pages"
         try:
             import synth as make

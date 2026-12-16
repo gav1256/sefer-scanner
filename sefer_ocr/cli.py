@@ -79,7 +79,16 @@ def main(argv=None):
                         "confidences for lines that have none, quote marks lost, note markers the notes call for, "
                         "a second reading of lines with a doubted word; "
                         "no page is read again as a whole")
+    m = sub.add_parser("models", help="download our own trained models now (otherwise each is fetched on first use)")
+    m.add_argument("names", nargs="*", help="initials, layout (default: both)")
     a = ap.parse_args(argv)
+    if a.cmd == "models":
+        from . import weights
+        for name in a.names or list(weights.MODELS):
+            if name not in weights.MODELS:
+                ap.error(f"unknown model {name!r} (known: {', '.join(weights.MODELS)})")
+            print(f"{name}: {weights.ensure(name)}")
+        return
     if a.cmd == "refresh":
         from . import refresh as _refresh
         steps = tuple(x for x in a.only.split(",") if x) if a.only else _refresh.STEPS
