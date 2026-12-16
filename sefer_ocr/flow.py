@@ -760,6 +760,7 @@ def cut_at_channels(boxes: list[list[int]], ink: np.ndarray, pitch: float, xh: f
     return out
 
 
+
 EDGE_TIED = os.environ.get("SEFER_OCR_EDGE_TIED", "1") != "0"   # 0: a line running through nearby always forbids cut_at_column_edges' cut
 ROW_GAP = 1.2        # white of a first or last row at the columns' gutter, in letter heights, at least
 EDGE_TIED_MAX = 4    # lines running through near a line to be cut, at most (more: running text, whatever its words do)
@@ -2105,6 +2106,62 @@ def _column_runs_beside(bb: list, i: int, b: list) -> bool:
 SPLIT_NESTED = os.environ.get("SEFER_OCR_SPLIT_NESTED", "1") != "0"   # 0: split_nested() changes nothing
 
 
+INTERLEAVE = os.environ.get("SEFER_OCR_INTERLEAVE", "1") != "0"   # 0: merge_interleaved() changes nothing
+
+
+def _interleaves(a: Block, b: Block) -> bool:
+    """Do B's lines stand one by one between A's (A's line, B's line, A's
+    line, ...) in one column: every line of B right under a line of A
+    that it stands under (half its width), a line's height apart at most,
+    in no row of A's, and never two lines of B together? (Under A's last
+    line B may go on as it likes: two or more of its lines must stand
+    between A's.)"""
+    if len(b.lines) < 2 or len(a.lines) < 2 or a.role != b.role or not 0.75 < a.size / b.size < 1.35:
+        return False
+    seq = sorted([(l, 0) for l in a.lines] + [(l, 1) for l in b.lines], key=lambda t: (t[0].bbox[1] + t[0].bbox[3]) / 2)
+    if seq[0][1] == 1:
+        return False
+    last = max(i for i, t in enumerate(seq) if t[1] == 0)
+    seq = seq[:last + 2]   # A's lines, and B's first line under them
+    if sum(k for _, k in seq) < 2:
+        return False
+    for (p, pk), (q, qk) in zip(seq, seq[1:]):
+        ph, qh = p.bbox[3] - p.bbox[1], q.bbox[3] - q.bbox[1]
+        if pk != qk and _ov(p.bbox[1], p.bbox[3], q.bbox[1], q.bbox[3]) > 0.3 * min(ph, qh):
+            return False   # side by side in one row
+        if qk == 1:
+            if pk == 1 or q.bbox[1] - p.bbox[3] > max(ph, qh):
+                return False
+            if _ov(p.bbox[0], p.bbox[2], q.bbox[0], q.bbox[2]) < 0.5 * (q.bbox[2] - q.bbox[0]):
+                return False
+    return True
+
+
+def merge_interleaved(blocks: list[Block]) -> list[Block]:
+    """Two blocks of a stream whose lines take turns down one column, made
+    one block (a poem's or a blessing's centred short lines between full
+    lines in another type, Pninei Simcha 359: build_blocks tells them apart
+    by size or edges, and order_blocks read all of one, then all of the
+    other)."""
+    if not INTERLEAVE or len(blocks) < 2:
+        return list(blocks)
+    out = list(blocks)
+    changed = True
+    while changed:
+        changed = False
+        for a in out:
+            for b in out:
+                if b is not a and _interleaves(a, b):
+                    i = out.index(a)
+                    out[i] = replace(a, lines=sorted(a.lines + b.lines, key=lambda l: (l.bbox[1] + l.bbox[3]) / 2))
+                    out.remove(b)
+                    changed = True
+                    break
+            if changed:
+                break
+    return out
+
+
 def split_nested(blocks: list[Block], direction: str = "rtl") -> list[Block]:
     """Cut a block of one stream where another block of the stream stands
     between its lines: a line set apart by its size (a heading, a line
@@ -2119,7 +2176,7 @@ def split_nested(blocks: list[Block], direction: str = "rtl") -> list[Block]:
     first lines, or a block beside a column, is left as it is."""
     if not SPLIT_NESTED or len(blocks) < 2:
         return blocks
-    out = list(blocks)
+    out = merge_interleaved(blocks)
     for _ in range(4 * len(blocks)):
         done = True
         for a in out:
