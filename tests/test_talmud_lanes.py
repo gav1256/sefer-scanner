@@ -38,3 +38,32 @@ def test_a_commentary_across_the_foot_goes_on_from_the_column_that_runs_down_to_
     blocks = _wide_page()
     flow.assign_streams(blocks, "rtl", [])
     assert blocks[3].lane == "right"
+
+
+def test_a_second_block_across_the_foot_goes_on_from_the_first_and_a_tie_keeps_the_side():
+    """Sukkah 30b: Tosafot across the page under the Gemara, and more of it
+    across the page under that; Shabbat 75a: a block across the page under
+    two columns that end on the same row is left on its side."""
+    blocks = _wide_page()
+    lower = _col(150, 1100, 6, 26.0, 12.0, y0=1140)          # its middle right of the centre's
+    blocks.append(lower)
+    flow.assign_streams(blocks, "rtl", [])
+    assert (blocks[3].lane, lower.level, lower.lane) == ("left", 1, "left")
+    cen = _col(400, 800, 20, 32.0, 14.0, y0=100)
+    left = _col(100, 380, 31, 26.0, 12.0, y0=100)
+    right = _col(820, 1100, 31, 26.0, 12.0, y0=100)           # both end on y 900
+    under = _col(150, 1100, 8, 26.0, 12.0, y0=925)
+    flow.assign_streams([cen, left, right, under], "rtl", [])
+    assert (left.lane, right.lane, under.lane) == ("left", "right", "right")
+
+
+def test_under_two_columns_ending_on_one_row_a_first_line_under_one_of_them_tells():
+    """Chullin 100a: Rashi and Tosafot end on the same row over a block
+    across the page whose first line stands under Tosafot alone."""
+    cen = _col(400, 800, 20, 32.0, 14.0, y0=100)
+    left = _col(100, 380, 31, 26.0, 12.0, y0=100)
+    right = _col(820, 1100, 31, 26.0, 12.0, y0=100)
+    under = _col(150, 1100, 8, 26.0, 12.0, y0=925)
+    under.lines[0].bbox = [110, 925, 370, 945]
+    flow.assign_streams([cen, left, right, under], "rtl", [])
+    assert under.lane == "left"

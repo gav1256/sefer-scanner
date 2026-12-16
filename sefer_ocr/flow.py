@@ -1599,23 +1599,43 @@ def talmud_streams(body: list[Block]) -> bool:
             b.level, b.lane = 1, side
     if WIDE_LANE:
         # A commentary set across the page under the central text (or over
-        # it), past both its edges, goes on from the commentary column that
-        # runs down to it (or up from it), not from the side its middle
-        # happens to lean to: the two sides of such a block are a few
-        # letters apart.
-        for b in body:
-            x0, y0, x1, y1 = b.bbox
-            if b.level != 1 or not (x0 < cx0 - tol and x1 > cx1 + tol):
-                continue
-            under, over = y0 >= cy1 - 0.5 * b.pitch, y1 <= cy0 + 0.5 * b.pitch
-            if under == over:
-                continue
-            cols = [o for o in body if o is not b and o.level == 1 and len(o.lines) >= 3
-                    and _ov(o.bbox[0], o.bbox[2], x0, x1) > 0.5 * (o.bbox[2] - o.bbox[0])
-                    and not (o.bbox[0] < cx0 - tol and o.bbox[2] > cx1 + tol)
-                    and (o.bbox[3] <= y0 + b.pitch if under else o.bbox[1] >= y1 - b.pitch)]
-            if cols:
-                near = max(cols, key=lambda o: o.bbox[3]) if under else min(cols, key=lambda o: o.bbox[1])
+        # it), past both its edges, goes on from the commentary that runs
+        # down to it (or up from it), not from the side its middle happens
+        # to lean to: the two sides of such a block are a few letters
+        # apart. That is the commentary block over it (under it) that ends
+        # nearest to it, within three lines, and clearly nearer than one of
+        # the other side (two columns ending on the same row leave the
+        # side as it was, unless the block's first line stands under one of
+        # them alone). Blocks under the centre are taken top down (one
+        # across the page goes on from one across the page above it).
+        def wide(b):
+            x0, x1 = ex[id(b)]
+            return x0 < cx0 - tol and x1 > cx1 + tol
+
+        for under in (True, False):
+            todo = [b for b in body if b.level == 1 and wide(b) and len(b.lines) >= 2 and
+                    (b.bbox[1] >= cy1 - 0.5 * b.pitch if under else b.bbox[3] <= cy0 + 0.5 * b.pitch)]
+            for b in sorted(todo, key=lambda b: b.bbox[1] if under else -b.bbox[3]):
+                x0, y0, x1, y1 = b.bbox
+                p = b.pitch
+                cols = [o for o in body if o is not b and o.level == 1 and len(o.lines) >= 2
+                        and _ov(o.bbox[0], o.bbox[2], x0, x1) > 0.5 * (o.bbox[2] - o.bbox[0])
+                        and (y0 - 3 * p <= o.bbox[3] <= y0 + p if under else y1 - p <= o.bbox[1] <= y1 + 3 * p)]
+                if not cols:
+                    continue
+                gap = (lambda o: y0 - o.bbox[3]) if under else (lambda o: o.bbox[1] - y1)
+                near = min(cols, key=gap)
+                tie = [o for o in cols if o.lane != near.lane and gap(o) < gap(near) + 0.5 * p]
+                if tie:
+                    # two columns end on the same row: the one this block's
+                    # first line (last, over the centre) stands under alone,
+                    # the other having ended a line short
+                    ln = (b.lines[0] if under else b.lines[-1]).bbox
+                    cover = [o for o in [near] + tie
+                             if _ov(ln[0], ln[2], o.bbox[0], o.bbox[2]) > 0.5 * (o.bbox[2] - o.bbox[0])]
+                    if len(cover) != 1:
+                        continue
+                    near = cover[0]
                 b.lane = near.lane
     return True
 
