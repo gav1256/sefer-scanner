@@ -1648,8 +1648,14 @@ def talmud_streams(body: list[Block]) -> bool:
         x0, x1 = ex[id(b)]
         return _ov(x0, x1, cx0, cx1) > 0.6 * min(x1 - x0, cx1 - cx0)
 
+    # (the central text's own type, where the page sets it clearly larger
+    # than both commentaries, is the central text even where its lines
+    # run closer: Bomberg's Gemara widening under a short commentary)
+    big = CENTRAL_BY_SIZE and m.size >= PITCH_FINE_SIZE * max(nl.size, nr.size)
+
     def central(b):
-        return inside_of(b) and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch)
+        return inside_of(b) and (len(b.lines) < 3 or b.pitch > 0.92 * m.pitch or
+                                 big and b.size >= 0.95 * m.size)
 
     # (the column found next to the central text can itself be one of
     # notes, where the commentary is short or wraps over the central text:
@@ -1726,6 +1732,7 @@ def talmud_streams(body: list[Block]) -> bool:
     return True
 
 
+CENTRAL_BY_SIZE = os.environ.get("SEFER_OCR_CENTRAL_SIZE", "1") != "0"   # 0: a block in the centre is central text by its line spacing only
 WIDE_LANE = os.environ.get("SEFER_OCR_WIDE_LANE", "1") != "0"   # 0: a wide commentary block under the centre takes the side of its middle
 
 
