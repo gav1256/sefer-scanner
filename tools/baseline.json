@@ -32,7 +32,7 @@
     "ALL/stream right": 100.0,
     "ALL/streams split": 1.0,
     "ALL/order right": 99.8,
-    "ALL/para break F1": 97.9,
+    "ALL/para break F1": 98.0,
     "ALL/column join": 93.8,
     "ALL/page link recall": 75.0,
     "ALL/head role": 77.0,
@@ -43,7 +43,7 @@
     "ALL/head order right": null,
     "ALL/page no peeled": null,
     "ALL/CER square": 0.192,
-    "ALL/CER rashi": 1.496,
+    "ALL/CER rashi": 1.498,
     "chumash/lines found": 98.0,
     "chumash/lines across streams": 0.0,
     "chumash/lines across columns": 0.0,
@@ -88,8 +88,8 @@
     "talmud/head rows joined": 0.0,
     "talmud/stream right": 100.0,
     "talmud/streams split": 0.0,
-    "talmud/order right": 99.9,
-    "talmud/para break F1": 98.0,
+    "talmud/order right": 100.0,
+    "talmud/para break F1": 98.2,
     "talmud/column join": null,
     "talmud/page link recall": null,
     "talmud/head role": 79.3,
@@ -121,7 +121,7 @@
     "twocol/CER square": 0.0,
     "twocol/CER rashi": null
    },
-   "seconds_per_page": 6.5
+   "seconds_per_page": 8.89
   },
   "vilna": {
    "config": {
@@ -130,23 +130,24 @@
    },
    "metrics": {
     "ALL/line CER": 1.54,
-    "ALL/chunk CER": 1.02,
-    "gemara/line CER": 2.6,
-    "gemara/chunk CER": 1.33,
-    "gemara/coverage": 94.4,
-    "rashi/line CER": 1.25,
-    "rashi/chunk CER": 1.11,
-    "rashi/coverage": 88.8,
-    "tosafot/line CER": 0.7,
-    "tosafot/chunk CER": 0.59,
-    "tosafot/coverage": 86.2,
+    "ALL/chunk CER": 1.0,
+    "gemara/line CER": 2.63,
+    "gemara/chunk CER": 1.3,
+    "gemara/coverage": 94.6,
+    "rashi/line CER": 1.23,
+    "rashi/chunk CER": 1.1,
+    "rashi/coverage": 89.1,
+    "tosafot/line CER": 0.71,
+    "tosafot/chunk CER": 0.57,
+    "tosafot/coverage": 86.6,
     "ALL/talmud pages": 30.0,
-    "ALL/purity": 95.7,
-    "ALL/notes in text streams": 233.0,
-    "ALL/text in other streams": 767.0,
-    "ALL/order follow": 97.5,
-    "ALL/order in sequence": 97.3
+    "ALL/purity": 96.9,
+    "ALL/notes in text streams": 224.0,
+    "ALL/text in other streams": 524.0,
+    "ALL/order follow": 99.2,
+    "ALL/order in sequence": 99.0
    },
+   "not_talmud": [],
    "seconds_per_page": null
   },
   "bomberg": {
@@ -155,26 +156,29 @@
     "pages": 18
    },
    "metrics": {
-    "ALL/line CER": 8.38,
-    "ALL/chunk CER": 7.52,
-    "gemara/line CER": 6.73,
-    "gemara/chunk CER": 5.86,
+    "ALL/line CER": 8.36,
+    "ALL/chunk CER": 7.51,
+    "gemara/line CER": 6.72,
+    "gemara/chunk CER": 5.85,
     "gemara/coverage": 93.0,
-    "rashi/line CER": 8.66,
-    "rashi/chunk CER": 7.97,
-    "rashi/coverage": 85.6,
-    "tosafot/line CER": 10.29,
-    "tosafot/chunk CER": 9.32,
-    "tosafot/coverage": 80.5,
-    "ALL/talmud pages": 16.0,
-    "ALL/purity": 95.9,
-    "ALL/notes in text streams": 218.0,
-    "ALL/text in other streams": 20.0,
-    "ALL/order follow": 98.8,
-    "ALL/order in sequence": 98.5
+    "rashi/line CER": 8.63,
+    "rashi/chunk CER": 7.95,
+    "rashi/coverage": 85.7,
+    "tosafot/line CER": 10.27,
+    "tosafot/chunk CER": 9.3,
+    "tosafot/coverage": 80.7,
+    "ALL/talmud pages": 17.0,
+    "ALL/purity": 98.0,
+    "ALL/notes in text streams": 262.0,
+    "ALL/text in other streams": 1.0,
+    "ALL/order follow": 99.3,
+    "ALL/order in sequence": 99.0
    },
+   "not_talmud": [
+    "Yevamot_100b"
+   ],
    "seconds_per_page": null
   }
  },
- "git": "fd12530"
+ "git": "c7c34d5"
 }
