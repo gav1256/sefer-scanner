@@ -25,6 +25,7 @@ page, and ink lightness is measured against the page's own text ink.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Callable
@@ -1098,10 +1099,19 @@ def _split_heads(lay: dict, pg: Page, new_segs: list[dict], read=None) -> None:
 def _footnotes(lay: dict, pg: Page, elements: list[dict]) -> None:
     """Text under a separator (a rule or fleuron across the text, in the
     lower part of the page) in smaller type than the main text: footnotes,
-    in a stream of their own."""
+    in a stream of their own.
+
+    On a Talmud page (flow found the central text with commentaries round
+    it, lay["page_kinds"]) the Gemara often ends above the foot of the page
+    with a rule under it, and the commentaries run on below it: the page's
+    own text, not notes. There only boxes in type clearly smaller than the
+    commentaries' (FOOT_TALMUD_SIZE: Hagahot HaBach and the like, set across
+    the foot of the page) can be footnotes."""
     segs = [s for s in lay["segments"] if s.get("role") in ("", None) and s.get("kind") != "skip"]
     if not segs:
         return
+    com: dict = {}
+    small = [s for s in segs if not (FOOT_TALMUD and _talmud_text(lay, s, com))]
     sizes = [ln.get("body", 0) for s in segs for ln in s["lines"] if not ln.get("_drop")]
     if not sizes:
         return
@@ -1115,7 +1125,7 @@ def _footnotes(lay: dict, pg: Page, elements: list[dict]) -> None:
 
     for e in sorted(seps, key=lambda e: e["bbox"][1]):
         y = e["bbox"][3]
-        below = [s for s in segs if box(s)[1] >= y - 2 and not _all_dropped(s)]
+        below = [s for s in small if box(s)[1] >= y - 2 and not _all_dropped(s)]
         above = [s for s in segs if box(s)[3] <= e["bbox"][1] + 2 and not _all_dropped(s)]
         if not below or not above:
             continue
@@ -1128,6 +1138,28 @@ def _footnotes(lay: dict, pg: Page, elements: list[dict]) -> None:
             continue
         _move_to_stream(lay, below, "footnote", "n", "footnotes")
         return
+
+
+# 0: the separator rule takes footnotes on Talmud pages by the main text's size alone (as before round 14)
+FOOT_TALMUD = os.environ.get("SEFER_OCR_FOOT_TALMUD", "1") != "0"
+FOOT_TALMUD_SIZE = 0.86    # of the commentaries' type size (as flow.MARGIN_SIZE for margin notes)
+
+
+def _talmud_text(lay: dict, s: dict, cache: dict) -> bool:
+    """Is box S on a Talmud page and NOT in type clearly smaller than the
+    page's commentaries (level 1)? CACHE keeps their size by page."""
+    kinds = lay.get("page_kinds") or []
+    page = (s.get("stream") or "0:").split(":")[0]
+    if not page.isdigit() or int(page) >= len(kinds) or kinds[int(page)] != "talmud":
+        return False
+    if page not in cache:
+        level = {st["id"]: st.get("level") for st in lay.get("streams", [])}
+        bodies = [ln.get("body", 0) for x in lay["segments"] if level.get(x.get("stream")) == 1
+                  and (x.get("stream") or "").split(":")[0] == page for ln in x.get("lines", [])]
+        cache[page] = float(np.median(bodies)) if bodies else 0.0
+    com = cache[page]
+    mine = [ln.get("body", 0) for ln in s.get("lines", []) if not ln.get("_drop")]
+    return not com or not mine or float(np.median(mine)) >= FOOT_TALMUD_SIZE * com
 
 
 def at_foot_band(e: dict, pg: Page) -> bool:
