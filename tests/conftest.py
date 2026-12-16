@@ -1,8 +1,12 @@
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw, ImageFont
+
+# Tests never download our released models (sefer_ocr/weights.py).
+os.environ.setdefault("SEFER_OCR_DOWNLOAD", "off")
 
 TEXT = ["The Temple courtyard was surrounded by a wall.",
         "Its gates faced the four directions of the world,",

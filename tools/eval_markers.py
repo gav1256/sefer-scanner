@@ -1,7 +1,7 @@
 """Score note markers (raised numerals in the text) and their notes on the
 synthetic note books, which carry the truth of every marker and note:
 
-    python tools/layout_corpus/synth.py /tmp/syn-notes --notes
+    (synthetic pages with notes from the private page generator: synth.py /tmp/syn-notes --notes)
     python tools/eval_markers.py /tmp/syn-notes [--work DIR] [--score-only] [extract options]
 
 Printed per book and over all:

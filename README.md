@@ -77,8 +77,7 @@ book's printed page (`p. 27`, or `daf 5` for folio numbering):
   (optional; `layout.line_words()` pairs them with the line's text as it
   stands). `doubt` (0-100) is the chance the word is wrong, from a small
   logistic rule per reader (`sefer_ocr/doubt.py`, coefficients in
-  `data/doubt.json`, trained by `tools/train_doubt.py` on words whose truth
-  is known: the reader's confidence against its line and page, the word
+  `data/doubt.json`, fitted on words whose truth is known: the reader's confidence against its line and page, the word
   list, abbreviations, the word's shape). A line of the page reader that
   holds a doubted word is read once more on its own (`sefer_ocr/reread.py`;
   `SEFER_OCR_REREAD=0` turns it off): a word that comes out otherwise is
@@ -136,9 +135,8 @@ length. Whole lines are never swapped by confidence.
 | `tools/eval_dicta_rashi.py` | scores the whole pipeline on Dicta's 14 real Rashi-script test pages (downloaded at run time, never committed) |
 | `tools/eval_vilna.py` | scores the whole pipeline on 30 real Vilna Shas pages (Sefaria's public scans and text, downloaded at run time), per stream and model; `--edition bomberg`: 18 pages of the Bomberg Venice printing (1520-23), an older type, scored against the same Vilna-based text |
 | `tools/eval_ocr.py` | scores the extractor against hand-checked reference text (a manifest you keep outside this repo) |
-| `tools/layout_corpus/` | builds a 68-page sefer test corpus from Sefaria text with exact ground truth, and scores lines, streams, order, paragraphs, links, roles and OCR on it |
-
-Research notes and measured results: [docs/RESEARCH.md](docs/RESEARCH.md).
+| `tools/layout_corpus/eval_layout.py` | scores lines, streams, order, paragraphs, links, roles and OCR against synthetic sefer pages with exact ground truth |
+| `sefer_ocr/weights.py` | our own trained models, published as assets of this repository's releases (`models-v1`: the decorated-letter reader and the page-layout detector) and downloaded once into the cache, checked by SHA-256; `sefer-ocr models` fetches them ahead of time, `SEFER_OCR_DOWNLOAD=off` stops downloads. The letter reader is used by `initials.py` when onnxruntime is installed (`pip install sefer-ocr[initials]`); the layout detector runs with `tools/layout_model/predict.py default OUT PAGES...` (`pip install sefer-ocr[layout]`). The detector is fine-tuned from RT-DETRv2 (Apache-2.0) |
 
 ## Rules
 
@@ -146,5 +144,5 @@ Research notes and measured results: [docs/RESEARCH.md](docs/RESEARCH.md).
   output or reference text from a book. The corpus tools fetch their text
   at run time.
 * Change the extractor with a measurement: run `tools/eval_ocr.py` on the
-  reference pages and `tools/layout_corpus/eval_layout.py` on the corpus
+  reference pages and `tools/regress.py` on the regression sets
   before and after, and put the numbers in the pull request.

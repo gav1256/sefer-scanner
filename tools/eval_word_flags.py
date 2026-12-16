@@ -81,7 +81,7 @@ def vilna_refs(work: Path):
 
 
 def synth_refs(work: Path, synth: Path):
-    """Synthetic pages (tools/layout_corpus/synth.py) with their truth: WORK/<book>/layout, SYNTH/<book>/pNNN.gt.json."""
+    """Synthetic pages (the private page generator) with their truth: WORK/<book>/layout, SYNTH/<book>/pNNN.gt.json."""
     import eval_dicta_rashi as E
     for lp in sorted(work.glob("*/layout/*.json")):
         gp = synth / lp.parent.parent.name / (lp.stem + ".gt.json")

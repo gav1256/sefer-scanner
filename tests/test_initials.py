@@ -1,23 +1,6 @@
-import importlib.util
-from pathlib import Path
-
 import numpy as np
 
 from sefer_ocr import initials
-
-
-def _synth():
-    p = Path(__file__).parents[1] / "tools" / "initials" / "synth_initials.py"
-    spec = importlib.util.spec_from_file_location("synth_initials", p)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
-
-
-def test_input_prep_matches_training():
-    rng = np.random.default_rng(0)
-    g = rng.integers(0, 256, (57, 41)).astype(np.uint8)
-    assert np.array_equal(initials.to_input(g), _synth().to_input(g, initials.SIZE))
 
 
 def test_choose_image_beats_word_list_when_clear():
