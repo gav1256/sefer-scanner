@@ -67,3 +67,23 @@ def test_under_two_columns_ending_on_one_row_a_first_line_under_one_of_them_tell
     under.lines[0].bbox = [110, 925, 370, 945]
     flow.assign_streams([cen, left, right, under], "rtl", [])
     assert under.lane == "left"
+
+
+def test_the_central_texts_own_type_is_central_where_its_lines_run_closer(monkeypatch):
+    """Bomberg Bava Batra 150a: the Gemara widens under a short commentary,
+    its lines a little closer (0.915 of the column's spacing above): in
+    the central text's own type, clearly larger than the commentaries', it
+    is still the central text."""
+    def page():
+        cen = _col(400, 800, 12, 32.0, 14.0, y0=100)
+        left = _col(100, 380, 13, 26.0, 12.0, y0=100)
+        right = _col(820, 1100, 40, 26.0, 12.0, y0=100)
+        wider = _col(100, 800, 10, 29.3, 14.0, y0=480)
+        return [cen, left, right, wider]
+    blocks = page()
+    assert flow.assign_streams(blocks, "rtl", []) == "talmud"
+    assert (blocks[3].level, blocks[2].level) == (0, 1)
+    monkeypatch.setattr(flow, "CENTRAL_BY_SIZE", False)
+    blocks = page()
+    flow.assign_streams(blocks, "rtl", [])
+    assert blocks[3].level == 1
