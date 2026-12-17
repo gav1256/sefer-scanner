@@ -62,7 +62,7 @@ def main(argv=None):
                         "Italian, Latin, Russian, 'Russian (pre-1918)', Ukrainian, Greek, 'Ancient Greek', Arabic, "
                         "Portuguese: read with that language's tesseract model (downloaded once, Apache-2.0); "
                         "auto: found from three of the book's pages")
-    s.add_argument("--also", default="",
+    s.add_argument("--also", default=None,
                    help="the book's other languages, up to two, comma-separated (e.g. 'Yiddish,English'): "
                         "their models are read with the book's, and a page printed in one of their alphabets "
                         "is read as that language")

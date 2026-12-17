@@ -149,3 +149,18 @@ def test_latin_in_a_hebrew_book_going_into_english_is_translated_not_kept():
             "paragraphs": [{"id": "p1", "segs": ["s1"]}]}
     assert mixed.translate_kept(lay2, {"keep_languages": ["Latin"]}, "Latin") == 0
     assert mixed.translate_kept(lay2, None, "English") == 0 and lay2["segments"][0]["kind"] == "keep"
+
+
+@needs_tesseract
+def test_a_book_set_to_one_language_reads_it_alone(tmp_path, monkeypatch):
+    """also=[] (the person picked the book's language and no other): a book
+    in another alphabet is not looked at for Hebrew it may print too."""
+    if not alphabets.ensure("fra"):
+        pytest.skip("no French model here")
+    from sefer_ocr import extract
+    monkeypatch.setattr(extract, "_hebrew_too", lambda *a: pytest.fail("looked for Hebrew"))
+    make_page(tmp_path / "p1.png", 1)
+    extract.read_book([tmp_path / "p1.png"], tmp_path / "w", source="French", target="English", workers=1,
+                      hebrew_model="stock", rashi_mode="off", adapt="off", known_text="off", single_pages=True,
+                      also=[])
+    assert (tmp_path / "w" / "layout" / "p1.json").exists()

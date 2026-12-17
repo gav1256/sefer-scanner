@@ -279,7 +279,7 @@ def test_a_latin_book_that_prints_hebrew_reads_both(tmp_path, monkeypatch):
     if not alphabets.ensure("lat") or not Path("/usr/share/fonts/truetype/freefont/FreeSerif.ttf").exists():
         pytest.skip("no Latin model or Hebrew font here")
     from sefer_ocr.extract import read_book
-    monkeypatch.setenv("SEFER_OCR_CACHE", str(tmp_path / "cache"))
+    # the cache the Latin model was found in above (a fresh one would not have it)
     monkeypatch.setenv("SEFER_OCR_DOWNLOAD", "off")
     _mixed_page(tmp_path / "p1.png")
     out = read_book([tmp_path / "p1.png"], tmp_path / "w", source="Latin", target="English", workers=1,

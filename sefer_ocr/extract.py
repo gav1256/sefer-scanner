@@ -1152,7 +1152,7 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
             english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
             workers: int | None = None, single_pages: bool = False, progress=None,
-            second: str = "off", also=()) -> list[Path]:
+            second: str = "off", also=None) -> list[Path]:
     """Read a book: the same as read_book (the name the command line and
     older callers use)."""
     return read_book(inputs, work, dpi=dpi, langs=langs, version=version, dewarp=dewarp, tessdata=tessdata,
@@ -1167,7 +1167,7 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
               rashi_mode: str = "auto", hebrew_model: str = "rivok",
               english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
               workers: int | None = None, single_pages: bool = False, progress=None,
-              second: str = "off", also=()) -> list[Path]:
+              second: str = "off", also=None) -> list[Path]:
     """The one way a book is read (the command line, and the desktop app for
     PDFs, photos and a scanner app's single pages): every input page not
     read yet is read into work/layout/, then the book's passes are run
@@ -1198,7 +1198,9 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
     (default) does not. also: the book's other languages, up to two
     ("Yiddish", "English", "French", "Hebrew" ...; mixed.py): their models
     are read with the book's, and a page printed in one of their alphabets
-    is read as that language.
+    is read as that language. None (the default): a book in another
+    alphabet is looked at for Hebrew it prints as well (_hebrew_too); a
+    list, even an empty one, reads those languages and no others.
 
     Pages added later: a page that has its layout is not read again, so a
     run after new photos were added reads only those; the book's passes
@@ -1251,7 +1253,10 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
         got = alphabets.setup(source, TESSDATA)
         if got:
             TESSDATA, langs = got
-            if flow.script_of(source) is not flow.SCRIPTS["rtl_hebrew"] and _hebrew_too(work, pages, langs, heb):
+            # (only when the book's other languages are not given: a book set to its one
+            # language reads that language alone)
+            if flow.script_of(source) is not flow.SCRIPTS["rtl_hebrew"] and also is None \
+                    and _hebrew_too(work, pages, langs, heb):
                 langs = f"{langs}+{heb}"     # Latin and Hebrew side by side: each read in its own letters
             print(f"reading the book as {source} with tesseract's '{langs}' model", flush=True)
         else:
