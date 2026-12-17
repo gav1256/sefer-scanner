@@ -34,6 +34,43 @@ from sefer_ocr.extract import extract
 extract([Path("book.pdf")], Path("work"), source="Hebrew", target="English")
 ```
 
+### Books in other alphabets
+
+`--source` takes French, German, Spanish, Italian, Latin, Russian,
+"Russian (pre-1918)", Ukrainian, Greek, "Ancient Greek", Arabic or
+Portuguese (or `auto`), and the book is read with that language's tesseract model
+(`sefer_ocr/alphabets.py`): Google's tessdata_best or tessdata_fast models
+(Apache-2.0, 1-15 MB each), and for Russian printed before 1918 the
+Iskra newspaper model (Apache-2.0), each downloaded once from GitHub at a
+pinned commit into the cache and checked by SHA-256. Free, offline after
+the download, nothing sent anywhere. `--source auto` tells the book's
+alphabet from three of its pages (tesseract's own script detection, and
+where it is unsure the letters a reading of the page's middle gives) and
+the language by its commonest words; the answer is kept in
+`WORK/alphabet.json`. A page printed in another alphabet than the book's
+(a Russian title page in a French book) is read with that alphabet's model
+(`"alphabet"` in its layout). Hebrew-letter books and English books are read
+as before. `SEFER_OCR_ALPHABET_MODELS=fast` (or `best`) takes one kind of
+model for every language.
+
+Real scans with known text (`tools/eval_alphabets.py`, December 2026;
+character error, the engine as a whole, before: the same pages read as
+until now with `eng+heb`):
+
+| Language | Pages | Before | Now |
+|---|---|---|---|
+| French (1824-1989) | 8 | 3.35% | 0.68% |
+| German (1852-1887 catalogues) | 6 | 5.65% | 3.21% |
+| Spanish (19th c.) | 6 | 7.34% | 4.06% |
+| Italian (20th c., typescript and print) | 5 | 13.29% | 7.66% |
+| Latin (1643-1676, long s) | 6 | 10.77% | 9.29% |
+| Ancient Greek (polytonic, modern editions) | 5 | 82.5% | 6.82% |
+| Arabic (classical texts, 120 lines) | 4 | 85.3% | 13.08% |
+| Russian before 1918 (Iskra, 300 words) | 5 | 95.8% | 3.04% |
+
+Modern Russian, Ukrainian, modern Greek and Portuguese use Google's models
+too but were not measured on real scans here.
+
 The work folder gets:
 
 * `pages/`: one PNG per page (PDF pages rendered at `--dpi`), turned upright
@@ -121,6 +158,8 @@ length. Whole lines are never swapped by confidence.
 | `sefer_ocr/extract.py` | the extractors (1, 2, 3 = default), tesseract runs, `extract()` and `write_links()` |
 | `sefer_ocr/flow.py` | lines, columns and gutters, streams (Talmud: Gemara, Rashi, Tosafot, margin notes), reading order in either direction, paragraph breaks, page-to-page links. Switches for comparing (all on by default, `=0` turns one off): `SEFER_OCR_SIZE_CUT` (a line cut where the type changes size at a column's edge), `SEFER_OCR_EDGE_TIED` (rows of two columns that stand together, and the columns' first or last row, cut at the columns' edges), `SEFER_OCR_TALMUD_LOCAL` (a Talmud page's columns compared where they stand side by side, line spacing measured finely), `SEFER_OCR_MARGIN_SIZE` (margin notes told from the commentary by type size) |
 | `sefer_ocr/layout.py` | low-level line and block geometry |
+| `sefer_ocr/alphabets.py` | books in other alphabets: the language's tesseract model (Google's tessdata_best/_fast, Apache-2.0; pre-1918 Russian: the Iskra model), downloaded once; the page's alphabet (tesseract OSD, checked by the letters read) and the book's language for `--source auto`; a page in another alphabet read with its own model |
+| `tools/eval_alphabets.py` | scores books in other alphabets on real scans with known text (NuBIS, FoNDUE, ancientgreekocr.org, OpenITI, Iskra; fetched at run time from GitHub at pinned commits, never committed): CER per language; `--raw MODEL` tesseract alone; `--scripts` the page's alphabet |
 | `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
 | `sefer_ocr/google_ocr.py` | Optional (`--english-ocr google`): re-reads English lines with Google Cloud Vision, which reads old English print better than tesseract (Messianic Temple English word F1 0.975 to 0.990). Hebrew is never sent to it for reading (it is far worse there). Sends page images to Google; needs an API key in `GOOGLE_VISION_API_KEY`; first 1,000 pages a month free, then $1.50 per 1,000 |
 | `sefer_ocr/adapt.py` | `--adapt auto` (default): when over 4% of the words read in Rashi script are not in the word list (an older typeface, such as the Bomberg Talmud), learns the book's letter confusions, takes the lines that then read cleanly as labels, trains a copy of DictaRashi on them (tesseract's `lstmtraining`, about 3 minutes) and reads the book again. Bomberg pages: 8.0% to about 5.8% chunk error; books under the gate are not touched. Kept in `WORK/adapt/` |

@@ -46,13 +46,15 @@ SPECS = {
 HEBREW_MODELS = ("rivok", "stock", "yiddish")
 
 
-def ensure(name: str, tessdata: str | Path | None = None) -> Path | None:
+def ensure(name: str, tessdata: str | Path | None = None, spec: dict | None = None,
+           fallback: str = "using the stock Hebrew model") -> Path | None:
     """The folder holding NAME.traineddata: `tessdata` if it has it, else the
     cache folder (downloading it once). None, with a note, when it cannot be
-    had (no network): the caller falls back to the stock model."""
+    had (no network): the caller falls back to the stock model. spec: url,
+    sha256 and about of a model not in SPECS (alphabets.py)."""
     if tessdata and (Path(tessdata) / f"{name}.traineddata").exists():
         return Path(tessdata)
-    spec = SPECS[name]
+    spec = spec or SPECS[name]
     d = cache_dir()
     f = d / f"{name}.traineddata"
     if f.exists() and _sha(f) == spec["sha256"]:
@@ -71,7 +73,7 @@ def ensure(name: str, tessdata: str | Path | None = None) -> Path | None:
         tmp.replace(f)
         return d
     except Exception as e:  # noqa: BLE001 - any failure means: use the stock model
-        print(f"could not get {name} ({e}); using the stock Hebrew model", flush=True)
+        print(f"could not get {name} ({e}); {fallback}", flush=True)
         return None
 
 

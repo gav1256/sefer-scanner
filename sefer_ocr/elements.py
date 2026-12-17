@@ -40,6 +40,10 @@ from . import marks as _marks
 
 SCHEMA = 2
 _HEB = re.compile(r"[א-ת]")
+# letters of the other alphabets a book can be in (alphabets.py): Cyrillic,
+# Greek, Arabic, accented Latin. Joined Arabic letters are long strokes for
+# few letters; uncounted, a line of Arabic read unsurely looked like a fleuron
+_OTHER = re.compile(r"[À-ÖØ-öø-ɏͰ-Ͽἀ-῾Ѐ-ӿء-يٱ-ۓ]")
 _DIGITS = re.compile(r"^\d{1,4}$")
 
 
@@ -113,7 +117,7 @@ def line_kind(pg: Page, ln: dict) -> str:
     x0, y0, x1, y1 = ln["bbox"]
     w, h = max(1, x1 - x0), max(1, y1 - y0)
     toks = text.split()
-    letters = len(_HEB.findall(text)) + len(re.findall(r"[A-Za-z0-9]", text))
+    letters = len(_HEB.findall(text)) + len(re.findall(r"[A-Za-z0-9]", text)) + len(_OTHER.findall(text))
     # letters for the width: a decoration read as text yields few, short
     # tokens for a lot of ink
     lpw = letters * h / w
@@ -275,7 +279,7 @@ def _wordish(text: str) -> bool:
     """Reads as words: tokens of letters, most of them (Hebrew) in the word
     list when there is one."""
     raw = (text or "").split()
-    toks = [re.sub(r"[^א-תA-Za-z]", "", t) for t in raw]
+    toks = [re.sub(r"[^א-תA-Za-zÀ-ÖØ-öø-ɏͰ-Ͽἀ-῾Ѐ-ӿء-يٱ-ۓ]", "", t) for t in raw]
     toks = [t for t in toks if t]
     if sum(len(t) for t in toks) < 4 or len(toks) < 0.7 * len(raw):
         return False
@@ -413,7 +417,8 @@ def analyse(lay: dict, gray: np.ndarray, gray_raw: np.ndarray, ink: np.ndarray,
             edge = at_edge(b)
             txt, core = _read_runs(pg, b, read, "number" if edge else "letters")
             flanked = bool(txt) and not txt.isdigit() and _flanked(pg, b, core)
-            if not edge and not wide and not flanked and len(_HEB.findall(ln.get("text") or "")) >= 3:
+            if not edge and not wide and not flanked and \
+                    len(_HEB.findall(ln.get("text") or "")) + len(_OTHER.findall(ln.get("text") or "")) >= 3:
                 ln["_kind"] = "junk"   # a short line of real (light or worn) text read badly: kept
                 continue
             if ln["_kind"] == "flanked?":
