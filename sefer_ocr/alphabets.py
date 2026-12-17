@@ -392,6 +392,25 @@ def language_of(text: str, script: str) -> str:
     return ""
 
 
+HEBREW_PAGE_LETTERS = 20      # a sample page "has Hebrew" with at least this many Hebrew letters
+HEBREW_PAGE_SHARE = 0.05      # ... making up at least this share of its letters
+
+
+def hebrew_too(images: list[Path], langs: str, heb: str, tessdata: str | None) -> dict:
+    """{"hebrew": bool, "why"} for a book in another alphabet (Latin, French,
+    Greek ...) that may also print Hebrew: the middles of a few pages are read
+    with the book's model and the Hebrew one together; Hebrew on any of them
+    means the book is read with both, so its Hebrew is not read as Latin junk."""
+    seen, found = [], False
+    for img in images:
+        n = letters_by_script(_read_middle(img, f"{langs}+{heb}", tessdata))
+        total, h = sum(n.values()), n.get("Hebrew", 0)
+        yes = h >= HEBREW_PAGE_LETTERS and h >= HEBREW_PAGE_SHARE * max(1, total)
+        found = found or yes
+        seen.append(f"{img.name}: {h} of {total} letters Hebrew")
+    return {"hebrew": found, "why": ", ".join(seen)}
+
+
 def detect_book(images: list[Path], tessdata: str | None = None) -> dict:
     """{"language", "script", "why"} for a book from a few of its pages:
     the alphabet most pages are in, then the language by the words read."""

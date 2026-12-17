@@ -1123,6 +1123,29 @@ def _detect_source(work: Path, imgs: list[Path]) -> str:
     return found["language"]
 
 
+def _hebrew_too(work: Path, pages: list[tuple[Path, str]], langs: str, heb: str) -> bool:
+    """A book in another alphabet that also prints Hebrew (alphabets.hebrew_too),
+    judged once from up to eight pages spread over the book and kept in
+    WORK/hebrew_too.json, so pages added later are read the same way."""
+    f = work / "hebrew_too.json"
+    try:
+        found = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = None
+    if not isinstance(found, dict) or "hebrew" not in found:
+        imgs = [p for p, _ in pages]
+        k = len(imgs)
+        picks = sorted({round(i * (k - 1) / 7) for i in range(8)}) if k > 8 else range(k)
+        found = alphabets.hebrew_too([imgs[i] for i in picks], langs, heb, TESSDATA) if imgs \
+            else {"hebrew": False, "why": "no pages"}
+        if imgs:
+            fileio.write_json(f, found)
+    if found["hebrew"]:
+        print(f"the book prints Hebrew too: read with the Hebrew model as well ({found.get('why', '')})",
+              flush=True)
+    return bool(found["hebrew"])
+
+
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
@@ -1228,6 +1251,8 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
         got = alphabets.setup(source, TESSDATA)
         if got:
             TESSDATA, langs = got
+            if flow.script_of(source) is not flow.SCRIPTS["rtl_hebrew"] and _hebrew_too(work, pages, langs, heb):
+                langs = f"{langs}+{heb}"     # Latin and Hebrew side by side: each read in its own letters
             print(f"reading the book as {source} with tesseract's '{langs}' model", flush=True)
         else:
             print(f"no model for {source} could be had; reading the book as before (eng+heb)", flush=True)
