@@ -793,6 +793,26 @@ def _failed_before(lp: Path) -> bool:
         return False
 
 
+def _retry_offline(layout_dir: Path, imgs: list[Path], rashi_on: bool, google_on: bool) -> int:
+    """Pages read with the local OCR alone because a web reader could not be
+    reached ("network" in the layout) are read again once it can be: their
+    layouts are taken away here, so this run reads them afresh. Returns how many."""
+    offline = []
+    for img in imgs:
+        lp = layout_dir / (img.stem + ".json")
+        try:
+            if lp.exists() and json.loads(lp.read_text(encoding="utf-8")).get("network"):
+                offline.append(lp)
+        except (OSError, ValueError):
+            continue
+    if not offline or not (google_on or (rashi_on and rashi.model_or_none(TESSDATA) is not None)):
+        return 0
+    for lp in offline:
+        lp.unlink(missing_ok=True)
+    print(f"the web readers can be reached again: reading {len(offline)} page(s) read offline again", flush=True)
+    return len(offline)
+
+
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
                adapted: dict | None = None, single: bool = False) -> Path:
@@ -814,7 +834,22 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
                              rashi_mode, heb, gkey, adapted, single)
     except Exception as e:
         import traceback
+        from . import net
         why = f"{type(e).__name__}: {e}"
+        if net.is_network_error(e) and (rashi_mode != "off" or gkey):
+            # a reader on the web could not be reached: read the page with the
+            # local OCR alone, and say so, rather than lose the whole page
+            print(f"note: {img.name}: a web reader could not be reached ({net.describe(e)}); "
+                  "reading it with the local OCR only", file=sys.stderr, flush=True)
+            try:
+                _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
+                              "off", heb, None, adapted, single)
+                lay = json.loads(lp.read_text(encoding="utf-8"))
+                lay["network"] = f"a web reader could not be reached ({net.describe(e)})"
+                fileio.write_json(lp, lay)
+                return lp
+            except Exception as e2:  # noqa: BLE001 - reported below like any other failure
+                e, why = e2, f"{type(e2).__name__}: {e2}"
         print(f"ERROR: {img.name} could not be read ({why}); going on with the next page", flush=True)
         traceback.print_exc(file=sys.stderr)
         if adapted and lp.exists():
@@ -876,9 +911,20 @@ def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, 
         data["curl"] = info["curl"]
         if adapted:
             data["adapted"] = True
+        if rashi_mode != "off" and rashi.NETWORK_PROBLEM and flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]:
+            data["network"] = rashi.NETWORK_PROBLEM
         if gkey:
             from . import google_ocr
-            google_ocr.apply(data, google_ocr.annotate(img, gkey))
+            from . import net
+            try:
+                ans = google_ocr.annotate(img, gkey)
+            except Exception as e:  # noqa: BLE001 - offline: the page keeps the local reading
+                if not net.is_network_error(e):
+                    raise
+                data["network"] = f"Google Vision could not be reached ({net.describe(e)})"
+                print(f"note: {img.name}: {data['network']}; kept the local OCR reading", file=sys.stderr, flush=True)
+            else:
+                google_ocr.apply(data, ans)
     data["source"] = src_name
     fileio.write_json(lp, data)
     print(f"extracted {img.name}: {len(data['segments'])} segments", flush=True)
@@ -1174,19 +1220,22 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
         else:
             print(f"no model for {source} could be had; reading the book as before (eng+heb)", flush=True)
     hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+    _retry_offline(layout_dir, [img for img, _ in pages], hebrew and rashi_mode != "off", bool(gkey))
     jobs += [(img, name, layout_dir, version, langs, dewarp, keep_lang, source, target,
               rashi_mode, heb, gkey, None, single) for img, name in pages]
     if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
-        rashi.ensure_model(TESSDATA)   # downloaded once here, not by every worker at once
+        rashi.model_or_none(TESSDATA)   # downloaded once here, not by every worker at once
     out = _read_pages(jobs, workers, progress)
     if version == 3 and hebrew and rashi_mode != "off" and adapt != "off":
         lays = {lp: json.loads(lp.read_text(encoding="utf-8")) for lp in out}
         if not all(x.get("adapted") for x in lays.values()):
-            base = rashi.ensure_model(TESSDATA)
+            base = rashi.model_or_none(TESSDATA)
             # tuned on an earlier run (some pages were read with it): the
             # same reader goes on; else the book is judged, and tuned if it needs it
             tuned = _adapt.tuned_model(work) if any(x.get("adapted") for x in lays.values()) else None
-            if tuned:
+            if base is None:     # offline: no Rashi reader to tune
+                tuned = None
+            elif tuned:
                 print("reading the new pages with the reader tuned to this book", flush=True)
             else:
                 tuned = _adapt.tune(work, out, base, force=adapt == "on")

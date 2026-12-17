@@ -109,6 +109,31 @@ def ensure_model(tessdata: str | Path | None = None) -> Path:
     return d
 
 
+NETWORK_PROBLEM = ""   # why the model could not be downloaded in this process ("" = no problem)
+
+
+def model_or_none(tessdata: str | Path | None = None) -> Path | None:
+    """ensure_model(), or None when the download failed for want of a
+    connection (noted in NETWORK_PROBLEM and not tried again in this
+    process): the pages are then read with the local OCR alone. Any other
+    failure is raised as before."""
+    global NETWORK_PROBLEM
+    if NETWORK_PROBLEM:
+        if tessdata and (Path(tessdata) / f"{MODEL}.traineddata").exists():
+            return Path(tessdata)
+        f = cache_dir() / f"{MODEL}.traineddata"
+        return cache_dir() if f.exists() and _sha(f) == SHA256 else None
+    try:
+        return ensure_model(tessdata)
+    except Exception as e:  # noqa: BLE001 - only a network failure is passed over
+        from . import net
+        if not net.is_network_error(e):
+            raise
+        NETWORK_PROBLEM = f"the {MODEL} Rashi-script reader could not be downloaded ({net.describe(e)})"
+        print(f"note: {NETWORK_PROBLEM}; reading with the local OCR only", file=sys.stderr, flush=True)
+        return None
+
+
 def _crop(im: Image.Image, bbox, body: float) -> Image.Image:
     """A line with a thin margin round it, scaled up so letter bodies are
     about 30 px high (photos of a whole daf give Rashi letters of 10-20 px,
@@ -305,6 +330,9 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     side = {id(ln): level.get(sg.get("stream"), 0) >= 1 for sg in todo for ln in sg["lines"]}
     if not lines:
         return 0
+    model = model_or_none(tessdata)
+    if model is None and NETWORK_PROBLEM:   # could not be downloaded: the page keeps its `heb` reading
+        return 0
     # A page that is square type throughout is read by the model only to
     # vote, and the reading is then thrown away: read just enough lines to
     # settle the vote (_vote_sample), the rest only if it is not settled.
@@ -314,7 +342,7 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
         from . import lexicon
         if sample:
             lex = lexicon.load()
-            for ln, w in zip(sample, _read_raw(im, sample, ensure_model(tessdata))):
+            for ln, w in zip(sample, _read_raw(im, sample, model)):
                 raw[id(ln)] = w
             reading = {i: lexicon.line_text(w, lex) for i, w in raw.items()}
         else:
@@ -326,11 +354,11 @@ def apply(im: Image.Image, segments: list[dict], streams: list[dict], mode: str 
     dwords: list = []
     if raw:
         rest = [ln for ln in lines if id(ln) not in raw]
-        for ln, w in zip(rest, _read_raw(im, rest, ensure_model(tessdata))):
+        for ln, w in zip(rest, _read_raw(im, rest, model)):
             raw[id(ln)] = w
         got = _finish([raw[id(ln)] for ln in lines], words_out=dwords)
     else:
-        got = read_lines(im, lines, ensure_model(tessdata), words_out=dwords)
+        got = read_lines(im, lines, model, words_out=dwords)
     # The main text is set in Rashi script only in some books (responsa,
     # many acharonim): a main-text stream counts as Rashi script when the
     # model reads most of its lines clearly better than `heb` (square type

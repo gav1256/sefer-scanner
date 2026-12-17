@@ -1027,6 +1027,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             st = page_stats(gray, per[pi], box, hebrew, lex, hf[pi]) if gray is not None else {"lines": len(per[pi])}
             if lay.get("error"):     # the reader failed on this page (extract._read_page)
                 st["error"] = str(lay["error"])
+            if lay.get("network"):   # read with the local OCR alone: a web reader was out of reach
+                st["network"] = str(lay["network"])
             st["contents"] = contents_page(segs_of[pi])
             side = ""
             if len(parts) == 2:
@@ -1077,6 +1079,7 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
                   {k: (round(v, 3) if isinstance(v, float) else v) for k, v in s["stats"].items() if k != "words"})
         print("book", book)
     pages = []
+    offline: list[dict] = []       # pages a web reader could not help with (net.py)
     for s in slots:
         iss = _issues(s["stats"], book)
         if any(i["kind"] in ("confidence", "cut", "words") and i["level"] == "rescan" for i in iss) \
@@ -1085,8 +1088,15 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
             if s["stats"]["turned"]:
                 iss = _issues(s["stats"], book)
         if s["stats"].get("error"):
+            from .net import looks_like_network
+            if looks_like_network(s["stats"]["error"]):
+                # the photo is not at fault: the connection is (offline, or certificates)
+                offline.append({**_ref(s), "read": False, "why": s["stats"]["error"]})
+                continue
             iss = [{"kind": "error", "level": "rescan",
                     "text": f"the page could not be read ({_short(s['stats']['error'])})"}]
+        if s["stats"].get("network"):
+            offline.append({**_ref(s), "read": True, "why": s["stats"]["network"]})
         if iss:
             pages.append({"image": s["image"], "key": s["key"], "file": s["file"], "pdf_page": s["pdf_page"],
                           "side": s["side"], "printed": s["printed"], "issues": iss,
@@ -1160,6 +1170,8 @@ def check(work: Path, write: bool = True, upload_names: dict[str, str] | None = 
               "book": {k: round(v, 3) for k, v in book.items()},
               "sequence": problems, "pages_to_check": pages, "unclear": spots, "unclear_words": word_spots,
               "swapped": swapped,
+              # one entry per photo read without a web reader that was out of reach
+              "offline": list({o["key"]: o for o in offline}.values()),
               # every image in reading order with its page number, and whether that
               # number was read on the page or assumed from the pages around it
               "page_numbers": [{**_ref(s), "slot": i} for i, s in enumerate(slots)]}
@@ -1464,6 +1476,15 @@ def rescan_list(report: dict) -> list[dict]:
         verb = "Retake" if level == "rescan" else "Check"
         out.append({"action": "retake" if level == "rescan" else "check", "where": ref,
                     "text": f"{verb} {describe({**ref, 'printed': ''})}: " + "; ".join(reasons) + "."})
+    off = report.get("offline") or []
+    if off:
+        unread = [o for o in off if not o.get("read")]
+        why = _short(off[0].get("why", ""), 90)
+        text = (f"{len(off)} photo{'s were' if len(off) > 1 else ' was'} read without the online reader"
+                f"{'' if not unread else f' ({len(unread)} not read at all)'}, because it could not be "
+                f"reached ({why}). The photos are fine: nothing needs to be photographed again. Check the "
+                "internet connection, then read the pages again for the best text.")
+        out.append({"action": "network", "pages": off, "text": text})
     for u in report.get("unclear", []):
         out.append({"action": "unclear", "where": u["where"], "seg": u["seg"], "crop": u["crop"], "ocr": u["ocr"],
                     "clear": u.get("clear", False),
@@ -1472,7 +1493,8 @@ def rescan_list(report: dict) -> list[dict]:
                             "reader try." if u.get("clear") else
                             f"Unclear spot on {describe(u['where'])}: OCR read “{_short(u['ocr'])}”. Send a "
                             "clear close-up photo of it, or type the text."})
-    order = {"order": 0, "add": 1, "retake": 2, "move": 3, "remove": 4, "unclear": 5, "check": 6, "assumed": 7}
+    order = {"network": -1, "order": 0, "add": 1, "retake": 2, "move": 3, "remove": 4, "unclear": 5, "check": 6,
+             "assumed": 7}
     # a page that is most likely blank comes after the photos to check
     out.sort(key=lambda e: 6.5 if e.get("blank") else order[e["action"]])
     return out
