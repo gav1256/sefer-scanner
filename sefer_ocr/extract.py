@@ -1067,7 +1067,8 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     0. marks.drop_stray_layouts: words read as raised note markers (a lone
        marker that no note of its page or the next opens with and that
        the book's markers do not run through) go back into the text
-    1. adapt.fix_square: a reader's letter confusions in this typeface
+    1. adapt.fix_square: a reader's letter confusions in this typeface;
+       adapt.fix_strong: those of a face it hardly knows, known words too
     2. adapt.fix_split_chet: ח printed as two zayins
     3. adapt.fix_display: look-alikes in headings, titles and contents
     4. known.fix_layouts: lines of Tanakh and Onkelos (known_text 'off': not done)
@@ -1088,6 +1089,7 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
             print(f"{n} stray note markers put back into the text", flush=True)
     if version == 3 and hebrew:
         _adapt.fix_square(layouts)
+        _adapt.fix_strong(layouts)
         _adapt.fix_split_chet(layouts)
         _adapt.fix_display(layouts)
         if known_text != "off":

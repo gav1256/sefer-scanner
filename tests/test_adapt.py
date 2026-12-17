@@ -213,3 +213,34 @@ def test_book_passes_leave_a_box_the_person_fixed(tmp_path, monkeypatch):
     assert adapt.fix_square([lp]) == 3 and adapt.fix_split_chet([lp]) == 4
     got = json.loads(lp.read_text(encoding="utf-8"))["segments"][1]
     assert got == typed
+
+
+def test_strong_pairs_need_a_face_that_is_misread_all_through():
+    lex = {"שנה": 5000, "סנה": 60, "שלו": 4000, "לו": 60000, "לז": 1500, "ומה": 8000, "זמה": 200,
+           "הוא": 9000, "של": 20000, "סם": 40, "שם": 9000}
+    clean = Counter({"שנה": 40, "שלו": 20, "לו": 60, "ומה": 10, "הוא": 80, "של": 90, "שם": 20})
+    assert adapt.strong_pairs(clean, lex) == {}
+    poor = Counter({"סנה": 30, "סלו": 15, "לז": 40, "זמה": 10, "הוא": 80, "סל": 70, "סם": 20})
+    pairs = adapt.strong_pairs(poor, lex)
+    assert [b for b, _ in pairs["ס"]] == ["ש"] and [b for b, _ in pairs["ז"]] == ["ו"]
+
+
+def test_strong_word_swaps_known_words_only_for_far_commoner_ones():
+    lex = {"שנה": 5000, "סנה": 60, "לו": 60000, "לז": 1500, "מזל": 300, "מיל": 20, "סוס": 400, "שוש": 90}
+    pairs = {"ס": [("ש", 0.3)], "ז": [("ו", 0.12)]}
+    assert adapt.strong_word("סנה", pairs, lex) == "שנה"
+    assert adapt.strong_word("לז", pairs, lex) == "לו"
+    assert adapt.strong_word("מזל", pairs, lex) == "מזל"       # no likelier word
+    assert adapt.strong_word("סוס", pairs, lex) == "סוס"       # שוש too rare to win
+    assert adapt.strong_word("סלז", pairs, {**lex, "שלו": 4000}) == "שלו"   # two swaps for an unknown word
+
+
+def test_fix_strong_leaves_a_book_read_well(tmp_path, monkeypatch):
+    import json
+    lex = {"שנה": 5000, "סנה": 60, "לו": 60000, "הוא": 9000}
+    monkeypatch.setattr(adapt.lexicon, "load", lambda: lex)
+    lines = [{"text": "שנה לו הוא סנה", "bbox": [0, 0, 10, 10]}] * 5
+    lp = tmp_path / "p.json"
+    lp.write_text(json.dumps({"extractor": 3, "segments": [{"lines": lines, "text": ""}]}, ensure_ascii=False),
+                  encoding="utf-8")
+    assert adapt.fix_strong([lp]) == 0

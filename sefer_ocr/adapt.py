@@ -55,6 +55,9 @@ from . import lexicon
 GATE_OOV = 0.04        # share of words not in the list from which a book is adapted
 MIN_WORDS = 1500       # words read in Rashi-pass lines needed to judge
 MIN_LINES = 150        # labelled lines needed to train
+GATE_POOR = 0.08       # a book this hard to read (a face the reader barely knows) ...
+MIN_LINES_POOR = 60    # ... is tuned from fewer lines: a short book (16 pages of Vaybertaytsh
+                       # type: 93 lines) gains more from a small tuning than it risks
 MAX_LINES = 3000
 MIN_WORDS_LINE = 4     # words a labelled line must have
 PAIR_MIN = 10          # a letter pair must fix this many words ...
@@ -221,7 +224,7 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
         fileio.run([tess, str(png), str(png.with_suffix("")), "--tessdata-dir", str(model_dir),
                         "-l", model, "--psm", "13", str(cfg)], capture_output=True, env=one)
     lst = sorted(data.glob("*.lstmf"))
-    if len(lst) < MIN_LINES:
+    if len(lst) < MIN_LINES_POOR:
         return None
     (data / "list.txt").write_text("\n".join(str(p) for p in lst) + "\n", encoding="utf-8")
     with tempfile.TemporaryDirectory() as d:
@@ -256,7 +259,8 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
     d = work / "adapt"
     shutil.rmtree(d / "lines", ignore_errors=True)
     n_lab = make_labels(work, layouts, lex, d / "lines")
-    if n_lab < MIN_LINES:
+    need = MIN_LINES_POOR if rate >= GATE_POOR else MIN_LINES
+    if n_lab < need:
         print(f"note: only {n_lab} clean lines to learn from; the reader is not tuned", flush=True)
         return None
     got = train(d / "lines", model_dir, d / "model")
@@ -418,6 +422,135 @@ def _fix_reader(lays: dict, reader: str, lex: dict[str, int]) -> int:
     if changed:
         print(f"{'square-type' if not reader else reader} confusions: "
               + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al)
+              + f" ({changed} lines fixed)", flush=True)
+    return changed
+
+
+# A face the reader hardly knows (Vaybertaytsh, the "Tzeina u-Re'ina" type of
+# Yiddish and popular Hebrew books: ש and final ם drawn like ס, final ן and ו
+# like ז, צ like כ) is misread so often that a misread letter makes a word of
+# the list as often as not: סנה for שנה, לז for לו, אז for או, ימכא for ימצא.
+# fix_square leaves known words alone; for such a book that keeps most errors.
+STRONG_LOOKALIKE = SQUARE_LOOKALIKE | RASHI_LOOKALIKE | {frozenset(p) for p in ("זן", "זי", "אח", "הם", "כצ", "כפ")}
+STRONG_RATE = 0.05      # a pair is this face's own when it explains this share of the letter's readings ...
+STRONG_COUNT = 6        # ... in at least this many words read
+STRONG_KNOWN = 50       # a known word is swapped only for a word the list holds this often ...
+STRONG_MARGIN = 2.0     # ... and that wins by this factor once the pair's rate is weighed in
+STRONG_RATIO = 20       # (learning) a known word counts as a misread when a swap is this much commoner
+
+
+def strong_pairs(words: Counter, lex: dict[str, int]) -> dict[str, list[tuple[str, float]]]:
+    """The look-alike pairs a face confuses all through the book: {read: [(true, rate)]},
+    counting misreads that make words of the list (far rarer ones) as well
+    as those that make none. A face the reader knows gives none: its pairs
+    stay well under STRONG_RATE."""
+    pair: Counter = Counter()
+    letters: Counter = Counter()
+    for w, c in words.items():
+        for ch in w:
+            letters[ch] += c
+    for w, c in words.items():
+        if len(w) < 2:
+            continue
+        f0 = lex.get(w, 0)
+        fixes = set()
+        for i, a in enumerate(w):
+            for b in LETTERS:
+                if b == a or frozenset(a + b) not in STRONG_LOOKALIKE:
+                    continue
+                fs = lex.get(_swap(w, i, b), 0)
+                if (f0 < lexicon.MIN_COUNT and fs >= 5) or (f0 >= lexicon.MIN_COUNT and fs >= max(STRONG_KNOWN, STRONG_RATIO * f0)):
+                    fixes.add((a, b))
+        for p in fixes:
+            pair[p] += c / len(fixes)
+    out: dict[str, list[tuple[str, float]]] = {}
+    for (a, b), c in pair.items():
+        r = c / letters[a]
+        if c >= STRONG_COUNT and r >= STRONG_RATE:
+            out.setdefault(a, []).append((b, min(r, 0.9)))
+    return out
+
+
+def strong_word(w: str, pairs: dict, lex: dict[str, int]) -> str:
+    """W read in a face with these strong confusions: the likeliest word,
+    weighing how common each candidate is against how often the face makes
+    the swap (one swap for a word of the list, up to two for one not in it)."""
+    if len(w) < 2:
+        return w
+    f0 = lex.get(w, 0)
+    known = f0 >= lexicon.MIN_COUNT
+    best_score, best = math.log(f0 + 1) + math.log(STRONG_MARGIN), w
+    pos = [(i, pairs[c]) for i, c in enumerate(w) if c in pairs]
+    for k in ((1,) if known else (1, 2)):
+        for combo in itertools.combinations(pos, k):
+            for pick in itertools.product(*[al for _, al in combo]):
+                s, score = w, 0.0
+                for (i, _), (b, r) in zip(combo, pick):
+                    s = _swap(s, i, b)
+                    score += math.log(r / (1 - r))
+                fs = lex.get(s, 0)
+                if fs < (STRONG_KNOWN if known else 5):
+                    continue
+                score += math.log(fs + 1) + (0 if known else 3)
+                if score > best_score:
+                    best_score, best = score, s
+        if best != w:
+            break
+    return best
+
+
+def fix_strong(layouts: list[Path]) -> int:
+    """Undo the confusions of a face the reader hardly knows (see
+    STRONG_LOOKALIKE), in known words too, over the whole book (tuned pages
+    included: a short book's tuning leaves many). Pointed words,
+    abbreviations, Yiddish lines and boxes a person or other readers settled
+    are left. Returns the number of lines changed."""
+    lex = lexicon.load()
+    if lex is None:
+        return 0
+    lays = {}
+    for lp in layouts:
+        lay = json.loads(lp.read_text(encoding="utf-8"))
+        if lay.get("extractor") == 3:
+            lays[lp] = lay
+
+    def mine(ln):
+        return bool(ln.get("text")) and not yiddish_line(ln["text"])
+    words = Counter(w for lay in lays.values() for s in lay["segments"] if not s.get("fixed_by")
+                    for ln in s["lines"] if mine(ln)
+                    for t in _POINTS.sub("", ln["text"]).split() if not _ABBREV.search(t)
+                    for w in _WORD.findall(t))
+    pairs = strong_pairs(words, lex)
+    if not pairs:
+        return 0
+
+    def token(m):
+        t = m.group(0)
+        if _POINTS.search(t) or _ABBREV.search(t):
+            return t
+        return _WORD.sub(lambda mm: strong_word(mm.group(0), pairs, lex), t)
+    changed = 0
+    for lp, lay in lays.items():
+        n = 0
+        for s in lay["segments"]:
+            if s.get("fixed_by"):
+                continue
+            hit = False
+            for ln in s["lines"]:
+                if mine(ln):
+                    t = re.sub(r"\S+", token, ln["text"])
+                    if t != ln["text"]:
+                        ln["text"], hit = t, True
+                        n += 1
+            if hit:
+                s["text"] = join_lines(ln["text"] for ln in s["lines"] if ln["text"])
+        if n:
+            lay["strong_pairs"] = {a: [b for b, _ in al] for a, al in pairs.items()}
+            fileio.write_json(lp, lay)
+            changed += n
+    if changed:
+        print("a face the reader hardly knows: "
+              + ", ".join(f"{a}->{b} {100 * r:.0f}%" for a, al in pairs.items() for b, r in al)
               + f" ({changed} lines fixed)", flush=True)
     return changed
 
