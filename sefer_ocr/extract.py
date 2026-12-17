@@ -28,6 +28,7 @@ from PIL import Image, ImageFilter
 from . import fileio
 from . import flow
 from . import language
+from . import mixed
 from .fileio import save_png
 from . import layout as L
 from . import preprocess
@@ -815,7 +816,7 @@ def _retry_offline(layout_dir: Path, imgs: list[Path], rashi_on: bool, google_on
 
 def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: str, dewarp: bool,
                keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
-               adapted: dict | None = None, single: bool = False) -> Path:
+               adapted: dict | None = None, single: bool = False, mix: dict | None = None) -> Path:
     """Read one page image into layout_dir/<stem>.json (kept if it is
     there). adapted: read the page again with the book's tuned model; the
     layout there stays until the new one is complete and takes its place.
@@ -831,7 +832,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
         return lp
     try:
         return _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
-                             rashi_mode, heb, gkey, adapted, single)
+                             rashi_mode, heb, gkey, adapted, single, mix)
     except Exception as e:
         import traceback
         from . import net
@@ -843,7 +844,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
                   "reading it with the local OCR only", file=sys.stderr, flush=True)
             try:
                 _read_page_to(lp, img, src_name, version, langs, dewarp, keep_lang, source, target,
-                              "off", heb, None, adapted, single)
+                              "off", heb, None, adapted, single, mix)
                 lay = json.loads(lp.read_text(encoding="utf-8"))
                 lay["network"] = f"a web reader could not be reached ({net.describe(e)})"
                 fileio.write_json(lp, lay)
@@ -868,7 +869,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
 
 def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, dewarp: bool,
                   keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
-                  adapted: dict | None = None, single: bool = False) -> Path:
+                  adapted: dict | None = None, single: bool = False, mix: dict | None = None) -> Path:
     global TESSDATA
     if not adapted:
         upright(img)
@@ -891,21 +892,29 @@ def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, 
             kl = keep_lang
         elif (flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"] and langs == "eng+heb"
               and flow.script_of(target) is flow.SCRIPTS.get("latin")):
-            kl = "eng"
+            # ... or with the book's other Latin-letter languages too (mixed.py: "fra+eng")
+            kl = (mix or {}).get("keep") or "eng"
         other = alphabets.page_reading(img, source, TESSDATA) if alphabets.handles(source) else None
+        if other is None and mix and mix.get("pages"):
+            # a page in the alphabet of another of the book's languages (mixed.py)
+            other = mixed.page_reading(img, source, mix, TESSDATA)
         if other:
             # a page printed in another alphabet than the book's (a Russian
             # title page in a French book): read with that alphabet's model
             book_tessdata, TESSDATA = TESSDATA, other[2]
             try:
                 data = analyse_v3(img, other[1], gutter=info["gutter"], source=other[0], target=target,
-                                  keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+                                  keep_lang=kl, rashi_mode=rashi_mode,
+                                  heb_model=next((pg["heb"] for pg in (mix or {}).get("pages", [])
+                                                  if pg["language"] == other[0] and pg.get("heb")), heb))
             finally:
                 TESSDATA = book_tessdata
             data["alphabet"] = {"language": other[0], "model": other[1], "book": source}
         else:
             data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
                               keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+            # Latin, French ... in a Hebrew book going into English: translated, not kept (mixed.py)
+            mixed.translate_kept(data, mix, target)
             if alphabets.handles(source):
                 data["alphabet"] = {"language": source, "model": langs}
         data["curl"] = info["curl"]
@@ -1143,13 +1152,13 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
             english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
             workers: int | None = None, single_pages: bool = False, progress=None,
-            second: str = "off") -> list[Path]:
+            second: str = "off", also=None) -> list[Path]:
     """Read a book: the same as read_book (the name the command line and
     older callers use)."""
     return read_book(inputs, work, dpi=dpi, langs=langs, version=version, dewarp=dewarp, tessdata=tessdata,
                      keep_lang=keep_lang, source=source, target=target, rashi_mode=rashi_mode,
                      hebrew_model=hebrew_model, english_ocr=english_ocr, adapt=adapt, known_text=known_text,
-                     workers=workers, single_pages=single_pages, progress=progress, second=second)
+                     workers=workers, single_pages=single_pages, progress=progress, second=second, also=also)
 
 
 def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
@@ -1158,7 +1167,7 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
               rashi_mode: str = "auto", hebrew_model: str = "rivok",
               english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
               workers: int | None = None, single_pages: bool = False, progress=None,
-              second: str = "off") -> list[Path]:
+              second: str = "off", also=None) -> list[Path]:
     """The one way a book is read (the command line, and the desktop app for
     PDFs, photos and a scanner app's single pages): every input page not
     read yet is read into work/layout/, then the book's passes are run
@@ -1186,7 +1195,12 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
     second: 'heocr' reads the doubtful lines of a book in Hebrew letters
     again with a reader that is not Tesseract and merges word by word
     (second.py; needs onnxruntime, downloads a 16 MB model once); 'off'
-    (default) does not.
+    (default) does not. also: the book's other languages, up to two
+    ("Yiddish", "English", "French", "Hebrew" ...; mixed.py): their models
+    are read with the book's, and a page printed in one of their alphabets
+    is read as that language. None (the default): a book in another
+    alphabet is looked at for Hebrew it prints as well (_hebrew_too); a
+    list, even an empty one, reads those languages and no others.
 
     Pages added later: a page that has its layout is not read again, so a
     run after new photos were added reads only those; the book's passes
@@ -1239,15 +1253,26 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
         got = alphabets.setup(source, TESSDATA)
         if got:
             TESSDATA, langs = got
-            if flow.script_of(source) is not flow.SCRIPTS["rtl_hebrew"] and _hebrew_too(work, pages, langs, heb):
+            # (only when the book's other languages are not given: a book set to its one
+            # language reads that language alone)
+            if flow.script_of(source) is not flow.SCRIPTS["rtl_hebrew"] and also is None \
+                    and _hebrew_too(work, pages, langs, heb):
                 langs = f"{langs}+{heb}"     # Latin and Hebrew side by side: each read in its own letters
             print(f"reading the book as {source} with tesseract's '{langs}' model", flush=True)
         else:
             print(f"no model for {source} could be had; reading the book as before (eng+heb)", flush=True)
+    mix = None
+    if version >= 2 and mixed.normalize(source, also):
+        mix = mixed.plan(source, also, langs, heb, TESSDATA)
+        for note in mix.pop("notes"):
+            print(f"note: {note}", flush=True)
+        TESSDATA, langs, heb = mix.pop("tessdata"), mix.pop("langs"), mix.pop("heb")
+        print(f"the book's other languages: {', '.join(mix['also'])} (reading with "
+              f"'{heb if flow.script_of(source) is flow.SCRIPTS['rtl_hebrew'] else langs}')", flush=True)
     hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
     _retry_offline(layout_dir, [img for img, _ in pages], hebrew and rashi_mode != "off", bool(gkey))
     jobs += [(img, name, layout_dir, version, langs, dewarp, keep_lang, source, target,
-              rashi_mode, heb, gkey, None, single) for img, name in pages]
+              rashi_mode, heb, gkey, None, single, mix) for img, name in pages]
     if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
         rashi.model_or_none(TESSDATA)   # downloaded once here, not by every worker at once
     out = _read_pages(jobs, workers, progress)
@@ -1273,7 +1298,7 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
                     if old.get("adapted") or old.get("error"):
                         continue
                     again.append((*job[:1], old.get("source", job[0].name), *job[2:12],
-                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}, single))
+                                  {"gutter": old.get("gutter"), "curl": old.get("curl")}, single, mix))
                 _read_pages(again, workers, progress)
                 # text the person typed for a spot, or other readers settled, stays
                 from . import rescan as _rescan

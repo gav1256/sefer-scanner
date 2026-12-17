@@ -62,6 +62,10 @@ def main(argv=None):
                         "Italian, Latin, Russian, 'Russian (pre-1918)', Ukrainian, Greek, 'Ancient Greek', Arabic, "
                         "Portuguese: read with that language's tesseract model (downloaded once, Apache-2.0); "
                         "auto: found from three of the book's pages")
+    s.add_argument("--also", default=None,
+                   help="the book's other languages, up to two, comma-separated (e.g. 'Yiddish,English'): "
+                        "their models are read with the book's, and a page printed in one of their alphabets "
+                        "is read as that language")
     s.add_argument("--target", default="Hebrew",
                    help="language it will be translated into (text already in it is kept)")
     s.add_argument("--single-pages", action="store_true",
@@ -111,7 +115,7 @@ def main(argv=None):
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
             english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text,
             workers=a.workers, single_pages=a.single_pages,
-            second=a.second_reader)
+            second=a.second_reader, also=a.also)
 
 
 if __name__ == "__main__":
