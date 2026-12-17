@@ -50,6 +50,8 @@ SCRIPTS = {
     "rtl_hebrew": re.compile(r"[֐-׿יִ-ﭏ]"),
     "arabic": re.compile(r"[؀-ۿ]"),
     "latin": re.compile(r"[A-Za-zÀ-ɏ]"),
+    "cyrillic": re.compile(r"[Ѐ-ӿԀ-ԯ]"),
+    "greek": re.compile(r"[Ͱ-Ͽἀ-῾]"),
 }
 CLOSING = (".", ":", "׃", "!", "?", ".\"", ".”", ":\"")
 
@@ -90,6 +92,10 @@ def script_of(lang: str) -> re.Pattern:
         return SCRIPTS["arabic"]
     if l in RTL_LANGS:
         return SCRIPTS["rtl_hebrew"]
+    from . import alphabets      # Russian, Greek... (alphabets.LANGUAGES)
+    other = alphabets.find(l)
+    if other and other.script in ("Cyrillic", "Greek"):
+        return SCRIPTS[other.script.lower()]
     return SCRIPTS["latin"]
 
 

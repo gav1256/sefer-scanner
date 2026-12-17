@@ -40,6 +40,7 @@ from . import doubt
 from . import elements
 from . import adapt as _adapt
 from . import known
+from . import alphabets
 
 # tesseract's OpenMP threads thrash when several pages run at once (a page can
 # take 20 min instead of 10 s); one thread per process is the documented fix
@@ -126,6 +127,7 @@ def _osd(img: Path) -> tuple[int, float]:
                            capture_output=True, text=True, timeout=120, encoding="utf-8", errors="replace").stdout
     except subprocess.TimeoutExpired:
         return 0, 0.0
+    alphabets.remember_osd(img, o)       # the page's alphabet, for books not in Hebrew letters
     m = re.search(r"Rotate: (\d+)", o)
     c = re.search(r"Orientation confidence: ([\d.]+)", o)
     return (int(m.group(1)) if m else 0), (float(c.group(1)) if c else 0.0)
@@ -527,6 +529,8 @@ def analyse_v3(img: Path, langs: str = "eng+heb", gutter: int | None = None,
             ink[~preprocess.paper_mask(np.array(crop))] = 0
             rows = _ocr_scaled(norm, p, langs, type_height(ink))
             words = [r for r in rows if r.get("level") == "5" and (r.get("text") or "").strip()]
+            if src_script is flow.SCRIPTS["greek"]:
+                words = alphabets.drop_mark_rows(words)    # rows of Greek accents read as lines
             vrules: list = []
             ink = flow.clean_ink(ink, np.array(norm), vrules)
             r = flow.analyse_page(ink, words, direction, src_script, keep_script, x0, pi, end_marks, vrules)
@@ -830,6 +834,7 @@ def _read_page(img: Path, src_name: str, layout_dir: Path, version: int, langs: 
 def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, dewarp: bool,
                   keep_lang: str, source: str, target: str, rashi_mode: str, heb: str, gkey: str | None,
                   adapted: dict | None = None, single: bool = False) -> Path:
+    global TESSDATA
     if not adapted:
         upright(img)
     flat = {"gutter": 0, "curl": []}     # a single flat page: 0 = no fold, nothing straightened
@@ -852,8 +857,22 @@ def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, 
         elif (flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"] and langs == "eng+heb"
               and flow.script_of(target) is flow.SCRIPTS.get("latin")):
             kl = "eng"
-        data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
-                          keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+        other = alphabets.page_reading(img, source, TESSDATA) if alphabets.handles(source) else None
+        if other:
+            # a page printed in another alphabet than the book's (a Russian
+            # title page in a French book): read with that alphabet's model
+            book_tessdata, TESSDATA = TESSDATA, other[2]
+            try:
+                data = analyse_v3(img, other[1], gutter=info["gutter"], source=other[0], target=target,
+                                  keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+            finally:
+                TESSDATA = book_tessdata
+            data["alphabet"] = {"language": other[0], "model": other[1], "book": source}
+        else:
+            data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
+                              keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+            if alphabets.handles(source):
+                data["alphabet"] = {"language": source, "model": langs}
         data["curl"] = info["curl"]
         if adapted:
             data["adapted"] = True
@@ -1030,6 +1049,25 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     return links
 
 
+def _detect_source(work: Path, imgs: list[Path]) -> str:
+    """--source auto: the book's language from three pages in its middle
+    (alphabets.detect_book), kept in WORK/alphabet.json so that pages added
+    later are read the same way. English when nothing can be told."""
+    f = work / "alphabet.json"
+    try:
+        found = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = None
+    if not found or not found.get("language"):
+        k = len(imgs)
+        picks = sorted({min(k - 1, max(0, k // 2 + d)) for d in (-1, 0, 1)}) if k > 3 else range(k)
+        found = alphabets.detect_book([imgs[i] for i in picks], TESSDATA) if imgs else {"language": ""}
+        found["language"] = found.get("language") or "English"
+        fileio.write_json(f, found)
+    print(f"the book looks like {found['language']} ({found.get('why', '')})", flush=True)
+    return found["language"]
+
+
 def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
             version: int = 3, dewarp: bool = True, tessdata: str | None = None,
             keep_lang: str = "heb", source: str = "English", target: str = "Hebrew",
@@ -1105,10 +1143,10 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
     layout_dir.mkdir(parents=True, exist_ok=True)
     pages_dir.mkdir(parents=True, exist_ok=True)
     workers = default_workers() if workers is None else max(1, int(workers))
-    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
     single = bool(single_pages)
     jobs: list[tuple] = []
     names = _page_names(inputs)
+    pages: list[tuple[Path, str]] = []
     for src in inputs:
         if src.suffix.lower() == ".pdf":
             imgs = render_pdf(src, pages_dir, dpi, prefix=names[src])
@@ -1124,8 +1162,20 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
                     print(f"ERROR: {src} could not be opened ({type(e).__name__}: {e})", flush=True)
                     dst.unlink(missing_ok=True)
             imgs = [dst]
-        jobs += [(img, src.name, layout_dir, version, langs, dewarp, keep_lang, source, target,
-                  rashi_mode, heb, gkey, None, single) for img in imgs]
+        pages += [(img, src.name) for img in imgs]
+    if version >= 2 and source.strip().lower() == "auto":
+        source = _detect_source(work, [p for p, _ in pages])
+    if version >= 2 and langs == "eng+heb" and alphabets.handles(source):
+        # a book in French, Russian, Greek, Arabic...: its language's model (alphabets.py)
+        got = alphabets.setup(source, TESSDATA)
+        if got:
+            TESSDATA, langs = got
+            print(f"reading the book as {source} with tesseract's '{langs}' model", flush=True)
+        else:
+            print(f"no model for {source} could be had; reading the book as before (eng+heb)", flush=True)
+    hebrew = flow.script_of(source) is flow.SCRIPTS["rtl_hebrew"]
+    jobs += [(img, name, layout_dir, version, langs, dewarp, keep_lang, source, target,
+              rashi_mode, heb, gkey, None, single) for img, name in pages]
     if workers > 1 and version == 3 and hebrew and rashi_mode != "off":
         rashi.ensure_model(TESSDATA)   # downloaded once here, not by every worker at once
     out = _read_pages(jobs, workers, progress)

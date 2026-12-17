@@ -1,0 +1,1197 @@
+{
+ "about": "Real scanned pages (and lines, words) in other alphabets with known text, for tools/eval_alphabets.py. Only names, places and checksums are kept here: the images and texts are fetched from each repository at the pinned commit at run time, into the cache, never committed.",
+ "sets": [
+  {
+   "language": "French",
+   "name": "343s_1824_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/343s_1824_2.jpg",
+   "image_sha256": "05726cce627fb25cd351676686220fb5f23f8407a4eabda636b2e9800e04240a",
+   "gt": "alto/343s_1824_2.xml",
+   "gt_sha256": "50985a3935cbef9f270abf01fa368afec3fec5027acc5f4d5cc9c5c8851614f0",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "1msc_1840_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1msc_1840_2.jpg",
+   "image_sha256": "088682f0d140a36053c872cb64b89883096ee9f68cecbf167f5c966c1fbac72f",
+   "gt": "alto/1msc_1840_2.xml",
+   "gt_sha256": "0593fdd2ddec76621e33492db08e845c64591638325a8bc8a880eae3c2297c41",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "1dkv_1863_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1dkv_1863_2.jpg",
+   "image_sha256": "d09fd5b05bf2d29591f3e97991c7c3474aa582c3a8cd2b2cc20db52a7d28126f",
+   "gt": "alto/1dkv_1863_2.xml",
+   "gt_sha256": "4d4f0cc7a7610498bb55e940bd042da8f0fa2baa58f443dd853b48247e242510",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "17b9_1886_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/17b9_1886_2.jpg",
+   "image_sha256": "c7320eb91e240ea98097a7698ab17c871c1704498b1935a8040007d4a6927e9f",
+   "gt": "alto/17b9_1886_2.xml",
+   "gt_sha256": "685d97e8b6ec51951b1d673cc52d4afd986ae4ebfd1c62b9e4fed7a07306b951",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "m38p_1902_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/m38p_1902_2.jpg",
+   "image_sha256": "27c7098d262deed3fba1adbf4aea188fd9836753c9118ed74c18c25eeb9b4603",
+   "gt": "alto/m38p_1902_2.xml",
+   "gt_sha256": "c8079c7c0e836a5ad700b8745730178dca2b3c9167993b5b91b74fe19dd05563",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "m35r_1921_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/m35r_1921_2.jpg",
+   "image_sha256": "b87541876068482b5e2693d95c68469c92060da20dc6bebbecd6fa8bbe197e67",
+   "gt": "alto/m35r_1921_2.xml",
+   "gt_sha256": "c851c2ec02b92733a45da1085ded890516405b0c0ffdaba8069b1c659441445f",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "m3j5_1941_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/m3j5_1941_2.jpg",
+   "image_sha256": "e3307e0f2b84acb70f53edd91aa4b4b038e4c5db99e48eb0d1e4b19ed2164727",
+   "gt": "alto/m3j5_1941_2.xml",
+   "gt_sha256": "be90762c02aeb98109b1b6d839940efba3a8a0b8d7a1a964d494f7413eaa7533",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "French",
+   "name": "3sgf_1989_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/3sgf_1989_2.jpg",
+   "image_sha256": "28c432b050b553d88ec36ddbc154cb610407b7ffe310cfd8084d4ca8139a746c",
+   "gt": "alto/3sgf_1989_2.xml",
+   "gt_sha256": "e9f75ab363f6385bce19a21f925287193410bc1758b4e6ecc626c903e8cf9d90",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "1f71_1643_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1f71_1643_2.jpg",
+   "image_sha256": "3d830ba6e4aa2e6ebd3d768d0acfbdefd21df1767f38563cbcb7a5d9ab9c4a73",
+   "gt": "alto/1f71_1643_2.xml",
+   "gt_sha256": "60a31529ae7ade9e3577d2d1f1088adfa57b740fffad284b4f2c1060b751b5fa",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "1f71_1643_3",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1f71_1643_3.jpg",
+   "image_sha256": "e2da330adf3cafff83976246149940c3c8393f174d72874ef183cb2d65bcb728",
+   "gt": "alto/1f71_1643_3.xml",
+   "gt_sha256": "ea65de9838131a4337c5cfc468d2a2b4437f63369f31bc9af95bb00f2e20ca25",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "1khm_1659_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1khm_1659_2.jpg",
+   "image_sha256": "54dbb4012c34675c942c32efacffb356c54ac793fca842ed8b8cbea83b3683c5",
+   "gt": "alto/1khm_1659_2.xml",
+   "gt_sha256": "66e1d545271a9ab7cec6f3d3ddc6c1179246dc3752e83c5d184396f86d4bec9e",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "1khm_1659_3",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/1khm_1659_3.jpg",
+   "image_sha256": "859b50b0dc29ac32c9c2383b5ddd3825ae1ffe76a3698aea0a6c06cea332c73b",
+   "gt": "alto/1khm_1659_3.xml",
+   "gt_sha256": "72c636d8080f03f13577fdb9d78c89d28568adb55ce93997d56751f3a64b2d68",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "33m5_1676_2",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/33m5_1676_2.jpg",
+   "image_sha256": "fdbec056dbfd05b939975e2484a51658d4503a12d6f6c1eb24bd1ab2b11bba93",
+   "gt": "alto/33m5_1676_2.xml",
+   "gt_sha256": "97249a1f9914952071f6e03a684779774ddeeb77ec33c7c4900531714f00511a",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "Latin",
+   "name": "33m5_1676_3",
+   "repo": "ksefil/NuBIS-OCR",
+   "commit": "7578be3b63615fc54d7068669d7ecd12ddbcfc96",
+   "image": "images/33m5_1676_3.jpg",
+   "image_sha256": "407263f3bd1788aeac2221469c98f0103d52e7dd60a3c999239422152bbd7dcc",
+   "gt": "alto/33m5_1676_3.xml",
+   "gt_sha256": "98a8a6cdb07cba9c889a83a15090428cd27cbf23b2b3b594a03319c2fb871e61",
+   "format": "alto",
+   "license": "CC-BY 4.0"
+  },
+  {
+   "language": "German",
+   "name": "1852_Basel.pdf_page_11",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1852_Basel_Rizzello/1852_Basel.pdf_page_11.png",
+   "image_sha256": "752b1b4aa8660ad77d37b722e8766edb2d9ebd43f6427d3ccd9253c35146f5ea",
+   "gt": "data/german/1852_Basel_Rizzello/1852_Basel.pdf_page_11.xml",
+   "gt_sha256": "339487d68291a59289353564d207a1c8ec1e639ae95d62f8d688ad3ebfe8e3ee",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "German",
+   "name": "1880_Bern.pdf_page_11",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1880_Bern_Berlincourt/1880_Bern.pdf_page_11.png",
+   "image_sha256": "9e65df7aac086c90aa95cc252f96de19cb05bb5e34e9ea14645832580fa18f74",
+   "gt": "data/german/1880_Bern_Berlincourt/1880_Bern.pdf_page_11.xml",
+   "gt_sha256": "68a6fe0b7e1e334b854a75a1afe4ea9ef4b05c93aed57a5e82be773115e467c6",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "German",
+   "name": "1886_Basel.pdf_page_11",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1886_Basel_Bickel/1886_Basel.pdf_page_11.png",
+   "image_sha256": "aa44a2e98f7f7408bc2ef9183aa618391047af5b5da65c3860cfe207d6ebe96e",
+   "gt": "data/german/1886_Basel_Bickel/1886_Basel.pdf_page_11.xml",
+   "gt_sha256": "8d63da6f3f7f739a8d46efc8195acf967c12e59950e34e2264010f22611324af",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "German",
+   "name": "1886_Zuerich_XitwB0w.pdf_page_11",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1886_Zuerich_Jeannot/1886_Zuerich_XitwB0w.pdf_page_11.png",
+   "image_sha256": "7757cc6db6e92a8efa635e81d9284dc2aa9079c3c7d8e79cc7333db125953a79",
+   "gt": "data/german/1886_Zuerich_Jeannot/1886_Zuerich_XitwB0w.pdf_page_11.xml",
+   "gt_sha256": "6f894f997123e3403227a602f203ed6e15dfaf1e4193198cf39f1c62bdcb54c4",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "German",
+   "name": "1887_St_Gallen.pdf_page_11",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1887_StGallen_berlincourt/1887_St_Gallen.pdf_page_11.png",
+   "image_sha256": "f0e425f7808349b8ab8578afaf50a4d89926d9b4c8432bb9b560032c5544dd1a",
+   "gt": "data/german/1887_StGallen_berlincourt/1887_St_Gallen.pdf_page_11.xml",
+   "gt_sha256": "2be9a844eb51c2692574c80f6d96d1cc5a4bad275081e1da7bb38619c0a731f2",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "German",
+   "name": "1887_Zuerich.pdf_page_10",
+   "repo": "FoNDUE-HTR/FONDUE-MLT-ART",
+   "commit": "08d6e83060a940b8084a0db3acb560e3ddbdcff9",
+   "image": "data/german/1887_Zuerich_Jaime/1887_Zuerich.pdf_page_10.png",
+   "image_sha256": "a4248f28ce834176168c5c3ca4e5f8e86f33a8332ea3cca1a8924f4f40d57d3e",
+   "gt": "data/german/1887_Zuerich_Jaime/1887_Zuerich.pdf_page_10.xml",
+   "gt_sha256": "08985ce8bf93ba84c7a8e809a07e2a71522a44ee40d0f6375dc1f719038749ee",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Italian",
+   "name": "PhD_Sources_Facchinetti_Come_mi_accadde_di_diventare_questore.pdf_page_3",
+   "repo": "FoNDUE-HTR/FONDUE-IT-PRINT-20",
+   "commit": "3f8b19ed07146623ea03723745374a64a53b9b1f",
+   "image": "data/Come_mi_accadde_di_diventare_questore/PhD_Sources_Facchinetti_Come_mi_accadde_di_diventare_questore.pdf_page_3.png",
+   "image_sha256": "74c7924a2ec9e86b09c8d2603957893b7389155ab18d86bbc62ae1d9b24370f3",
+   "gt": "data/Come_mi_accadde_di_diventare_questore/PhD_Sources_Facchinetti_Come_mi_accadde_di_diventare_questore.pdf_page_3.xml",
+   "gt_sha256": "08f8107650a5d0c7e3e0c852428432d9231bf469ee895bea8a2b680011b01104",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Italian",
+   "name": "PhD_Sources_Facchinetti_La_Provvidenza_in_viaggio.pdf_page_2",
+   "repo": "FoNDUE-HTR/FONDUE-IT-PRINT-20",
+   "commit": "3f8b19ed07146623ea03723745374a64a53b9b1f",
+   "image": "data/La_Provvidenza_in_viaggio/PhD_Sources_Facchinetti_La_Provvidenza_in_viaggio.pdf_page_2.png",
+   "image_sha256": "98f66e5b508f0fa507285863bac2ee7914981c0de56ea3769b9cb5d8b0d586b9",
+   "gt": "data/La_Provvidenza_in_viaggio/PhD_Sources_Facchinetti_La_Provvidenza_in_viaggio.pdf_page_2.xml",
+   "gt_sha256": "0b249f88a22d387a8064ebd18a627fa650d519191fab647c4da34dee5f68f68b",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Italian",
+   "name": "PhD_Sources_Facchinetti_Le_mie_disavventure_come_oratore_pubblicista_e_Vescovo.pdf_page_3",
+   "repo": "FoNDUE-HTR/FONDUE-IT-PRINT-20",
+   "commit": "3f8b19ed07146623ea03723745374a64a53b9b1f",
+   "image": "data/Le_mie_disavventure_come_oratore_come_pubblicista_come_Vescovo/PhD_Sources_Facchinetti_Le_mie_disavventure_come_oratore_pubblicista_e_Vescovo.pdf_page_3.png",
+   "image_sha256": "f390565cc0e09b0377e67514738d95f8754a996b851178874595c73f56f42af6",
+   "gt": "data/Le_mie_disavventure_come_oratore_come_pubblicista_come_Vescovo/PhD_Sources_Facchinetti_Le_mie_disavventure_come_oratore_pubblicista_e_Vescovo.pdf_page_3.xml",
+   "gt_sha256": "4888c193599efbf32fae936173f84654efd9ce1eef8a2201b8b0d6934ffbc3e6",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Italian",
+   "name": "PhD_Sources_Facchinetti_Maledizione_alla_guerra.pdf_page_2",
+   "repo": "FoNDUE-HTR/FONDUE-IT-PRINT-20",
+   "commit": "3f8b19ed07146623ea03723745374a64a53b9b1f",
+   "image": "data/Maledizione_alla_guerra/PhD_Sources_Facchinetti_Maledizione_alla_guerra.pdf_page_2.png",
+   "image_sha256": "e82793562e85a0cc4067dc3d034b1ae3c35443c7e97a141ed14dc0b14ee7ac46",
+   "gt": "data/Maledizione_alla_guerra/PhD_Sources_Facchinetti_Maledizione_alla_guerra.pdf_page_2.xml",
+   "gt_sha256": "315b28c1c333aa4a66b5b273fa2568b612b9883f0d75c534191ffec49e94df35",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Italian",
+   "name": "Pirandello_nessuno_p4",
+   "repo": "FoNDUE-HTR/FONDUE-IT-PRINT-20",
+   "commit": "3f8b19ed07146623ea03723745374a64a53b9b1f",
+   "image": "data/Pirandello_nessuno/Pirandello_nessuno_p4.jpg",
+   "image_sha256": "6824db25d177ee3956865e340b64e7877198e367554b220ecab6f34a031e0b4e",
+   "gt": "data/Pirandello_nessuno/Pirandello_nessuno_p4.xml",
+   "gt_sha256": "8458deb6fd5694d0ea177b8d5e918469695d1de14c7211528e9f4f95ce3eb294",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "Delirio II, en La prensa argentina 18 jun 1816_page-0004",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/antonio_jose_valdes_delirio_ii/Delirio II, en La prensa argentina 18 jun 1816_page-0004.jpg",
+   "image_sha256": "15f2ecc356c664ff8a183bc6720b047916cf93c64113c755e94bb713a49280ae",
+   "gt": "data/antonio_jose_valdes_delirio_ii/Delirio II, en La prensa argentina 18 jun 1816_page-0004.xml",
+   "gt_sha256": "9995146f07a2a718d3aa34c7d21cb2802116f7143ee1fd18eb0839a6e636438a",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "Buenos_Aires_en_el_ano_2080.pdf_page_19",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/aquiles_sioen_buenos_aires_en_el/Buenos_Aires_en_el_ano_2080.pdf_page_19.png",
+   "image_sha256": "1cc7c5a69fe47be735f065533b9aee706d2e5decd27234eea899b7735e3456dc",
+   "gt": "data/aquiles_sioen_buenos_aires_en_el/Buenos_Aires_en_el_ano_2080.pdf_page_19.xml",
+   "gt_sha256": "d69d48a5f5e4f7305829f6a07fd0fff7986d915434f61b42199b6194e1701af1",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "HoracioKalibangoLosautomatas.pdf_page_15",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/eduardo_l_holmberg_horacio/HoracioKalibangoLosautomatas.pdf_page_15.png",
+   "image_sha256": "f4e427d58e420c81cd031c30558ee7d35b50e00a42145d6455a2ae05df973165",
+   "gt": "data/eduardo_l_holmberg_horacio/HoracioKalibangoLosautomatas.pdf_page_15.xml",
+   "gt_sha256": "9119e4c96c9e19aaa346947148461354841586bca1d0abffad60a7bb21a2da03",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "ocios_filosoficos_y_poeticos_IxE4BCu.pdf_page_82",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/juan_egana_progresos_de_la_civilizacion/ocios_filosoficos_y_poeticos_IxE4BCu.pdf_page_82.png",
+   "image_sha256": "61ebf9b28acaf04e8e41bf229ba1493bc0e7bfe5de21623d492ccd66c9d95a07",
+   "gt": "data/juan_egana_progresos_de_la_civilizacion/ocios_filosoficos_y_poeticos_IxE4BCu.pdf_page_82.xml",
+   "gt_sha256": "eb6190d450aae8c007aee3493ab4898cb290721c04f8495360cfc953cf5e3897",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "Lima_de_aqui_a_cien_anos.pdf_page_18",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/julian_m_del_portillo_lima_de/Lima_de_aqui_a_cien_anos.pdf_page_18.png",
+   "image_sha256": "404695ba616d9690600895ea409554e5484ae5afe599e64dec899dbc4a1b4971",
+   "gt": "data/julian_m_del_portillo_lima_de/Lima_de_aqui_a_cien_anos.pdf_page_18.xml",
+   "gt_sha256": "a5a42f7987e97ee8322228aedf4941800d03d8d0e1b58e30783865c7b0e3c13a",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Spanish",
+   "name": "pardo_bazan_de_mi_tierra_12",
+   "repo": "FoNDUE-HTR/FONDUE-ES-PRINT-19",
+   "commit": "52b7912ef919d1dcc65ae25dc4fa62a33831080f",
+   "image": "data/pardo_bazan_de_mi_tierra/pardo_bazan_de_mi_tierra_12.JPG",
+   "image_sha256": "1fe9b26b1c4801dec1734429fd4ccb6a0c4cedadba2bf864f4f920f9f210178c",
+   "gt": "data/pardo_bazan_de_mi_tierra/pardo_bazan_de_mi_tierra_12.xml",
+   "gt_sha256": "9e099ff30cc406755959eb7e5794437b2dbbe8dffcd995173b6ada97386fb699",
+   "format": "alto",
+   "license": "CC-BY 4.0 (transcription)"
+  },
+  {
+   "language": "Ancient Greek",
+   "name": "alcaeus",
+   "repo": "ryanfb/ancientgreekocr-grctestfodder",
+   "commit": "5c8701bf1503f8111fbf64bc082878df44ad40df",
+   "image": "alcaeus.png",
+   "image_sha256": "0abf40da867f3b76e81b87ea4d6c0ce11bede701ba91767fa9504cf1fa333fb5",
+   "gt": "alcaeus.txt",
+   "gt_sha256": "73429002c1f645dcaed0ed11350670efcd05127b01ceafa889728ee38e2d5d77",
+   "format": "text",
+   "license": "see repository (ancientgreekocr.org test pages)"
+  },
+  {
+   "language": "Ancient Greek",
+   "name": "euripides",
+   "repo": "ryanfb/ancientgreekocr-grctestfodder",
+   "commit": "5c8701bf1503f8111fbf64bc082878df44ad40df",
+   "image": "euripides.png",
+   "image_sha256": "2fd906ca82c77387ef98dedd5ba445de97b86bdaec0e769293542db89f5849a8",
+   "gt": "euripides.txt",
+   "gt_sha256": "eeed5050c3793c489af90ab4a7d9a9e70ab7a33ef71bb78f9eb34ce14a292682",
+   "format": "text",
+   "license": "see repository (ancientgreekocr.org test pages)"
+  },
+  {
+   "language": "Ancient Greek",
+   "name": "hesiod",
+   "repo": "ryanfb/ancientgreekocr-grctestfodder",
+   "commit": "5c8701bf1503f8111fbf64bc082878df44ad40df",
+   "image": "hesiod.png",
+   "image_sha256": "ccadabefbe57226ef87562e675e3306badbab04629081fbe6a12727ed0a24c61",
+   "gt": "hesiod.txt",
+   "gt_sha256": "72044cf17790a0612c4741ce66f206a2cdd700a46b3fe98b1665ab1941cca799",
+   "format": "text",
+   "license": "see repository (ancientgreekocr.org test pages)"
+  },
+  {
+   "language": "Ancient Greek",
+   "name": "lives-of-homer",
+   "repo": "ryanfb/ancientgreekocr-grctestfodder",
+   "commit": "5c8701bf1503f8111fbf64bc082878df44ad40df",
+   "image": "lives-of-homer.png",
+   "image_sha256": "9333c1aaaa18c6ce7f04466a584ab4cdb443cdf801f1de40cb7add613e5edcc7",
+   "gt": "lives-of-homer.txt",
+   "gt_sha256": "adfbaaf7e1bc75a3354ac41b625d6172adfcda6affab3ad020e29bbd5f09d29a",
+   "format": "text",
+   "license": "see repository (ancientgreekocr.org test pages)"
+  },
+  {
+   "language": "Ancient Greek",
+   "name": "pindar",
+   "repo": "ryanfb/ancientgreekocr-grctestfodder",
+   "commit": "5c8701bf1503f8111fbf64bc082878df44ad40df",
+   "image": "pindar.png",
+   "image_sha256": "f866b754827188b12eca865bb6830207af98d888713891146ee6b63921df6972",
+   "gt": "pindar.txt",
+   "gt_sha256": "9467b22641cafb1d0388e7a8bedf08570964e962eab68585cbab4a0c595df8ac",
+   "format": "text",
+   "license": "see repository (ancientgreekocr.org test pages)"
+  },
+  {
+   "language": "Arabic",
+   "name": "openiti",
+   "repo": "OpenITI/OCR_GS_Data",
+   "commit": "946b966ddc35e82bd2a8ec39cc552d1c4f202b7e",
+   "format": "lines",
+   "license": "CC BY-NC-SA 4.0",
+   "pages": [
+    {
+     "name": "book_Jahiz.Hayawan",
+     "lines": [
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000100.png",
+       "image_sha256": "ccb4ce573c904e5c5a5f734b202b8e6387d0c0706b31d8804d094d5b0e6d7dad",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000100.gt.txt",
+       "gt_sha256": "4848221e6e7de9aadaad57700ecb25def24cb1b911a10dfb9669b235241a4eb1"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000101.png",
+       "image_sha256": "b33499d8ef0882c6a613777defd2cf1bc3f796730a2186d0690517645f4df911",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000101.gt.txt",
+       "gt_sha256": "9fe3e176fd20cc6d686cba70971b7a96d7c36211ccac6e4ecf6eb0cf52a4d6ca"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000102.png",
+       "image_sha256": "8b42efe228f9690de6974c9d4d1f460d651cdfdf91f792ac0d2f07e96e308420",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000102.gt.txt",
+       "gt_sha256": "4d5dc2a54aeea53836beec73d3223df1a3f7d0780bc9c7872d28209842020114"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000103.png",
+       "image_sha256": "4a2729be45417ee1ce1fdde7f00ef490ebada52ddfa7f2d38c010ca908844e34",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000103.gt.txt",
+       "gt_sha256": "9e5df474476702f225f88ad12b879e4e092f86d57a6c94ee2fa4a4bc45c00f6d"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000104.png",
+       "image_sha256": "68e66a87c78f433ebd836409ae030412eb22c5b039dea5f5d82c9af604cc7c64",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000104.gt.txt",
+       "gt_sha256": "2f2fb650ffdafacc51f62f44021dea211e2bb6c137a4b9c00efbc4ca57c0edb3"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000105.png",
+       "image_sha256": "4f56268500e5703f87e6fc62582a4778c4af606741d1bf4e892a36f85bd89b7e",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000105.gt.txt",
+       "gt_sha256": "ad7eb3d05a60d11bd8fe626d24b9ecd80c57f505f605ffd9380e28847bae306a"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000106.png",
+       "image_sha256": "5934a8e63a0bb6850f42b7d018f04fabe87e5550b77c0a1148e2a6ef5e20c7d1",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000106.gt.txt",
+       "gt_sha256": "45241414149de8a6bc40e6769a41ef86309454b23faacee03016d6b7dccb3bdf"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000107.png",
+       "image_sha256": "dce9dbebd165158df667276adcf55455c6225478ae0fcfb50fab61730b67158f",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000107.gt.txt",
+       "gt_sha256": "ad24caad9218c2cd1b69256745348105e125c8acfcf34de33c96bb0d0cca4fc1"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000108.png",
+       "image_sha256": "6f4f11bab1a95f3c4e2dab5a80af1efdc63c31df1bffc55b3316a774a971d3b4",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000108.gt.txt",
+       "gt_sha256": "59b5cd3d8e7f8d64c61b66ffb4314a3d482f45245cea9adf683d3d556e069a18"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000109.png",
+       "image_sha256": "8acab9914d585d027d6862bd3432d896f296b5b6015f2d4aaaf948fc1e759308",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000109.gt.txt",
+       "gt_sha256": "ed06bbccb387e5b4f6da247198dcab8598de1f927459ababb0a3d1ea07f39e9e"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000110.png",
+       "image_sha256": "087f7198784d20cdf04fe1cadb86d5bbb7c289f28ae5d4051407e498845a6c7d",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000110.gt.txt",
+       "gt_sha256": "484851b86899d7a161fb37030bfe7381fc09a9238bff45382b84df04d55f438b"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000111.png",
+       "image_sha256": "d4c88dbd04b57c9f854d297937bb7bb04af3446e3e28ed04f5a706b8dfb672ae",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000111.gt.txt",
+       "gt_sha256": "d7f72fcdd6ff6c04dd64f468fa4acdbc507a0017d67b99596580768f3efc5666"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000112.png",
+       "image_sha256": "4e721d2a2af6df7b6e0420991ce0b5f45a1d9c9a6d9e6cefc2207cb3b85619b1",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000112.gt.txt",
+       "gt_sha256": "a03740eaccc17f309a91c35dcf069e04f7195cab5c444a42d570cfb85d13fe01"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000113.png",
+       "image_sha256": "c29b2c8a4fce60e6047c4ed98f6b48497548c3b3a70342adee915f7f14228442",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000113.gt.txt",
+       "gt_sha256": "696fae5d5011a2820e225908f3125e21ea1985e7008576a12f7a998bf85cdce0"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000114.png",
+       "image_sha256": "09484fe74bf41fbcf18eb5e0efa5559d46dade3c62ab72eb363a3e9f6eeaf4ef",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000114.gt.txt",
+       "gt_sha256": "003c93dcc97bbddfdfc5b2d9a71e37b8139e27af902a1951703b01d2c29119d6"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000115.png",
+       "image_sha256": "5a244090703f43888f16c396f92ca0ae563342e85703be1989892fa6aeca5c38",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000115.gt.txt",
+       "gt_sha256": "328f5bd1a3669462dc458ad448f285fd90142dbb2b6741b5b25da9b84d6cb334"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000116.png",
+       "image_sha256": "c49f3dd720c717772c6ac375300f8e8636c08f901e9b12947ace9ccda65ed507",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000116.gt.txt",
+       "gt_sha256": "1f8fc803cc4d2d932bb1432354b495fd422adc6a5489ce69dfd0b10624c0fbe0"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000117.png",
+       "image_sha256": "b8932900fa93b702c9a650ca7ee37e0ec075cd42a817dd54500fa1ab58b327e5",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000117.gt.txt",
+       "gt_sha256": "0588d06308c58fa4638449ec2db67e1d972ff5ffa9be95892b51364052ae38c0"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000118.png",
+       "image_sha256": "32d672797ce2b2a9a0088f6e89e6f7b924aa2fca54c1fcb98279ecc56a21d95a",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000118.gt.txt",
+       "gt_sha256": "3979244e87408b652b7367f95c4fd0d5351df9ae64b44f9c58c78c729d22dc74"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000119.png",
+       "image_sha256": "0f0875e4a6cbbb552b67e3b344d27506bb68105292fa6ec0d96463c1c8540459",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000119.gt.txt",
+       "gt_sha256": "d9d76a250e8eb023089c11405394f171e695207018d657f15dee242599ccadfb"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000120.png",
+       "image_sha256": "c54aa7d017f57008a68d797de4b9ffac57b4ad63d25a82dab5c1c3e4c1dee72e",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000120.gt.txt",
+       "gt_sha256": "52ff614cd31fd2255384cdc3933609e31a546fde62facf0db796100a1e85f851"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000121.png",
+       "image_sha256": "119d1e261fb8363e474fc0ca845d98e9b3274ff5b61c77a91a52f85a63767597",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000121.gt.txt",
+       "gt_sha256": "2abd2104e08067d626ba1d650274adc94ca9c55f7b21bf75e2dab9ef153cfc4e"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000122.png",
+       "image_sha256": "90e30e3e81b5c057e7a87958e05d7cba35633b02f78c4a41f6fdf78ed3c33c42",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000122.gt.txt",
+       "gt_sha256": "4be519c47ebdb4b50e751f7c321f83d6698278aebde3a69691d88d36badac2eb"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000123.png",
+       "image_sha256": "49599e08ab053a86bb7a4484e8cc84815980e6bc51245150fb14bc71bbdd4d66",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000123.gt.txt",
+       "gt_sha256": "c774fabbb91ad58434de3e7ba54b7cb30191bd457b08beb4f277e5afef2aa29a"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000124.png",
+       "image_sha256": "61c582b9492733393fc32e5603ae565da627b7c88cee3a09342c5c11295582ee",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000124.gt.txt",
+       "gt_sha256": "d527dc5287c47f2f3a16e153a74f097adeb8b742f10b8934ce93653bad03054a"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000125.png",
+       "image_sha256": "68b3a3917cd7959b2480fe01a994aaeaed7e81cef465f1ad968b2d3cf1df2cdf",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000125.gt.txt",
+       "gt_sha256": "6073356c48c9618c325520ab76bf6d84333d465d79382a906c5be58b72eb71df"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000126.png",
+       "image_sha256": "d3df700bb2397893848cb4caa88b4afd92e86e0520d4d2942f102c6c4fb0dcfa",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000126.gt.txt",
+       "gt_sha256": "d61e591c7bf03e3fdf6b2d2d4845ff92faf6cd2b662203a9e85ed89d0f419e85"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000127.png",
+       "image_sha256": "86204db0afbb7aa8e821e2bd24b8f31caeccdce30e209ac96027d6be0cac6a36",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000127.gt.txt",
+       "gt_sha256": "55663a13cbfb14a1d44ab1481740d0c820384de0d679f4337d8d9ca78665b4a1"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000128.png",
+       "image_sha256": "ea7f112414f31738762f42f3a41fa071eaef59401011db22c1cc1da7402747ed",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000128.gt.txt",
+       "gt_sha256": "bd1e91932354053cc143e21621c30643ad1041491659f4e84f580d3876aa622a"
+      },
+      {
+       "image": "ara/book_Jahiz.Hayawan/7_final/000129.png",
+       "image_sha256": "e63c46880e7a9e807e193a4a4922701f6dbb495d56bd0854afe3da33b3418c9c",
+       "gt": "ara/book_Jahiz.Hayawan/7_final/000129.gt.txt",
+       "gt_sha256": "fa546739a55482621c2abc4764bf421d182415cbf1b579656f1e90a0f921fe54"
+      }
+     ]
+    },
+    {
+     "name": "book_Yacqubi.Tarikh",
+     "lines": [
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000100.png",
+       "image_sha256": "af9732e3d1ef854b7fc52d7df35e46161ef73405dfb88402d428e635cccbf5d4",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000100.gt.txt",
+       "gt_sha256": "174333301906b714a03b95069515ccf88c0b468cb1b24ec8c0bfa4851196a718"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000101.png",
+       "image_sha256": "ea44d9e18c014dfd0fbf0f1e4530e21d54cca5589a23e99d150c8fc39c92a123",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000101.gt.txt",
+       "gt_sha256": "9a03a1c7d3e888ae284f8c9abfba6de87f298bb67d0d33545a5b89d1ba386f55"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000102.png",
+       "image_sha256": "4318406bca6a5479be5a17705ddfc25fb94faab520bfb1985065e5e0c7595db0",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000102.gt.txt",
+       "gt_sha256": "493dc8a90d0918ff4732ceb41779733c43a93ddc2eb644cdab26f6e49fe26f0d"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000103.png",
+       "image_sha256": "8c8337c920ab81964c2799c62ddc22a74ce2906b3664c5750d3caaff67ab12f3",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000103.gt.txt",
+       "gt_sha256": "7360f7d8d2bbdbe1425f9c7cfa8d3b6ad82ad39f20db44c8cee4cb401b1d6c72"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000104.png",
+       "image_sha256": "49f899277bdf96e38d2d54fb2c9a18f4d44c6a72e6eb8378b711c6c92a41f789",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000104.gt.txt",
+       "gt_sha256": "369323bc69ae809f38012f2691f22943c518e22f883344d82a5b5236dd5d9275"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000105.png",
+       "image_sha256": "d68fa8bd68bd7253d717f396457bf901a459c22009384229b39bdb9dcc41ad22",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000105.gt.txt",
+       "gt_sha256": "7488920cedb85af418242a407eb4d8a5321e7b4a40a94d838fa3345c218135a2"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000106.png",
+       "image_sha256": "5d076274879844dad4f3ec02e560c2318422311ada9526f95ac07ff558edfcee",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000106.gt.txt",
+       "gt_sha256": "57c9a85a40c48274e44f621d0ae3aaed53de7f04f1a8277487642188d4953096"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000107.png",
+       "image_sha256": "35345181d15a735ad56ee6815a1e533aec47f21fe973597c37b7df61b871decf",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000107.gt.txt",
+       "gt_sha256": "c7ae48e88fcee3ebb7d2e6c49e963ab64b9dfa261e554e293a7b231d98fc6051"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000108.png",
+       "image_sha256": "377804cde43ee9172095a0ce941087550b91a97d834327d6de49b8f2e764a8ba",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000108.gt.txt",
+       "gt_sha256": "25d169c28578f3fa11229c0822e433ef369f0b6704515e409d9083fccdeb4b73"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000109.png",
+       "image_sha256": "73cc860ff7d3200410f22f87536bd600d2c427a2f15f84a895d189ed8f4b3f64",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000109.gt.txt",
+       "gt_sha256": "9dca1b10ebd4ddc13030fa69e6c95511966ac4994573ecef71549987485f3964"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000110.png",
+       "image_sha256": "46097074f6043f6948a1e8b95f45883b1be4417a7d147c57411e7f9d9fd4faba",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000110.gt.txt",
+       "gt_sha256": "dcc0224eb081e4504e63b565d97a49708d3d74c2270f38363a36e160e439a5e1"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000111.png",
+       "image_sha256": "6db8f6f57625f598678a315320812fc22076b15a586ffab9303bda050cf28236",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000111.gt.txt",
+       "gt_sha256": "8f8a7704f15d4e885063727de844c126e4b30cde7d8d02263931ad44fe96137f"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000112.png",
+       "image_sha256": "cf40a39759580ec6eb517a8db8ddd0f5272351fe54849e28d56d4f0f762b2bde",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000112.gt.txt",
+       "gt_sha256": "e5f5f3270bc516fed6d7c435420b57e2fc8fd88fe50a29538e572a7c256e4851"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000113.png",
+       "image_sha256": "a20ed9ca1fb88c5f3e2ac019d5300358535f0f663a4a6f821137875200614c13",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000113.gt.txt",
+       "gt_sha256": "20ffad42cd059befee42552d7af77e74cc7f1e359b17b04c200d377ba0d79ecf"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000114.png",
+       "image_sha256": "f39f75efa35e458812c42b739b5f3b841979467724b9f30ebda68371bc5e0ea6",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000114.gt.txt",
+       "gt_sha256": "3e53c9704ce13ff2817658eb7eac83c1b2244f9cfa7894e946fc627b181a56e4"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000115.png",
+       "image_sha256": "c6683530e59113f67c58bc549e2506539203aa63248008a7f6501f54147277f7",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000115.gt.txt",
+       "gt_sha256": "6927f58cb042c35ef36fa8e785aea45cdb6e606b316ac7e0003a78a045cd9c27"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000116.png",
+       "image_sha256": "c00124cc47eaa81debedfb4d0889b2a8e220f133a6cd34f066a87fa7edfc9ae1",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000116.gt.txt",
+       "gt_sha256": "1c2692c885834d1651caf027d6179a688ad3d88dc9b38b7b60f423fac4821f6c"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000117.png",
+       "image_sha256": "c218e9e72cac608b39ad29c6009f965ac4672d4739a8c7d17d4afc127537f575",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000117.gt.txt",
+       "gt_sha256": "3c5931a3b5368fe584002317a9abb426f8bb9c05ebec359dcdca0e4be8201fd4"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000118.png",
+       "image_sha256": "511e8bf987ba9adcd19e32c5eff0c2f611f620302e4f0396d6dcaf2e81500afe",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000118.gt.txt",
+       "gt_sha256": "b3f07815ce497451cf960d9cbe9bd2ce7c848399279339c0279069f77194b388"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000119.png",
+       "image_sha256": "0c032e8f55b1a6e537c61beb95dd48a8723226f0afc9e7f585a549fb5b47b20b",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000119.gt.txt",
+       "gt_sha256": "e148d93ce3554dd8f691418f3aa91dfe81999239d0f4c2de9c666e6944ad37d2"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000120.png",
+       "image_sha256": "1937775b71f2523676646d2e567f300e84f1201d22a716ccccadfef583c1a692",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000120.gt.txt",
+       "gt_sha256": "eeaee55a7c06c5eb9a813e4cc386a89bf4920c432919e676581831776cf3a729"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000121.png",
+       "image_sha256": "6552a2b4cfe5d635bc6b0bca2be2b3bb6b6d8e71d37445c59c5e8e35ca5c708b",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000121.gt.txt",
+       "gt_sha256": "d45b9bd95b44bcb0a6de88e4093b3f0d47d21047ec3dc88b1a96f1e2cef6a331"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000122.png",
+       "image_sha256": "db4baa7eeff3108a85bc6633c66a3ae78769fbd9c1f273e1e7abd4276dfb5c4c",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000122.gt.txt",
+       "gt_sha256": "ecd60c195ceaa777d93a9c5a7aa0b60d2de49944c3286bfdb0de6447baab828f"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000123.png",
+       "image_sha256": "00b9c9f7bd0d8e1c5e34d901313700059e19675998ae74fb8bdd1cbe08773530",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000123.gt.txt",
+       "gt_sha256": "348dbd520c52de21d11b90f23fb0e22ede61a3b02c0aa883db595c193895068a"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000124.png",
+       "image_sha256": "8d43f083488a8eaa86e0e1a57f247349fb6a591e5e9e615b2ce92ff95d4df1e5",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000124.gt.txt",
+       "gt_sha256": "f6c99a680e34d5a9bad144ce8c1bfbee4e7c0ad7aaab9a7cd94501f5cd1b4d6a"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000125.png",
+       "image_sha256": "e40c6d5cd23df927c5fe648afece5cf34e9a1f1b4aff993dd8872eee66ecca0e",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000125.gt.txt",
+       "gt_sha256": "9552b3e12a5f9efaa9b6497c357520fb2559c905b772c5883a9c560ec3cdaf93"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000126.png",
+       "image_sha256": "c55ab433d1f15687fed358092f68276aed3224481c6ef0112c7afcc7991930eb",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000126.gt.txt",
+       "gt_sha256": "4f57e6eb0328492695764492379b952f78e6dd473768d4189754280ac5bb4e61"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000127.png",
+       "image_sha256": "ad1a5a4794514a3b927fd04810c750bafa583e42b3b302580321d4492ac15f2c",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000127.gt.txt",
+       "gt_sha256": "07284cc3cca8e694662fd11df05d783531f368f413e201d2c34174fd21be67e9"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000128.png",
+       "image_sha256": "9e46689fc1879ee941e62ec0d193e905b0e5c30d308aa783da43ade8b8226a66",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000128.gt.txt",
+       "gt_sha256": "7e7c0659086948d5f790b6e4242a998365baffaa2789eb982aab6648a983982b"
+      },
+      {
+       "image": "ara/book_Yacqubi.Tarikh/7_final/000129.png",
+       "image_sha256": "2dc84df749b3cfa5a88ece5c236250fa1def0244e1b4be557ff8a901bf7c40ef",
+       "gt": "ara/book_Yacqubi.Tarikh/7_final/000129.gt.txt",
+       "gt_sha256": "b6647ecdcdb661ccf9f8be348ccb6c984ea455d6ef2e6f0a21dd2b457dd6831d"
+      }
+     ]
+    },
+    {
+     "name": "book_IbnAthir.Kamil",
+     "lines": [
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000100.png",
+       "image_sha256": "203fe5a16462e2d53fa8de6d5c69f1eea9f14e7765d46c6f003ccd9b49ba40e4",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000100.gt.txt",
+       "gt_sha256": "b8a89c4dd8e412e426cc89776e52abb60c0794bd812c34abd226275dc009915a"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000101.png",
+       "image_sha256": "cd15dc31f013d6f4986d2d5cb0dda2e7ad1edc9236ba1856311c027327cffdd8",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000101.gt.txt",
+       "gt_sha256": "550e955275353e641efb967808c44a19419fd5590748d95e2f12d97bfcb25e85"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000102.png",
+       "image_sha256": "71d757243b3c38e640df672a462fc6ff03681142a7f167dc94a26d0e60259c76",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000102.gt.txt",
+       "gt_sha256": "be4425f177b450213e9ea06af3f0eef9838dd6b6f00d5d7f20fa7459e115f5ff"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000103.png",
+       "image_sha256": "67049e0ae3f742d00c79a84f6813cc7aa7e4adfe6885c17107a4fa2967fe83c5",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000103.gt.txt",
+       "gt_sha256": "0596fa23e9f31f0ff16eff67e78ccb73358c25ec9cdba18d6a1f0690bf762aea"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000104.png",
+       "image_sha256": "3200e34cbf450d31c67bd0c5d6bcf958c45e3178b90dd25730847c2747ee123f",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000104.gt.txt",
+       "gt_sha256": "8b044b27f1311663a935ef35bf4fbbdef6061f9c53f5a88d73651d73f0a97c4f"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000105.png",
+       "image_sha256": "568942a4db22c7e9c9145f9b6621150511f0a7ade2bc07d97ea93c2a32a7095c",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000105.gt.txt",
+       "gt_sha256": "f8f20e2f649f542e53c03750726382a5e22e5c76f4cd2c946814b5216f6c8278"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000106.png",
+       "image_sha256": "feff5a989e3e662370cf6b59cb9a293b3eccd923d1bcdd51d486b5c7ab292470",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000106.gt.txt",
+       "gt_sha256": "0e284cab6806ebbd344288af187335181c23b43b56e19ffe57a9a3c9d697b824"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000107.png",
+       "image_sha256": "de5304503f9c7b809e80ab6f3ec9d7ba45b90879b9faf46fb30cab58bbd35aad",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000107.gt.txt",
+       "gt_sha256": "909871780cb873d14844a17b41591b0ba21aecd1c189332519cb571b6c49477f"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000108.png",
+       "image_sha256": "5d5b9e024a0c394f495bfcb58d99c780f530746886f6089674566916b95b025e",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000108.gt.txt",
+       "gt_sha256": "9df00933e109ef79d673256a777ecfbe23e3af4c14a35e72e3cb55e1f0990245"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000109.png",
+       "image_sha256": "1bbdae5286e6c505f7cf8797825054384f9140f7ad35b5f4c380262be742c2b4",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000109.gt.txt",
+       "gt_sha256": "a69ba4fcc9bf5d00cc8772ce956ceadfeb1d971673ffc146d0b321024b2543e6"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000110.png",
+       "image_sha256": "3cea430751b37246fa3ced53a4487455d63bfec7edf1f0a36989bf04f2b1e1d4",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000110.gt.txt",
+       "gt_sha256": "9df310f1ba12bcef7b0513c17a707e76be700d70e2a4e25b8dfae12b6ed2138f"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000111.png",
+       "image_sha256": "09b23db0ebbf787f490239d5bc76aceb0800420d79e91073a5379ac28c7fde9d",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000111.gt.txt",
+       "gt_sha256": "38552cc76ee6a581f6fed541d5ecd6031054d392b0701e035a0d0a418a8a0627"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000112.png",
+       "image_sha256": "808f0f38b342fbea0a86429868d36460129b6688e66a37d3759c8789c47da8ba",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000112.gt.txt",
+       "gt_sha256": "20ede155b034ff677b504fc36af8b26acc639253261ddb310e82d4557dc96123"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000113.png",
+       "image_sha256": "772465d01cc86fd79ac278496ba03fd9f79a4fd4f4d2433d089f0758e091b3ac",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000113.gt.txt",
+       "gt_sha256": "73e4fc40b5d8bb292ce5a7062b242c973ac47376ae4a7cc0c2a3d8ba4ad4fc87"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000114.png",
+       "image_sha256": "c183aae44e51b66480611b026ca5f5e9a1edc1a27cdafcdf21b60ea7681ec905",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000114.gt.txt",
+       "gt_sha256": "8af26e09e0041a9c0a534249c372defaa4de58bed47b14db90080a3a0bbf7637"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000115.png",
+       "image_sha256": "191494ebf8c2e5c969482a3dd27f09b0bc55dad906e051251dca7c5c6ee79ef6",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000115.gt.txt",
+       "gt_sha256": "bd732b6a71e42f45e10e4a13e8b950c9e734ab6aa49d397a90070376cc313188"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000116.png",
+       "image_sha256": "223e0da3a74b65e27de42ea4cbcb4014625b048e517425e2d8ffff9952bfcf8b",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000116.gt.txt",
+       "gt_sha256": "185ca87ab3fc0dfa965fb865b4a2940b1334b03d8aae4cc46b9e203456def22c"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000117.png",
+       "image_sha256": "bd7cdf883c18ac95b24ef65346979033bd08522736882f6a08c516a9ae7b77c5",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000117.gt.txt",
+       "gt_sha256": "827cd32ef1a0c3161fbc8841de31110f96850c1e0b77205669ff04bbd1d381f4"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000118.png",
+       "image_sha256": "9226c4c8559ba837011a40c7a123c2e41a4ee432736504951509d15f19769aca",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000118.gt.txt",
+       "gt_sha256": "f13241c1a81dc1962c61c5987402dbd1d68fe1bef892f2d91a5d04574e57bd23"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000119.png",
+       "image_sha256": "5abcf255d17c1a79e08d50798bba5b33da64412774ab786761f9162f491a5dd8",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000119.gt.txt",
+       "gt_sha256": "7bb2b667efe2ddc866b915a65db5d443235f5e0f1a677298fa97649365e67986"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000120.png",
+       "image_sha256": "93c47050db1892575387dd6d574dec80dd368258d9526f658adcb9ee01a584e8",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000120.gt.txt",
+       "gt_sha256": "ab00002db5b47586817ff7971f62533e3718688fad96aa4fa151a6019fb5fa58"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000121.png",
+       "image_sha256": "2e87db5b94264324d49f4a203bd0de89e6ef4583653c84ecd70b995cd1e02e55",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000121.gt.txt",
+       "gt_sha256": "d28c29277d6fd8042e5ae83fae465a936918822e249ec495bfafa2dfca36312b"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000122.png",
+       "image_sha256": "06983935fd17d7150280179f3e4deacaf77fa11243e2424ed6edf22665682634",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000122.gt.txt",
+       "gt_sha256": "e0d9efe78dae41aa008d6e6f4a2a55936d8936f7ea050c706779410aeaa71daf"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000123.png",
+       "image_sha256": "4f0c78328efd087465b7822e6ef1022858e1d3ac4b271ea02b498d4e8fd22a63",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000123.gt.txt",
+       "gt_sha256": "7921ecc2cab7e29bcf71e5e6c8e44acb153e5db113538df7a393cc71b81d8f92"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000124.png",
+       "image_sha256": "cae41b7ba532078b5858ba18dccb3f2fb6747f65aaa03dd294dd778323acf8a7",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000124.gt.txt",
+       "gt_sha256": "e766bceb3ed5d2c2f76a03cc6effa7b9a53cf41d19a7da15d4050973d385d4d3"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000125.png",
+       "image_sha256": "c0cb01705f15775ca8b187af63a079f5eea8d6c3c3729cd44a6498f0111c3e75",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000125.gt.txt",
+       "gt_sha256": "24f559089692b1a6b52a9af2fe372f6b42877aadb85d97801e7be2f5f1b7f437"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000126.png",
+       "image_sha256": "398f898373378455d13c473d9e093a73864acde597af817caabd611f8ec02dca",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000126.gt.txt",
+       "gt_sha256": "2ee01c2d91493c3f8285460a054f448df7b19c5c1745b27c7f123b128353b710"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000127.png",
+       "image_sha256": "39e0f1c96c1af0aa9466fd8916c2ee28f3ef7f656e6a9e95b6435719d2a85974",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000127.gt.txt",
+       "gt_sha256": "b9e12b93378f1bad43aee3395d350b171b88985f72d158ea055421a16085637a"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000128.png",
+       "image_sha256": "b88d9b581042e2eb7dd6f1d49798f1a4b25c90c4ef75e739f23e5873a6e850fd",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000128.gt.txt",
+       "gt_sha256": "48ed621f57b9ec10f201fd25733a8a95d00c07d105b96196aa4c78d9e691dc58"
+      },
+      {
+       "image": "ara/book_IbnAthir.Kamil/7_final/000129.png",
+       "image_sha256": "3a23171bfbf0b4ebbd81329530c419b9489244b9fb8fd66347a1f4358f614bfa",
+       "gt": "ara/book_IbnAthir.Kamil/7_final/000129.gt.txt",
+       "gt_sha256": "d22b16b9a9b6bda9939f33f76fed027c4100e0d8e3bb24809ccec436a4f6320a"
+      }
+     ]
+    },
+    {
+     "name": "lq_Dhahabi.Tarikh",
+     "lines": [
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000100.png",
+       "image_sha256": "a9ff73824d9058ff241c8f1369fd60126924d1417c46a253493a04e1f551d7f3",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000100.gt.txt",
+       "gt_sha256": "8a5065c4162df97bd010e04a521a7857e07644dc50b222ae9d72179e9b06e420"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000101.png",
+       "image_sha256": "2226aba2ea051576ec00eb3e889e047f72d12f7da8c802426191451ef8ec53a9",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000101.gt.txt",
+       "gt_sha256": "b7679ba79ce2cf5cb95b971c117d991d9d6c9ec070ac45b3b702b33312d3cd78"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000102.png",
+       "image_sha256": "7e56d8702ac1c72ab88377b2d3cedf4105c3ef798b6e1ea045e5cd5496f0c2eb",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000102.gt.txt",
+       "gt_sha256": "aea294803c0bca7848afdf00145e35421376c172984497cda368fcf4dfd33a35"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000103.png",
+       "image_sha256": "bf9c43a13457480cc86dc54316dde014511786c4a7c9b25d05d192de9e63c240",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000103.gt.txt",
+       "gt_sha256": "40714b3f649b7ae9ce5ae92a508c2aeca741503c153bbf7c48bc10ab4cf62e62"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000104.png",
+       "image_sha256": "01e18cceeebc5cbf97279e24a76dc0dc4dd935bb88d13b067f1514c622542a4a",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000104.gt.txt",
+       "gt_sha256": "95149d4b77502bface624263f452f84ff8d8dd2d11296eb5b694a0246ad27f07"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000105.png",
+       "image_sha256": "0da7b6a1c2a01f37fd71205a94e908835c4eac72bb4af7adfafa6e33739e7472",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000105.gt.txt",
+       "gt_sha256": "254b1993589dc2328811d134aa3f9e85e9fb0b56e1259cfb40c2de64f129442b"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000106.png",
+       "image_sha256": "94ee5d03b8d4a6acf003f35382332fc23b69a31a4ca8f3ef40f14bbef1dc96fe",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000106.gt.txt",
+       "gt_sha256": "557110d974fd912d279c48cd67075f808f27ab061ebdd590b6d31723c6d0c985"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000107.png",
+       "image_sha256": "cdb2fd147ef35601afcd5c2c788f16aeff92361fb5f56217dd6d1fa9b1f55133",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000107.gt.txt",
+       "gt_sha256": "8c2114b076a81350ca27e978431084a1a9aabc6908de62fe725929a1cfe6f3a1"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000108.png",
+       "image_sha256": "74417d2efcd7566210810b9fe2e19de205a4b5517450160aa74c65b86c348479",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000108.gt.txt",
+       "gt_sha256": "2b8ae3cff99380135f59439776446b11121a548ca18c076426efd27bb6f644eb"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000109.png",
+       "image_sha256": "41cc2784aa7d6c0e341608d826b427ca748bd6f5c06befe4ced4561f344fe245",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000109.gt.txt",
+       "gt_sha256": "bb45330e57c623cb170e5d6712ed99e4e8907fd8a43b6f6d75854c9263d8138a"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000110.png",
+       "image_sha256": "90e17c2ca23fec3d49f0075acf7c66a8c0385d76eb1599b5774e0cec3bb83228",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000110.gt.txt",
+       "gt_sha256": "499ff945abb5c8909b67581bb7a329eceeffaed2eb39c783fca38aac4dd168cc"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000111.png",
+       "image_sha256": "d58e2b5505b3d1c3662de46d89664e730809c71c8b265d0fc716f27fac4f7d41",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000111.gt.txt",
+       "gt_sha256": "433448343ca9ee12b8976a8c1afffdc70fa70357cc311cd47ab9bc878cb2174e"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000112.png",
+       "image_sha256": "100db4cd65610181dbec374385e6e2fa3f572d2a449f9dd052fefb7f53297446",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000112.gt.txt",
+       "gt_sha256": "9e5fc631f710bafaec584bd1213fb8e0784285aebd5015b7bb7a5cfb0027b559"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000113.png",
+       "image_sha256": "a70dc471c83132f380164e4c6ddb5338a5776e159e3a6a44f37ac495d9625607",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000113.gt.txt",
+       "gt_sha256": "40b77e6ede566961cc8fffa6ee0a313ec81fcb46821dd8980f8b70ff008ae3e1"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000114.png",
+       "image_sha256": "b6476b9ef7d480b043d5fabdaba0d332dceaa9f9a04f8976fad4af30a792a990",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000114.gt.txt",
+       "gt_sha256": "6a491e1d798c17396ce697eb2b93bcd3d4733c84c5cb41b20eba576083e378b4"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000115.png",
+       "image_sha256": "ba37254ceafcde4cdae60b07234efd7bbdbc7987c87f87d5792efd1f15c17a37",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000115.gt.txt",
+       "gt_sha256": "bb94d511bdf60bc6a11cf062e8f948129189d2112fb1acba71e97c47f6da9519"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000116.png",
+       "image_sha256": "7d83cf31963421aebaf63a280035346d2dfcf026250436cd15e46d56b3f3c35c",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000116.gt.txt",
+       "gt_sha256": "600686ea1e25ab35206e567abceaac86094c016f99efa6f927cb76a5029dbfc5"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000117.png",
+       "image_sha256": "be6ca038a82e0c22cccae3f56a21f8fd3a03bbb399ad6b7e0bed5f06ed22d389",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000117.gt.txt",
+       "gt_sha256": "e9c4ed3a758a0b811de1a85d450af64cd1eaf0f71ab9a41964150a9ca57a8ffb"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000118.png",
+       "image_sha256": "62914c0f95eb064983f0501c2da2be45b525d618a65200f664fc1f7ba9dd6456",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000118.gt.txt",
+       "gt_sha256": "5a3120df97b04e3a1f354378c3728e30d198ccc1315022946890554acfa0ef9b"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000119.png",
+       "image_sha256": "319aad46be32dd3f7928d03d881fd5ac6b920f26622a815e9429ebfb414342f8",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000119.gt.txt",
+       "gt_sha256": "d50d77f05042c5edb4bbcf9d8b10f1dc698faa27ae8a026e1571b55f69cdd4dd"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000120.png",
+       "image_sha256": "3938911ff49a7ae02bca6be8e657fa971fcde54d5210c0b637a413160d19307d",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000120.gt.txt",
+       "gt_sha256": "52f11620e397f867b7d9f19e48caeb64658356a6b5d17138c00dd9feaf5d7ad6"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000121.png",
+       "image_sha256": "b1b6ca8408e6e4c1af8bba722d1a3e3daf41c7c49d734ee478dc55bf658363f7",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000121.gt.txt",
+       "gt_sha256": "1deaca46c158d952b097c1eb661e54d6809b2874f161f5ad44eb68767858ceb1"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000122.png",
+       "image_sha256": "f1b1a117eb22b46d99e021013079e44948905b3d546e4810160d79b7d85d566d",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000122.gt.txt",
+       "gt_sha256": "a3f324f5fc03bbbc403ba3aa9e982a4051f1a85084aeaf2d7e7573cd5f1f49af"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000123.png",
+       "image_sha256": "f005a63f45bfec810cac3fc5e284a8afd7f37c96563cc1bf884b94da78d1128d",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000123.gt.txt",
+       "gt_sha256": "85873f1b8208cf2ab53d379a622ba19483b84cd5cbdac65779ae929a3425593b"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000124.png",
+       "image_sha256": "1a20f761aeb7ff5e593526cd2e49fb3a19c75308c292c7d0d8a81127abdb6976",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000124.gt.txt",
+       "gt_sha256": "fc8e265aaf2cb00d362347ed80be7d2371eb510cd5f8278f41d0c4162ad526dc"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000125.png",
+       "image_sha256": "2751940ce5bcc1a0f1982dc1760078377ca84b434105bbd23a45c55f54753acb",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000125.gt.txt",
+       "gt_sha256": "8e37e52bf5e9e9553377020a753c997d783fbabb045f5b3813014ec4d07833e0"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000126.png",
+       "image_sha256": "8da18d54843e9066a5c7825f9a7e6aa3db6091387b55be7dd7ac33cc60c1760e",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000126.gt.txt",
+       "gt_sha256": "7b0f957cb347b8e079fd5e671efe66f8213a91577e5140536e828ef832ff70e8"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000127.png",
+       "image_sha256": "ea587cff4478fcac4bf0f5f3e5eb96769bd3f38f362540d9f4c8d7701d2bfa14",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000127.gt.txt",
+       "gt_sha256": "4253421ffe025fc58b1b689cb6a7b03d8c09cc496a0b78c6f4fe7ff62c2ba490"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000128.png",
+       "image_sha256": "c415ad65ac474d81c7b97b7d256e984ed2101f4cf55c39b13a43a1c7936780d6",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000128.gt.txt",
+       "gt_sha256": "74651aaecbc6b8350a3f25337fab1a67b67f6b72f4a8c0ed2aa3dc7cb8792f00"
+      },
+      {
+       "image": "ara/lq_Dhahabi.Tarikh/7_final/000129.png",
+       "image_sha256": "f355552411629e13b0c61fc294d0d9299135fb0f5c79340bd16124962aa50653",
+       "gt": "ara/lq_Dhahabi.Tarikh/7_final/000129.gt.txt",
+       "gt_sha256": "0e44620ae1a7da18097d9926bd82abafa3716523a797bc211f22a171020e7886"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "language": "Russian (pre-1918)",
+   "name": "iskra-val",
+   "repo": "AButon-8/iskra_ocr",
+   "commit": "02f34dc42af9f78d022848e83e103b182c9af134",
+   "format": "tesstrain-zip",
+   "zip": "data/val.zip",
+   "zip_sha256": "4d6c34db6d9a1ac8dc983be93b67f1e2ca4d33f09a3099b2cfeac59db86e755c",
+   "license": "Apache-2.0"
+  }
+ ]
+}

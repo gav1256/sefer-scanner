@@ -58,7 +58,10 @@ def main(argv=None):
     s.add_argument("-o", "--work", type=Path, required=True)
     add_extract_args(s)
     s.add_argument("--source", default="English",
-                   help="language of the book (Hebrew books are read right to left)")
+                   help="language of the book (Hebrew books are read right to left). French, German, Spanish, "
+                        "Italian, Latin, Russian, 'Russian (pre-1918)', Ukrainian, Greek, 'Ancient Greek', Arabic, "
+                        "Portuguese: read with that language's tesseract model (downloaded once, Apache-2.0); "
+                        "auto: found from three of the book's pages")
     s.add_argument("--target", default="Hebrew",
                    help="language it will be translated into (text already in it is kept)")
     s.add_argument("--single-pages", action="store_true",
