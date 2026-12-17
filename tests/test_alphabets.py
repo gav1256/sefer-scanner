@@ -241,3 +241,62 @@ def test_a_french_book_is_read_with_the_french_model(tmp_path):
     assert lay["alphabet"]["language"] == "French"
     assert "château" in text and "élèves" in text and "clés" in text
     shutil.rmtree(tmp_path / "w")
+
+
+LATIN = ["Gallia est omnis divisa in partes tres, quarum unam incolunt",
+         "Belgae, aliam Aquitani, tertiam qui ipsorum lingua Celtae,"]
+HEBREW = ["בראשית ברא אלהים את השמים ואת הארץ והארץ היתה",
+          "תהו ובהו וחשך על פני תהום ורוח אלהים מרחפת על"]
+
+
+def _mixed_page(path: Path):
+    """Latin lines and Hebrew lines on one page (Hebrew drawn right to left)."""
+    from PIL import ImageFont, features
+    bidi = features.check("raqm")         # lays Hebrew out right to left itself
+    im = Image.new("RGB", (1400, 1000), "white")
+    d = ImageDraw.Draw(im)
+    lat = _font(34)
+    heb = ImageFont.truetype("/usr/share/fonts/truetype/freefont/FreeSerif.ttf", 38)
+    y = 120
+    for _ in range(2):
+        for ln in LATIN:
+            d.text((100, y), ln, font=lat, fill="black")
+            y += 60
+        y += 30
+        for ln in HEBREW:
+            vis = ln if bidi else ln[::-1]
+            w = d.textlength(vis, font=heb)
+            d.text((1300 - w, y), vis, font=heb, fill="black")
+            y += 60
+        y += 30
+    im.save(path)
+
+
+@needs_tesseract
+def test_a_latin_book_that_prints_hebrew_reads_both(tmp_path, monkeypatch):
+    """A Latin book with Hebrew passages: the Hebrew is found on the sample
+    pages and read with the Hebrew model too, not as Latin junk."""
+    if not alphabets.ensure("lat") or not Path("/usr/share/fonts/truetype/freefont/FreeSerif.ttf").exists():
+        pytest.skip("no Latin model or Hebrew font here")
+    from sefer_ocr.extract import read_book
+    monkeypatch.setenv("SEFER_OCR_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("SEFER_OCR_DOWNLOAD", "off")
+    _mixed_page(tmp_path / "p1.png")
+    out = read_book([tmp_path / "p1.png"], tmp_path / "w", source="Latin", target="English", workers=1,
+                    hebrew_model="stock", rashi_mode="off", adapt="off", known_text="off", single_pages=True)
+    found = json.loads((tmp_path / "w" / "hebrew_too.json").read_text(encoding="utf-8"))
+    assert found["hebrew"] is True
+    lay = json.loads(out[0].read_text(encoding="utf-8"))
+    assert lay["alphabet"]["model"].endswith("+heb")
+    text = " ".join(ln["text"] for sg in lay["segments"] for ln in sg["lines"])
+    assert "בראשית" in text and "הארץ" in text and "תהום" in text   # the Hebrew in Hebrew letters
+    assert "Gallia" in text and "divisa" in text           # the Latin as before
+    assert all(sg["kind"] != "keep" for sg in lay["segments"])   # both are translated
+
+
+def test_hebrew_too_needs_real_hebrew_on_a_page(monkeypatch, tmp_path):
+    reads = {"a.png": "Gallia est omnis divisa " * 20 + "ש", "b.png": "Gallia est " * 20}
+    monkeypatch.setattr(alphabets, "_read_middle", lambda img, lang, d: reads[img.name])
+    assert alphabets.hebrew_too([Path("a.png"), Path("b.png")], "lat", "heb", None)["hebrew"] is False
+    reads["b.png"] += " בראשית ברא אלהים את השמים ואת הארץ"
+    assert alphabets.hebrew_too([Path("a.png"), Path("b.png")], "lat", "heb", None)["hebrew"] is True
