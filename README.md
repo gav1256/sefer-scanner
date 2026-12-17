@@ -53,6 +53,16 @@ the language by its commonest words; the answer is kept in
 as before. `SEFER_OCR_ALPHABET_MODELS=fast` (or `best`) takes one kind of
 model for every language.
 
+A book in more than one language names its others with `--also`, up to
+two (`--source Hebrew --also Yiddish,English`; `sefer_ocr/mixed.py`):
+Yiddish in a Hebrew book (or Hebrew in a Yiddish one) is read with both
+Hebrew-letter models together (`heb_rivok+yid`); Hebrew in an English or
+French book with the Hebrew model beside the book's; Latin-letter lines in
+a Hebrew book are read again with that language's model and English; and a
+whole page printed in another of the book's alphabets (an English title page
+in a Hebrew book, a Hebrew page in an English one) is read as that language.
+Without `--also` only the book's own language is read as before.
+
 Real scans with known text (`tools/eval_alphabets.py`, December 2026;
 character error, the engine as a whole, before: the same pages read as
 until now with `eng+heb`):
@@ -159,6 +169,7 @@ length. Whole lines are never swapped by confidence.
 | `sefer_ocr/flow.py` | lines, columns and gutters, streams (Talmud: Gemara, Rashi, Tosafot, margin notes), reading order in either direction, paragraph breaks, page-to-page links. Switches for comparing (all on by default, `=0` turns one off): `SEFER_OCR_SIZE_CUT` (a line cut where the type changes size at a column's edge), `SEFER_OCR_EDGE_TIED` (rows of two columns that stand together, and the columns' first or last row, cut at the columns' edges), `SEFER_OCR_TALMUD_LOCAL` (a Talmud page's columns compared where they stand side by side, line spacing measured finely), `SEFER_OCR_MARGIN_SIZE` (margin notes told from the commentary by type size) |
 | `sefer_ocr/layout.py` | low-level line and block geometry |
 | `sefer_ocr/alphabets.py` | books in other alphabets: the language's tesseract model (Google's tessdata_best/_fast, Apache-2.0; pre-1918 Russian: the Iskra model), downloaded once; the page's alphabet (tesseract OSD, checked by the letters read) and the book's language for `--source auto`; a page in another alphabet read with its own model |
+| `sefer_ocr/mixed.py` | books in more than one language (`--also`): which models are read together, the Latin-letter lines of a Hebrew-letter book, pages in another of the book's alphabets |
 | `tools/eval_alphabets.py` | scores books in other alphabets on real scans with known text (NuBIS, FoNDUE, ancientgreekocr.org, OpenITI, Iskra; fetched at run time from GitHub at pinned commits, never committed): CER per language; `--raw MODEL` tesseract alone; `--scripts` the page's alphabet |
 | `sefer_ocr/models.py` | Hebrew print model: Rivok Labs' `heb_rivok` (downloaded once from GitHub, CC BY-SA 4.0), the default; `--hebrew-model stock` uses tesseract's own `heb` |
 | `sefer_ocr/google_ocr.py` | Optional (`--english-ocr google`): re-reads English lines with Google Cloud Vision, which reads old English print better than tesseract (Messianic Temple English word F1 0.975 to 0.990). Hebrew is never sent to it for reading (it is far worse there). Sends page images to Google; needs an API key in `GOOGLE_VISION_API_KEY`; first 1,000 pages a month free, then $1.50 per 1,000 |
