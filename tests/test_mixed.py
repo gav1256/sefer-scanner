@@ -128,3 +128,24 @@ def test_a_hebrew_page_in_an_english_book_is_read_as_hebrew(tmp_path, monkeypatc
     assert lays[1]["alphabet"]["language"] == "Hebrew" and lays[1]["direction"] == "rtl"
     text = " ".join(ln["text"] for sg in lays[1]["segments"] for ln in sg["lines"])
     assert "חכמינו" in text and "בוראו" in text
+
+
+def test_latin_in_a_hebrew_book_going_into_english_is_translated_not_kept():
+    lay = {"segments": [{"id": "s1", "kind": "keep", "text": "Gallia est omnis divisa in partes tres, quarum unam"},
+                        {"id": "s2", "kind": "keep", "text": "incolunt Belgae, aliam Aquitani, et non sunt"},
+                        {"id": "s3", "kind": "keep", "text": "The approbation of the rabbi of the city"},
+                        {"id": "s4", "kind": "text", "text": "והנה כאשר נתבונן"}],
+           "paragraphs": [{"id": "p1", "segs": ["s1", "s2"]}, {"id": "p2", "segs": ["s3"]},
+                          {"id": "p3", "segs": ["s4"]}]}
+    assert mixed.translate_kept(lay, {"keep_languages": ["Latin"]}, "English") == 2
+    kinds = [(sg["kind"], sg.get("lang")) for sg in lay["segments"]]
+    assert kinds == [("text", "Latin"), ("text", "Latin"), ("keep", None), ("text", None)]
+    # the paragraph's language for the translator comes from the reading
+    from sefer_ocr import language
+    language.tag_layout(lay)
+    assert lay["paragraphs"][0]["lang"] == "Latin" and lay["language"]["words"]["Latin"] > 0
+    # a book going into Latin keeps its Latin; no other languages: nothing changes
+    lay2 = {"segments": [{"id": "s1", "kind": "keep", "text": "Gallia est omnis divisa in partes tres"}],
+            "paragraphs": [{"id": "p1", "segs": ["s1"]}]}
+    assert mixed.translate_kept(lay2, {"keep_languages": ["Latin"]}, "Latin") == 0
+    assert mixed.translate_kept(lay2, None, "English") == 0 and lay2["segments"][0]["kind"] == "keep"

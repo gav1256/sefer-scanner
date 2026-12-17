@@ -133,9 +133,11 @@ def tag_layout(lay: dict) -> bool:
     for para in lay.get("paragraphs", []):
         segs = [byid[i] for i in para.get("segs", []) if i in byid]
         text = " ".join(s.get("text") or "" for s in segs)
-        lang = paragraph_language(text)
+        # a language the reading already named (mixed.translate_kept: Latin, French ...)
+        own = {s.get("lang") for s in segs if (s.get("text") or "").strip()}
+        lang = own.pop() if len(own) == 1 and None not in own else paragraph_language(text)
         if lang:
-            words[lang] += len(text.split())
+            words[lang] = words.get(lang, 0) + len(text.split())
         if para.get("lang", "") != lang:
             changed = True
             if lang:
@@ -151,7 +153,7 @@ def tag_layout(lay: dict) -> bool:
 
 def _lines(lay: dict) -> list[tuple[str, str]]:
     return [(ln.get("text") or "", ln.get("ocr") or "") for s in lay.get("segments", [])
-            if s.get("role") not in ("head", "foot", "pageno") and s.get("kind") != "keep"
+            if s.get("role") not in ("head", "foot", "pageno") and s.get("kind") != "keep" and not s.get("lang")
             for ln in s.get("lines", []) if (ln.get("text") or "").strip()]
 
 
@@ -165,7 +167,7 @@ def book_summary(layouts: list[tuple[str, dict]]) -> dict:
         lines += _lines(lay)
         pages[key] = lay["language"]["script"]
         for k, v in lay["language"]["words"].items():
-            words[k] += v
+            words[k] = words.get(k, 0) + v
     book = book_script(lines)
     return {"script": book["script"], "why": book["why"], "words": {k: v for k, v in words.items() if v},
             "pages": pages, "differ": sorted(k for k, v in pages.items() if v and v != book["script"])}

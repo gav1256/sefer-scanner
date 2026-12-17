@@ -913,6 +913,8 @@ def _read_page_to(lp: Path, img: Path, src_name: str, version: int, langs: str, 
         else:
             data = analyse_v3(img, langs, gutter=info["gutter"], source=source, target=target,
                               keep_lang=kl, rashi_mode=rashi_mode, heb_model=heb)
+            # Latin, French ... in a Hebrew book going into English: translated, not kept (mixed.py)
+            mixed.translate_kept(data, mix, target)
             if alphabets.handles(source):
                 data["alphabet"] = {"language": source, "model": langs}
         data["curl"] = info["curl"]

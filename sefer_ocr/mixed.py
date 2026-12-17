@@ -30,6 +30,7 @@ before.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from . import alphabets
@@ -78,11 +79,12 @@ def plan(source: str, also, langs: str, heb: str, tessdata: str | None) -> dict:
     Hebrew-letter model(s); tessdata: the model folder so far. Returns
     {"also", "langs", "heb", "tessdata", "keep": tesseract languages for
     the Latin-letter lines of a Hebrew-letter book ("" for English alone,
-    as before), "pages": [{"script", "language", "langs"}] for whole pages
+    as before), "keep_languages": those languages, "pages": [{"script", "language", "langs"}] for whole pages
     in another alphabet, "notes": what could not be had}."""
     from . import models
     also = normalize(source, also)
-    out = {"also": also, "langs": langs, "heb": heb, "tessdata": tessdata, "keep": "", "pages": [], "notes": []}
+    out = {"also": also, "langs": langs, "heb": heb, "tessdata": tessdata, "keep": "", "keep_languages": [],
+           "pages": [], "notes": []}
     if not also:
         return out
     folders: list[Path] = []
@@ -131,6 +133,7 @@ def plan(source: str, also, langs: str, heb: str, tessdata: str | None) -> dict:
             folders.append(Path(got[0]))
         if src_heb:
             if lang.script == "Latin":
+                out["keep_languages"].append(lang.name)
                 for m in got[1].split("+"):
                     if m not in keep:
                         keep.append(m)
@@ -169,3 +172,36 @@ def page_reading(img: Path, source: str, mix: dict, tessdata: str | None) -> tup
     if alphabets.text_script(alphabets._read_middle(img, "+".join(names), tessdata)) != script:
         return None
     return page["language"], page["langs"], tessdata
+
+
+def translate_kept(lay: dict, mix: dict | None, target: str) -> int:
+    """In a Hebrew-letter book going into a Latin-letter language, the
+    engine keeps text already in Latin letters as it is ("keep": an English
+    approbation in a book going into English). A paragraph in another of the
+    book's Latin-letter languages (Latin, French ... and not the target)
+    is to be translated: its segments become "text", with "lang" saying
+    which language it is (by its commonest words, alphabets.language_of).
+    Returns the segments changed."""
+    langs = [x for x in (mix or {}).get("keep_languages") or [] if x.lower() != (target or "").lower()]
+    if not langs:
+        return 0
+    byid = {sg.get("id"): sg for sg in lay.get("segments") or []}
+    n = 0
+    for para in lay.get("paragraphs") or []:
+        segs = [byid[i] for i in para.get("segs") or [] if i in byid and byid[i].get("kind") == "keep"]
+        text = " ".join(sg.get("text") or "" for sg in segs)
+        if not text.strip():
+            continue
+        lang = alphabets.language_of(text, "Latin")
+        if lang == "English" and len(langs) == 1:
+            # no telling word either way (a short Latin line has no "quod" or
+            # "autem"): not English unless English words say so
+            words = re.findall(r"[a-z]+", text.lower())
+            if len(words) >= 3 and not any(w in alphabets._STOP_SETS["English"] for w in words):
+                lang = langs[0]
+        if lang in langs:
+            for sg in segs:
+                sg["kind"] = "text"
+                sg["lang"] = lang
+                n += 1
+    return n
