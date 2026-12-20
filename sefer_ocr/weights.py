@@ -10,7 +10,7 @@ Two small models of our own help the engine:
   and pictures (tools/layout_model/predict.py).
 
 The files are not in the package: they are assets of a release of this
-repository (RELEASE), fetched once into the cache folder (rashi.cache_dir())
+repository (RELEASES), fetched once into the cache folder (rashi.cache_dir())
 and checked against their SHA-256. SEFER_OCR_DOWNLOAD=off stops downloads
 (a model already in the cache is still used).
 
@@ -26,15 +26,17 @@ from pathlib import Path
 
 from .rashi import _sha, cache_dir
 
-RELEASE = "models-v1"
-BASE = f"https://github.com/gav1256/sefer-scanner/releases/download/{RELEASE}/"
+# the release each model comes from, so that a better letter reader does not
+# make everyone download the layout detector again
+RELEASES = {"initials": "models-v2", "layout": "models-v1"}
+BASE = "https://github.com/gav1256/sefer-scanner/releases/download/"
 
 # model -> {asset name: (file name in the model's folder, SHA-256)}
 MODELS: dict[str, dict[str, tuple[str, str]]] = {
     "initials": {
-        "initials.onnx": ("initials.onnx", "14c40f66203dcc88831f749081b404c41383dc2f1c94e8ce27f778203d150a45"),
+        "initials.onnx": ("initials.onnx", "9166d6c44acae24aadae66fd1580174d4db44294875b7e407cb734ade081c04b"),
         "initials.meta.json": ("initials.meta.json",
-                               "cc996a026aa383676950c5e9cd4d798a7598d1b66ac6704776ea02e6060efdd8"),
+                               "7bc994d3778d47bfca9300d1b294d98d62b5c1b543f00b7af5d47d21257946d3"),
     },
     "layout": {
         "layout_config.json": ("config.json", "73d284a0de1f6e3f035dc1f7aa1f2582806b11158fd96d0df8ea5d04aca5ef02"),
@@ -49,7 +51,7 @@ SIZES = {"initials": "2.8 MB", "layout": "80 MB"}
 
 def folder(name: str) -> Path:
     """Where the model's files are kept (whether or not they are there yet)."""
-    return cache_dir() / RELEASE / name
+    return cache_dir() / RELEASES[name] / name
 
 
 def present(name: str) -> bool:
@@ -70,10 +72,10 @@ def ensure(name: str, quiet: bool = False) -> Path | None:
         return None
     d.mkdir(parents=True, exist_ok=True)
     if not quiet:
-        print(f"downloading the {name} model ({SIZES[name]}, {RELEASE}) to {d}", file=sys.stderr, flush=True)
+        print(f"downloading the {name} model ({SIZES[name]}, {RELEASES[name]}) to {d}", file=sys.stderr, flush=True)
     for asset, fname, want in todo:
         tmp = d / f"{fname}.{os.getpid()}.part"
-        with urllib.request.urlopen(BASE + asset, timeout=300) as r, open(tmp, "wb") as out:
+        with urllib.request.urlopen(f"{BASE}{RELEASES[name]}/{asset}", timeout=300) as r, open(tmp, "wb") as out:
             while chunk := r.read(1 << 20):
                 out.write(chunk)
         got = _sha(tmp)
