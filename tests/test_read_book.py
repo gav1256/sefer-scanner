@@ -88,7 +88,7 @@ def test_a_tuned_book_reads_only_its_new_pages_again(tmp_path, monkeypatch):
     work = tmp_path / "work"
     model = work / "adapt" / "model" / "DictaRashi.traineddata"
 
-    def tune(w, layouts, model_dir, force=False):
+    def tune(w, layouts, model_dir, force=False, library=None):
         calls.append(("tune", len(layouts)))
         model.parent.mkdir(parents=True, exist_ok=True)
         model.write_bytes(b"model")
