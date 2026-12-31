@@ -156,9 +156,12 @@ def fix_word(w: str, pairs: dict, lex: dict[str, int]) -> str:
     return w
 
 
-def make_labels(work: Path, layouts: list[Path], lex: dict[str, int], out: Path) -> int:
+def make_labels(work: Path, layouts: list[Path], lex: dict[str, int], out: Path, typed: dict | None = None) -> int:
     """Line images and their (corrected) text, in OUT, for lines whose every
-    word is in the list. Returns the number of lines."""
+    word is in the list. TYPED (library.labels): what lines found in a typed
+    text print, whatever their words; None for one its text cannot vouch for.
+    Returns the number of lines."""
+    typed = typed or {}
     lines = list(_lines(layouts))
     words = Counter(w for _, ln in lines for w in _WORD.findall(ln["text"]))
     pairs = learn_pairs(words, lex)
@@ -166,6 +169,11 @@ def make_labels(work: Path, layouts: list[Path], lex: dict[str, int], out: Path)
         print("typeface confusions: " + ", ".join(f"{a}->{b}" for a, al in pairs.items() for b, _ in al), flush=True)
     good = []
     for stem, ln in lines:
+        if (stem, tuple(ln["bbox"])) in typed:
+            t = (typed[stem, tuple(ln["bbox"])] or "").strip()
+            if len(_WORD.findall(t)) >= MIN_WORDS_LINE and _PLAIN.fullmatch(t):
+                good.append((stem, ln["bbox"], t))
+            continue
         t = _WORD.sub(lambda m: fix_word(m.group(0), pairs, lex), ln["text"].strip())
         ws = _WORD.findall(t)
         if len(ws) < MIN_WORDS_LINE or not _PLAIN.fullmatch(t):
@@ -245,9 +253,11 @@ def train(data: Path, model_dir: Path, out: Path, model: str = "DictaRashi",
     return dst
 
 
-def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) -> Path | None:
+def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False,
+         library: str | Path | None = None) -> Path | None:
     """After a first reading of the book: the tuned DictaRashi's file, or
-    None when the book does not need it (or it cannot be done)."""
+    None when the book does not need it (or it cannot be done). LIBRARY: a
+    folder of typed texts; lines found there are learned from too (library.py)."""
     lex = lexicon.load()
     if lex is None:
         return None
@@ -258,8 +268,11 @@ def tune(work: Path, layouts: list[Path], model_dir: Path, force: bool = False) 
           "tuning the reader to this typeface", flush=True)
     d = work / "adapt"
     shutil.rmtree(d / "lines", ignore_errors=True)
-    n_lab = make_labels(work, layouts, lex, d / "lines")
-    need = MIN_LINES_POOR if rate >= GATE_POOR else MIN_LINES
+    from . import library as _library
+    m = _library.match_book(layouts, library)
+    typed = _library.labels(m, lex) if m else {}
+    n_lab = make_labels(work, layouts, lex, d / "lines", typed)
+    need = MIN_LINES_POOR if rate >= GATE_POOR or typed else MIN_LINES
     if n_lab < need:
         print(f"note: only {n_lab} clean lines to learn from; the reader is not tuned", flush=True)
         return None

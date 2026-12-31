@@ -40,6 +40,7 @@ from . import quotes
 from . import doubt
 from . import elements
 from . import adapt as _adapt
+from . import library as _library
 from . import known
 from . import alphabets
 
@@ -1059,7 +1060,7 @@ def _read_pages(jobs: list[tuple], workers: int, progress=None) -> list[Path]:
 
 
 def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int = 3,
-           known_text: str = "auto") -> list:
+           known_text: str = "auto", library: str | Path | None = None) -> list:
     """The passes over a whole book after its pages are read, in their one
     order (every way of reading a book ends here: read_book, and so the
     command line and the desktop app):
@@ -1067,7 +1068,9 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
     0. marks.drop_stray_layouts: words read as raised note markers (a lone
        marker that no note of its page or the next opens with and that
        the book's markers do not run through) go back into the text
-    1. adapt.fix_square: a reader's letter confusions in this typeface;
+    1. library.fix_layouts: the typeface's confusions, learned from the typed
+       text of the book (library: a folder of typed texts; None: not done)
+       adapt.fix_square: a reader's letter confusions in this typeface;
        adapt.fix_strong: those of a face it hardly knows, known words too
     2. adapt.fix_split_chet: ח printed as two zayins
     3. adapt.fix_display: look-alikes in headings, titles and contents
@@ -1088,6 +1091,7 @@ def finish(work: Path, layouts: list[Path], source: str = "Hebrew", version: int
         if n:
             print(f"{n} stray note markers put back into the text", flush=True)
     if version == 3 and hebrew:
+        _library.fix_layouts(layouts, library)
         _adapt.fix_square(layouts)
         _adapt.fix_strong(layouts)
         _adapt.fix_split_chet(layouts)
@@ -1154,13 +1158,14 @@ def extract(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+he
             rashi_mode: str = "auto", hebrew_model: str = "rivok",
             english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
             workers: int | None = None, single_pages: bool = False, progress=None,
-            second: str = "off", also=None) -> list[Path]:
+            second: str = "off", also=None, library: str | Path | None = None) -> list[Path]:
     """Read a book: the same as read_book (the name the command line and
     older callers use)."""
     return read_book(inputs, work, dpi=dpi, langs=langs, version=version, dewarp=dewarp, tessdata=tessdata,
                      keep_lang=keep_lang, source=source, target=target, rashi_mode=rashi_mode,
                      hebrew_model=hebrew_model, english_ocr=english_ocr, adapt=adapt, known_text=known_text,
-                     workers=workers, single_pages=single_pages, progress=progress, second=second, also=also)
+                     workers=workers, single_pages=single_pages, progress=progress, second=second, also=also,
+                     library=library)
 
 
 def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+heb",
@@ -1169,7 +1174,7 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
               rashi_mode: str = "auto", hebrew_model: str = "rivok",
               english_ocr: str = "tesseract", adapt: str = "auto", known_text: str = "auto",
               workers: int | None = None, single_pages: bool = False, progress=None,
-              second: str = "off", also=None) -> list[Path]:
+              second: str = "off", also=None, library: str | Path | None = None) -> list[Path]:
     """The one way a book is read (the command line, and the desktop app for
     PDFs, photos and a scanner app's single pages): every input page not
     read yet is read into work/layout/, then the book's passes are run
@@ -1290,7 +1295,7 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
             elif tuned:
                 print("reading the new pages with the reader tuned to this book", flush=True)
             else:
-                tuned = _adapt.tune(work, out, base, force=adapt == "on")
+                tuned = _adapt.tune(work, out, base, force=adapt == "on", library=library)
             if tuned:
                 # read the pages again with the tuned model
                 TESSDATA = str(models.combined([tuned.parent, Path(TESSDATA) if TESSDATA else None, base]))
@@ -1311,5 +1316,5 @@ def read_book(inputs: list[Path], work: Path, dpi: int = 150, langs: str = "eng+
     if second != "off" and version == 3 and hebrew:
         from . import second as _second
         _second.apply_layouts(out, second)
-    finish(work, out, source=source, version=version, known_text=known_text)
+    finish(work, out, source=source, version=version, known_text=known_text, library=library)
     return out

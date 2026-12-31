@@ -39,6 +39,10 @@ def add_extract_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--known-text", default="auto", choices=["auto", "off"],
                    help="auto (default): lines that read as Tanakh or Targum Onkelos (a Chumash, Psalms in a "
                         "siddur) are corrected from the known text; off: leave every line as read")
+    s.add_argument("--library", default=None,
+                   help="folder of typed texts (such as Otzaria's; only read): a book found there is lined up with "
+                        "its text, and the letters its typeface makes the reader confuse are put right "
+                        "(default: the SEFER_OCR_LIBRARY variable; off: none)")
     s.add_argument("--second-reader", default="off", choices=["off", "heocr"],
                    help="heocr: lines read unsurely are read again by HeOCR's heocr-reader-print (not Tesseract; "
                         "Apache-2.0, 16 MB, downloaded once; needs onnxruntime) and merged word by word; "
@@ -115,7 +119,7 @@ def main(argv=None):
             target=a.target, rashi_mode=a.rashi, hebrew_model=a.hebrew_model,
             english_ocr=a.english_ocr, adapt=a.adapt, known_text=a.known_text,
             workers=a.workers, single_pages=a.single_pages,
-            second=a.second_reader, also=a.also)
+            second=a.second_reader, also=a.also, library=a.library)
 
 
 if __name__ == "__main__":
